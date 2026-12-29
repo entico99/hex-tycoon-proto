@@ -28,6 +28,8 @@ export type StructureStatus =
   | 'idle' | 'packed' | 'running' | 'short-input' | 'output-full' | 'waste-full'
   /** Neither the core nor a pylon reaches it. */
   | 'off-grid'
+  /** It makes power, but no grid is near to take it. */
+  | 'not-connected'
   /** Its grid makes too little. */
   | 'short-power'
   /** It makes power, and its grid does not use all of it. */

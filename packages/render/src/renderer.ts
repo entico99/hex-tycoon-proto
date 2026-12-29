@@ -114,6 +114,7 @@ const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
   'waste-full': '!',
   packed: '↷',
   'off-grid': 'P',
+  'not-connected': 'P',
   'short-power': 'P',
 };
 

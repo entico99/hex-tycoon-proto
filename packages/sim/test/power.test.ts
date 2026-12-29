@@ -59,6 +59,7 @@ test('a Crystal Focus needs no fuel, makes no waste and takes no corridors', () 
   expect(at(one, 2)).toMatchObject({ status: 'spare-power', speed: 500 });
   expect(units(one, 3, 'water')).toBe(10);
   const s = base(['extractor', { q: 1, r: 0 }], ['focus', CORE.hex]);
+  expect(at(run(base(['focus', HOME]), 1), 1)).toMatchObject({ status: 'not-connected', speed: 0 });
   expect(reasonFor(s, { type: 'link', from: 1, to: 2 })).toBe('Crystal Focus takes nothing from here');
 });
 

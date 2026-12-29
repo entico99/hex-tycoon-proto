@@ -79,7 +79,7 @@ export function runProduction(
     let { ms, status } = plan;
     if (power && powerRange(s) === 0 && status !== 'packed') {
       ms = shared.get(s.id) ?? 0;
-      if (!shared.has(s.id)) status = 'off-grid';
+      if (!shared.has(s.id)) status = power.makes ? 'not-connected' : 'off-grid';
       else if (ms < plan.ms) status = power.makes ? 'spare-power' : 'short-power';
     }
     return applyWork(s, plan, ms, status, dt);

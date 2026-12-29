@@ -369,7 +369,7 @@ test('a cut is shown at both ends until it is dismissed', () => {
 
 test('the inspector names the missing input and shows the grid', () => {
   const power: Parameters<typeof factory>[0] = [
-    ['pylon', 0, 0], ['focus', 1, 0], ['recycler', -1, 0, { slag: 10 }], ['pump', 0, 1], ['pump', 6, 0],
+    ['pylon', 0, 0], ['focus', 1, 0], ['recycler', -1, 0, { slag: 10 }], ['pump', 0, 1], ['pump', 6, 0], ['focus', 6, 2],
   ];
   const lines = (state: SimState, q: number, r: number) => describePanel(state, at(q, r)).view!.lines;
   const base = factory(power, []);
@@ -379,8 +379,15 @@ test('the inspector names the missing input and shows the grid', () => {
     'Grid power: 1.0 used, up to 4.0 possible, 2.0 needed at full speed.',
   ]);
   expect(lines(state, 1, 0)).toEqual(expect.arrayContaining([
-    'Running: makes only what its grid uses (25% speed)', 'Makes 2 Power per s.',
+    'Gives 0.5 of 2.0 Power per s, as much as its grid needs.', 'Makes 2 Power per s.',
   ]));
+  // A generator never reads as if it lacked power, wherever it stands.
+  expect(lines(state, 6, 2)).toEqual(expect.arrayContaining([
+    'Ready, but not connected to a grid.', 'Makes 2 Power per s.', 'It has to stand in the ring of the base core or of a Power Pylon.',
+  ]));
+  const quiet = tick(factory([['focus', 1, 0]], []), 100, SEED);
+  expect(lines(quiet, 1, 0)[0]).toBe('Ready: nothing on its grid needs its power right now.');
+  for (const s of [lines(state, 6, 2), lines(quiet, 1, 0)]) expect(s.join(' ')).not.toMatch(/% speed|No power/);
   expect(lines(state, 0, 0)).toContain('Its grid: base core, 1 pylon, 3 buildings.');
   expect(lines(state, 6, 0)).toEqual(expect.arrayContaining([
     'No power reaches it (0% speed)', 'The base core powers 1 hex around it. Power Pylons carry power further.',

@@ -63,6 +63,7 @@ const STRUCTURE_STATUS: Readonly<Record<StructureStatus, string>> = {
   'output-full': 'Output is full: move goods out faster',
   'waste-full': 'Waste is full',
   'off-grid': 'No power reaches it',
+  'not-connected': 'Ready, but not connected to a grid',
   'short-power': 'Short of power',
   'spare-power': 'Running: makes only what its grid uses',
 };
@@ -334,6 +335,13 @@ function missingInput({ kind, stock }: Structure): string {
 
 const RECIPE_VERBS = [['consumes', 'Needs'], ['produces', 'Makes']] as const;
 
+/** What a generator does right now. It gives power, so it is never short of it. */
+function describeMaker({ status, speed }: Structure, makes: number): string {
+  if (status === 'not-connected' || status === 'packed') return `${STRUCTURE_STATUS[status]}.`;
+  if (speed === 0) return 'Ready: nothing on its grid needs its power right now.';
+  return `Gives ${rate((makes * speed) / 1000)} of ${rate(makes)} Power per s, as much as its grid needs.`;
+}
+
 /** Everything a building takes and gives at full speed, power included. */
 function describeRecipe(kind: StructureKind): string[] {
   const { recipe, power } = structureDef(kind);
@@ -351,6 +359,7 @@ function describePower(state: SimState, structure: Structure): string[] {
   if (!power || structure.status === 'packed') return [];
   const grids = powerGrids(state.structures.filter((s) => s.status !== 'packed'));
   const grid = grids.find((g) => reaches(g.nodes, structure.hex));
+  if (!grid && power.makes) return ['It has to stand in the ring of the base core or of a Power Pylon.'];
   if (!grid) return [`The base core powers ${CORE.range} hex around it. Power Pylons carry power further.`];
   const pylons = count(grid.nodes.length - (grid.hasCore ? 1 : 0), 'pylon');
   const { used, canMake, canUse } = reportPower(grid);
@@ -393,7 +402,8 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   const lines: string[] = [];
   if (def.recipe) {
     const now = status === 'short-input' ? missingInput(structure) : STRUCTURE_STATUS[status];
-    lines.push(`${now} (${Math.round(speed / 10)}% speed)`, ...describeRecipe(kind));
+    const makes = def.power?.makes;
+    lines.push(makes ? describeMaker(structure, makes) : `${now} (${Math.round(speed / 10)}% speed)`, ...describeRecipe(kind));
   }
   lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
