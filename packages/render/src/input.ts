@@ -3,11 +3,17 @@ import type { Point } from './layout.ts';
 export interface CameraInput {
   onPan(dx: number, dy: number): void;
   onZoom(anchor: Point, factor: number): void;
+  onTap(point: Point): void;
 }
 
-/** One-finger or mouse drag pans, two fingers pan and pinch, the wheel zooms. */
+/** A press that moves less than this many pixels is a tap, not a drag. */
+const TAP_SLOP = 8;
+
+/** One-finger or mouse drag pans, two fingers pan and pinch, the wheel zooms, a short press taps. */
 export function attachCameraInput(element: HTMLElement, input: CameraInput): () => void {
   const pointers = new Map<number, Point>();
+  /** Where a press began, while it can still become a tap. */
+  let tap: Point | undefined;
   const controller = new AbortController();
   const { signal } = controller;
 
@@ -28,6 +34,7 @@ export function attachCameraInput(element: HTMLElement, input: CameraInput): () 
     if (e.button !== 0 || pointers.size >= 2) return;
     element.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, local(e));
+    tap = pointers.size === 1 ? local(e) : undefined;
   }, { signal });
 
   element.addEventListener('pointermove', (e) => {
@@ -36,12 +43,26 @@ export function attachCameraInput(element: HTMLElement, input: CameraInput): () 
     pointers.set(e.pointerId, local(e));
     const after = gesture();
     if (!before || !after) return;
+    if (tap) {
+      if (Math.hypot(after.x - tap.x, after.y - tap.y) < TAP_SLOP) return;
+      // Now it is a drag. Catch up with the distance it already covered.
+      input.onPan(after.x - tap.x, after.y - tap.y);
+      tap = undefined;
+      return;
+    }
     input.onPan(after.x - before.x, after.y - before.y);
     if (before.spread > 0 && after.spread > 0) input.onZoom(after, after.spread / before.spread);
   }, { signal });
 
-  const release = (e: PointerEvent) => pointers.delete(e.pointerId);
-  element.addEventListener('pointerup', release, { signal });
+  const release = (e: PointerEvent) => {
+    pointers.delete(e.pointerId);
+    tap = undefined;
+  };
+  element.addEventListener('pointerup', (e) => {
+    const point = pointers.has(e.pointerId) ? tap : undefined;
+    release(e);
+    if (point) input.onTap(point);
+  }, { signal });
   element.addEventListener('pointercancel', release, { signal });
   element.addEventListener('lostpointercapture', release, { signal });
 

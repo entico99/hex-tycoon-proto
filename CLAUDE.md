@@ -1,6 +1,6 @@
 # Hex Tycoon (working codename)
 
-Post-apocalyptic hex-grid tycoon and logistics game. Currently **Phase 0: skeleton and guardrails only**.
+Post-apocalyptic hex-grid tycoon and logistics game. Currently **Phase 1: single-channel core**.
 
 Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and the Parking Lot. `docs/SPEC_V1.md` holds the design and its open decisions (TBD).
 
@@ -17,8 +17,8 @@ Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and t
 
 - `packages/sim`: pure deterministic engine. No dependencies, DOM, Node APIs, clock or `Math.random`. The compiler and `test/guardrails.test.ts` enforce this.
 - `packages/render`: Canvas 2D map, camera and input. Reads sim state, never changes it.
-- `packages/ui`: HUD shell in plain DOM. Knows nothing about sim or render.
-- `apps/web`: wires the packages together; owns the clock, storage and PWA.
+- `packages/ui`: HUD shell and panel in plain DOM. Knows nothing about sim or render.
+- `apps/web`: wires the packages together; `panel.ts` turns state into panel text and buttons; owns the clock, storage and PWA.
 - `apps/mobile`: Capacitor wrapper around `apps/web/dist`.
 
 Packages are consumed as TypeScript source, so there is no per-package build step. Relative imports include the `.ts` extension.
@@ -26,8 +26,10 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 ## Rules for changes
 
 - `tick(state, dt, seed)` is pure. `dt` is whole milliseconds. Randomness comes only from `rngForTick`.
+- Player actions are `Command`s, run by the pure `applyCommand`. The UI asks it, through a dry run, what is allowed; it never repeats a rule.
+- Amounts are whole micro-units (`UNIT`) and rates are milli-units per second. Keep sim math in integers.
 - Sim state is plain JSON. If its shape changes, raise `SAVE_VERSION`, add a migration and test it with an old save.
 - If the recorded value in `determinism.test.ts` changes, sim behaviour changed. Update it only on purpose.
-- Gameplay content is data (see `CHANNELS`), not `if` chains on ids.
+- Gameplay content is data (see `STRUCTURES`, `CORRIDOR_TIERS`, `TERRAINS`), not `if` chains on ids.
 - Do not resolve a TBD yourself. Give Marcin two options worded to paste to Gemini, and wait for the answer.
 - Anything outside the current phase goes in the Parking Lot in `docs/PLAN.md`, not into code.

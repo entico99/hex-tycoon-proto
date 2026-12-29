@@ -1,0 +1,170 @@
+import { assertChunkSize, chunkHexes, chunkOf, localIndex, type ChunkCoord } from './chunk.ts';
+import { add, distance, equals, neighbors, type Axial } from './hex.ts';
+import { mix32 } from './prng.ts';
+import { UNIT, type Amounts } from './resources.ts';
+import type { GameMap, MapChunk, SimState, Structure } from './state.ts';
+import { structureDef, type StructureKind } from './structures.ts';
+import { terrainByCode, TERRAINS, type TerrainId } from './terrain.ts';
+
+export interface MapConfig {
+  readonly chunkSize: number;
+  /** Chunks from -radius to +radius on both chunk axes. */
+  readonly chunkRadius: number;
+}
+
+export const DEFAULT_MAP: MapConfig = { chunkSize: 8, chunkRadius: 1 };
+
+/** Seen around the bot as it walks, and around land when it is claimed. */
+export const BOT_SIGHT = 1;
+export const CLAIM_SIGHT = 2;
+
+/** The same opening on every seed, so every region can be played. */
+const START = {
+  claimRadius: 1,
+  sight: 3,
+  scrapFields: [{ q: 1, r: 0 }, { q: 0, r: 1 }],
+  structures: [
+    { kind: 'beacon', hex: { q: 0, r: 0 }, units: {} },
+    { kind: 'yard', hex: { q: 0, r: -1 }, units: { scrap: 60 } },
+  ],
+} as const satisfies {
+  claimRadius: number;
+  sight: number;
+  scrapFields: readonly Axial[];
+  structures: readonly { kind: StructureKind; hex: Axial; units: Amounts }[];
+};
+
+export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP): SimState {
+  const origin: Axial = { q: 0, r: 0 };
+  let map = generateMap(seed, config);
+  map = setWithin(map, origin, START.claimRadius, 'claimed');
+  map = setWithin(map, origin, START.sight, 'seen');
+  const structures = START.structures.map(({ kind, hex, units }, i) =>
+    newStructure(i + 1, kind, hex, units),
+  );
+  return {
+    tick: 0,
+    elapsedMs: 0,
+    nextId: structures.length + 1,
+    map,
+    structures,
+    corridors: [],
+    bot: { hex: origin, next: null, stepMs: 0, tasks: [] },
+  };
+}
+
+export function newStructure(
+  id: number,
+  kind: StructureKind,
+  hex: Axial,
+  units: Amounts = {},
+): Structure {
+  const stock = Object.fromEntries(
+    structureDef(kind).slots.map((s) => [s.resource, (units[s.resource] ?? 0) * UNIT]),
+  );
+  return { id, kind, hex, stock, status: 'idle', speed: 0, venting: false };
+}
+
+function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameMap {
+  assertChunkSize(chunkSize);
+  if (!Number.isSafeInteger(chunkRadius) || chunkRadius < 0) {
+    throw new RangeError(`Chunk radius must be a non-negative integer, got ${chunkRadius}`);
+  }
+  const coords: ChunkCoord[] = [];
+  for (let cr = -chunkRadius; cr <= chunkRadius; cr++) {
+    for (let cq = -chunkRadius; cq <= chunkRadius; cq++) coords.push({ cq, cr });
+  }
+
+  // Random values averaged over neighbours twice give patches instead of speckle.
+  const raw = ({ q, r }: Axial) => mix32(mix32(mix32(seed) + q) + r) >>> 12;
+  const around = (value: (h: Axial) => number) => (h: Axial) =>
+    neighbors(h).reduce((sum, n) => sum + value(n), value(h));
+  const noise = around(around(raw));
+
+  // Ranking the hexes, rather than cutting at fixed values, gives every seed the same shares.
+  const cells = coords.flatMap((chunk, c) =>
+    chunkHexes(chunk, chunkSize).map((hex, i) => ({ c, i, value: noise(hex) })),
+  );
+  const ranked = [...cells].sort((a, b) => a.value - b.value || a.c - b.c || a.i - b.i);
+  const codes = coords.map((): string[] => []);
+  let end = 0;
+  let from = 0;
+  for (const { code, share } of TERRAINS) {
+    end += share;
+    const to = Math.round((ranked.length * end) / 100);
+    for (const { c, i } of ranked.slice(from, to)) codes[c]![i] = code;
+    from = to;
+  }
+
+  const blank = '0'.repeat(chunkSize * chunkSize);
+  let map: GameMap = {
+    chunkSize,
+    chunks: coords.map((coord, c) => ({
+      ...coord, terrain: codes[c]!.join(''), seen: blank, claimed: blank,
+    })),
+  };
+  const scrap = TERRAINS.find((t) => t.id === 'scrap')!.code;
+  for (const hex of START.scrapFields) map = setAt(map, hex, 'terrain', scrap);
+  return map;
+}
+
+type Layer = 'terrain' | 'seen' | 'claimed';
+
+const chunkAt = (map: GameMap, hex: Axial): MapChunk | undefined => {
+  const { cq, cr } = chunkOf(hex, map.chunkSize);
+  return map.chunks.find((c) => c.cq === cq && c.cr === cr);
+};
+
+const layerAt = (map: GameMap, hex: Axial, layer: Layer): string | undefined =>
+  chunkAt(map, hex)?.[layer][localIndex(hex, map.chunkSize)];
+
+/** Returns the same map if nothing changes, so callers can compare by reference. */
+function setAt(map: GameMap, hex: Axial, layer: Layer, char: string): GameMap {
+  const chunk = chunkAt(map, hex);
+  if (!chunk || layerAt(map, hex, layer) === char) return map;
+  const i = localIndex(hex, map.chunkSize);
+  const text = chunk[layer];
+  const changed = { ...chunk, [layer]: text.slice(0, i) + char + text.slice(i + 1) };
+  return { ...map, chunks: map.chunks.map((c) => (c === chunk ? changed : c)) };
+}
+
+function setWithin(map: GameMap, center: Axial, radius: number, layer: 'seen' | 'claimed'): GameMap {
+  for (let dq = -radius; dq <= radius; dq++) {
+    for (let dr = -radius; dr <= radius; dr++) {
+      const hex = add(center, { q: dq, r: dr });
+      if (distance(center, hex) <= radius) map = setAt(map, hex, layer, '1');
+    }
+  }
+  return map;
+}
+
+export const reveal = (map: GameMap, center: Axial, radius: number): GameMap =>
+  setWithin(map, center, radius, 'seen');
+
+export const claimHex = (map: GameMap, hex: Axial): GameMap =>
+  reveal(setAt(map, hex, 'claimed', '1'), hex, CLAIM_SIGHT);
+
+export const inMap = (map: GameMap, hex: Axial): boolean => chunkAt(map, hex) !== undefined;
+export const isSeen = (map: GameMap, hex: Axial): boolean => layerAt(map, hex, 'seen') === '1';
+export const isClaimed = (map: GameMap, hex: Axial): boolean => layerAt(map, hex, 'claimed') === '1';
+
+/** Terrain of a hex, or undefined outside the map. */
+export const terrainAt = (map: GameMap, hex: Axial) =>
+  terrainByCode(layerAt(map, hex, 'terrain') ?? '');
+
+export const allowsTerrain = (kind: StructureKind, terrain: TerrainId): boolean =>
+  structureDef(kind).terrain?.includes(terrain) ?? true;
+
+/** All structures on a hex: at most one building, and one that shares the hex. */
+export const structuresAt = (state: SimState, hex: Axial): Structure[] =>
+  state.structures.filter((s) => equals(s.hex, hex));
+
+/** Whether a structure of this kind would share the hex with a building. */
+export const sharesHex = (kind: StructureKind): boolean => structureDef(kind).sharesHex === true;
+
+/** The building that takes up a hex. */
+export const buildingAt = (state: SimState, hex: Axial): Structure | undefined =>
+  structuresAt(state, hex).find((s) => !sharesHex(s.kind));
+
+export const structureById = (state: SimState, id: number): Structure | undefined =>
+  state.structures.find((s) => s.id === id);

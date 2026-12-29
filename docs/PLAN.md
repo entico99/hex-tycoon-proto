@@ -11,23 +11,37 @@ Exit criteria:
 - [x] The PWA builds, works offline, and shows hex chunks, coordinates and the bot polygon with pan and zoom
 - [x] Capacitor config for iOS and Android
 
-Phase 0 stops here. Marcin approved starting Phase 1 on 2026-12-29. Its design decisions, D1 to D11, are in `SPEC_V1.md`.
+## List 1: Phase 1, single-channel core (current)
+
+Exit criteria:
+
+- [x] Finite map with three terrain types and fog of war
+- [x] Extractor, smelter, yard, waste processor and beacon, defined as data
+- [x] Corridors with one channel and three tiers; even split, overflow and even merge at structures
+- [x] Bottleneck, stall and venting telemetry; constant waste absorption
+- [x] The loop plays: extract, smelt, store, spend to claim an adjacent hex
+- [x] Bot walks, builds and claims, deterministically
+- [x] Headless tests, including 10,000 ticks and a save round trip
+- [x] Map shows terrain, fog, corridors, structures and bot, with less detail when zoomed out
+- [x] Touch and click controls to inspect, build, link, upgrade and claim
+- [ ] Marcin has played it and approved it
+
+Phase 1 stops here. Phase 2 has not started.
 
 ## List 2: Parking Lot (no code)
 
-- Buildings, recipes, production, inventories
-- Nodes, corridors, corridor tiers and merge/split (D1, D5, D6, D7)
 - Research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
-- Waste stalls, the overflow/venting warning flag and the basic waste processor (D2, D10)
-- Environmental waste absorption, constant trickle (D10, D11)
+- Recycling waste into something useful, and other recipes
+- Fluids and power
+- Plain junction nodes: today only structures merge and split
 - Phase 2 or later: absorption weighted by ecology, with a floor above zero (D11)
 - Ecology field, diffusion and drift (D3, D8, D9)
 - Seasonal drift shifts, safe for offline catch-up
 - "Regional Charter" prestige and new-seed runs (after v1)
-- Builder bot movement, construction, salvage and legged animation
+- Builder bot salvage and legged animation; more than one bot
 - Sub-grid bunker factories
-- World generation, terrain types, saves in several slots, cloud saves
+- Choosing a region or seed, saves in several slots, autosave, cloud saves
 - Offline catch-up
 - Cosmetics: skins, themes, bot chassis; any store or payment code
 - Sound, tutorial, localization

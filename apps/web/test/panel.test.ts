@@ -1,0 +1,54 @@
+import { applyCommand, createInitialState, buildingAt, tick, type SimState } from '@hex/sim';
+import { expect, test } from 'vitest';
+import { describePanel, linkTargets, stockItems } from '../src/panel.ts';
+
+const SEED = 7;
+const at = (q: number, r: number) => ({ hex: { q, r }, linkFrom: null });
+const labels = (state: SimState, focus: ReturnType<typeof at>) =>
+  describePanel(state, focus).view!.actions.map((a) => [a.label, a.enabled]);
+
+const press = (state: SimState, focus: ReturnType<typeof at>, label: string): SimState => {
+  const { view, intents } = describePanel(state, focus);
+  const intent = intents.get(view!.actions.find((a) => a.label === label)!.id)!;
+  if (intent.type === 'start-link') return expect.unreachable();
+  const result = applyCommand(state, intent);
+  return result.ok ? result.state : expect.unreachable(result.reason);
+};
+
+test('own land offers every structure, with a reason for each one that is not possible', () => {
+  const panel = describePanel(createInitialState(SEED), at(1, 0)).view!;
+  expect(panel.title).toBe('Scrap Field (1,0)');
+  expect(panel.actions).toMatchObject([
+    { label: 'Salvage Extractor', enabled: true, detail: 'Build: Free' },
+    { label: 'Basic Smelter', enabled: true, detail: 'Build: 30 Scrap' },
+    { label: 'Storage Yard', enabled: true, detail: 'Build: 20 Scrap' },
+    { label: 'Basic Waste Processor', enabled: true, detail: 'Build: Free' },
+    { label: 'Claim Beacon', enabled: false, detail: 'Needs 20 more Metal' },
+    { label: 'Send bot here' },
+  ]);
+});
+
+test('neighbouring land offers a claim, and fog hides the terrain', () => {
+  const state = createInitialState(SEED);
+  expect(labels(state, at(2, 0))).toEqual([['Claim', false], ['Send bot here', true]]);
+  expect(describePanel(state, at(5, 0)).view!.title).toBe('Unexplored (5,0)');
+  expect(describePanel(state, at(99, 0)).view).toBeNull();
+});
+
+test('building from the panel, then linking', () => {
+  let state = press(createInitialState(SEED), at(1, 0), 'Salvage Extractor');
+  expect(labels(state, at(1, 0))).toEqual([
+    ['Cancel: Build Salvage Extractor', true], ['Claim Beacon', false], ['Send bot here', true],
+  ]);
+  for (let i = 0; i < 40; i++) state = tick(state, 100, SEED);
+  const extractor = buildingAt(state, { q: 1, r: 0 })!.id;
+  expect(linkTargets(state, extractor)).toEqual([{ q: 0, r: -1 }]);
+  expect(describePanel(state, { hex: null, linkFrom: extractor }).view!.title).toBe('New corridor');
+});
+
+test('the stock bar shows spendable goods in whole units', () => {
+  expect(stockItems(createInitialState(SEED))).toEqual([
+    { label: 'Scrap', value: '60' },
+    { label: 'Metal', value: '0' },
+  ]);
+});

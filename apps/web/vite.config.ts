@@ -11,7 +11,7 @@ export default defineConfig({
       manifest: {
         name: 'Hex Tycoon (prototype)',
         short_name: 'Hex Tycoon',
-        description: 'Working codename. Phase 0 skeleton.',
+        description: 'Working codename. Phase 1 prototype.',
         display: 'standalone',
         background_color: '#14181a',
         theme_color: '#14181a',

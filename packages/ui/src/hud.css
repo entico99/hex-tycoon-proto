@@ -23,15 +23,95 @@
 }
 
 .hud-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-tools {
   justify-content: center;
 }
 
-.hud-tick,
+.hud-stock,
 .hud-message:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   padding: 8px 12px;
   border-radius: 8px;
   background: rgb(20 24 26 / 0.85);
   font-variant-numeric: tabular-nums;
+}
+
+.hud-panel {
+  box-sizing: border-box;
+  width: min(440px, 100%);
+  max-height: 36vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px 12px;
+  border: 1px solid #55615a;
+  border-radius: 12px;
+  background: rgb(20 24 26 / 0.94);
+  pointer-events: auto;
+}
+
+/* On wide screens the panel sits at the side, so it does not cover the middle of the map. */
+@media (min-width: 800px) {
+  .hud-panel {
+    position: absolute;
+    top: 64px;
+    right: 8px;
+    width: 340px;
+    max-height: calc(100% - 140px);
+  }
+}
+
+.hud-panel[hidden] {
+  display: none;
+}
+
+.hud-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hud-title {
+  margin: 0;
+  font-size: 17px;
+}
+
+.hud-lines p {
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.hud-actions:empty {
+  display: none;
+}
+
+.hud-actions button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 12px;
+  text-align: left;
+}
+
+.hud-detail {
+  color: #b9c4bb;
+  font-size: 13px;
 }
 
 .hud button {
@@ -48,7 +128,17 @@
   cursor: pointer;
 }
 
-.hud button:active,
+.hud button[aria-disabled='true'] {
+  border-style: dashed;
+  background: transparent;
+  cursor: default;
+}
+
+.hud button[aria-disabled='true'] .hud-label {
+  color: #98a39b;
+}
+
+.hud button:active:not([aria-disabled='true']),
 .hud button[aria-pressed='true'] {
   background: #3b463f;
 }
@@ -56,4 +146,15 @@
 .hud button:focus-visible {
   outline: 3px solid #d98a3d;
   outline-offset: 2px;
+}
+
+@media (max-width: 420px) {
+  .hud-tools {
+    gap: 6px;
+  }
+
+  .hud-tools button {
+    min-width: 44px;
+    padding: 0 9px;
+  }
 }

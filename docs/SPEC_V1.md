@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** must not be implemented.
 
 ## Decided
 
-Marcin decided D1 to D11 on 2026-12-29.
+Marcin decided D1 to D13 on 2026-12-29. Phase 1 builds D1, D2, D4 to D7 and D10 to D13. Ecology (D3, D8, D9) comes later.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -80,19 +80,64 @@ Marcin decided D1 to D11 on 2026-12-29.
 - Why: it guarantees a way out of every waste deadlock.
 - Absorption weighted by ecology, with a floor above zero, is in the Parking Lot for Phase 2 or later.
 
+### D12. Claim Beacon: extends reach, takes no room
+
+- A hex can be claimed if it is explored, touches the player's land and is within range of a beacon. Claiming costs Metal and bot time.
+- A beacon is built on the player's land. When it is finished, the fog clears as far as it reaches.
+- A beacon shares its hex with one building, so it never blocks a building site.
+- Why: one beacon opens a whole area, instead of one beacon for every hex.
+
+### D13. Basic Waste Processor: in Phase 1
+
+- It is the fifth Phase 1 structure, with a placeholder shape. Waste reaches it through its own corridor (D5).
+- It only removes waste. Recycling waste into something useful, and any effect on ecology, wait for Phase 2.
+
+## Phase 1 rules and numbers
+
+All numbers are placeholders for balancing. They live in `structures.ts`, `corridors.ts` and `terrain.ts` in `packages/sim/src`.
+
+| Structure | Cost | Does |
+|---|---|---|
+| Salvage Extractor | Free | 2 Scrap per second, on Scrap Fields only |
+| Basic Smelter | 30 Scrap | 2 Scrap into 1 Metal and 0.5 Waste per second |
+| Storage Yard | 20 Scrap | Holds 200 of each; what it holds pays for everything |
+| Basic Waste Processor | Free | Removes 0.05 Waste per second |
+| Claim Beacon | 20 Metal | Lets hexes up to 3 away be claimed |
+
+| Corridor tier | Per second | Cost per hex of length |
+|---|---|---|
+| Haul | 1.5 | 1 Scrap |
+| Belt | 4 | 1 Metal |
+| Trunk | 10 | 3 Metal |
+
+- The trickle (D11) removes 0.1 Waste per second from every building that holds waste. A full smelter therefore runs at 20% speed, or 50% with one processor linked.
+- Terrain sets the bot's walking time and the price of a claim: Ash Flat 10 Metal, Scrap Field 15, Basalt Rock 8.
+- Every region starts the same way: 7 claimed hexes, a beacon, a yard with 60 Scrap, and at least two Scrap Fields.
+- The bot walks a shortest path, and the seeded generator picks between equal ones. Structures and claims take bot time. Corridors are instant.
+- Removing a structure or corridor, or cancelling a job, refunds everything. Extractors are free too. Together these mean that a player cannot run out of moves.
+
 ## Open decisions
 
-None. New ones go here, marked TBD, with two options and a recommendation.
+### D14. Removing a building that holds waste: TBD
+
+Today the waste vanishes, so rebuilding a full smelter dodges the stall (D2).
+
+- **A. Waste blocks removal.** A building can only be removed when its waste is gone. No loophole, but a misplaced smelter may have to wait minutes for the trickle.
+- **B. Waste vanishes.** Simple and forgiving, and rebuilding still costs bot time, but the stall can be dodged.
+
+Recommendation: A, because it keeps waste a real constraint. A linked processor shortens the wait.
 
 ## Technical defaults (easy to change, no decision needed now)
 
 | Choice | Value | Where |
 |---|---|---|
 | Hex orientation | Pointy-top, so bot legs point left, right and along the diagonals | `render/src/layout.ts` |
-| Chunk size | 8 x 8 hexes, placeholder | `sim/src/state.ts` |
+| Map size | 3 x 3 chunks of 8 x 8 hexes, placeholder | `sim/src/world.ts` |
 | Tick rate | 10 per second, placeholder | `sim/src/tick.ts` |
 | Renderer | Canvas 2D, no PixiJS yet; enough for placeholder shapes and adds no dependency | `render/src/renderer.ts` |
+| Amounts | Whole micro-units, so sums are exact on every device | `sim/src/resources.ts` |
+| Detail level | Structure names and flow rates show from zoom 0.7 | `render/src/renderer.ts` |
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is Phase 1. A Phase 0 save keeps its clock and gets a new region from its seed.
