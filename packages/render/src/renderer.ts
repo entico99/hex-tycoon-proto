@@ -1,33 +1,90 @@
-import { chunkHexes, type Axial, type SimState } from '@hex/sim';
-import { HOME, pan, screenToWorld, zoomAt, type Camera } from './camera.ts';
+import {
+  chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, isSeen, neighbors,
+  sharesHex, structureDef, terrainAt,
+  type Axial, type CorridorStatus, type SimState, type StructureKind, type StructureStatus,
+  type TerrainId,
+} from '@hex/sim';
+import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
 import { attachCameraInput } from './input.ts';
-import { BOT_POINTS, HEX_CORNERS, HEX_SIZE, hexToWorld, type Point } from './layout.ts';
+import {
+  BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
+} from './layout.ts';
 
 /** Colours are the hook for cosmetic themes later. Themes never touch the sim. */
 export interface Theme {
   readonly background: string;
-  readonly chunkFills: readonly [string, string];
+  readonly fog: string;
+  readonly terrain: Readonly<Record<TerrainId, string>>;
   readonly grid: string;
+  readonly border: string;
   readonly label: string;
+  readonly selection: string;
+  readonly structure: string;
+  readonly structureOutline: string;
+  readonly corridor: Readonly<Record<CorridorStatus, string>>;
+  readonly warning: string;
   readonly bot: string;
   readonly botOutline: string;
 }
 
 export const DEFAULT_THEME: Theme = {
-  background: '#14181a',
-  chunkFills: ['#2b3330', '#353d36'],
-  grid: '#55615a',
-  label: '#b9c4bb',
+  background: '#0d1011',
+  fog: '#171c1e',
+  terrain: { ash: '#444b47', scrap: '#6b5138', rock: '#2c3438' },
+  grid: '#1b2122',
+  border: '#6fc3b2',
+  label: '#e6ebe4',
+  selection: '#ffffff',
+  structure: '#c9d2c8',
+  structureOutline: '#171c1e',
+  corridor: { idle: '#87918b', flowing: '#8fd694', limited: '#f2b84b', blocked: '#ef7d6b' },
+  warning: '#f2b84b',
   bot: '#d98a3d',
   botOutline: '#2a1a0c',
 };
 
-/** Below this zoom the coordinates are too small to read, so they are not drawn. */
-const MIN_LABEL_ZOOM = 0.7;
+/** Placeholder shapes in units of HEX_SIZE. An atlas can replace this table later. */
+const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number])[]>> = {
+  extractor: [[-0.42, -0.36], [0.42, -0.36], [0, 0.44]],
+  smelter: [[-0.22, -0.42], [0.22, -0.42], [0.46, 0.36], [-0.46, 0.36]],
+  yard: [[-0.4, -0.34], [0.4, -0.34], [0.4, 0.34], [-0.4, 0.34]],
+  processor: [[-0.4, 0], [-0.2, -0.38], [0.2, -0.38], [0.4, 0], [0.2, 0.38], [-0.2, 0.38]],
+  beacon: [[0, -0.5], [0.3, 0], [0, 0.5], [-0.3, 0]],
+};
+
+/** Structures that share a hex are drawn small, in its lower left, clear of the building. */
+const glyphPoints = (kind: StructureKind): Point[] => {
+  const [scale, x, y] = sharesHex(kind) ? [0.5, -0.56, 0.3] : [1, 0, 0];
+  return GLYPHS[kind].map(([gx, gy]) => ({
+    x: (gx * scale + x) * HEX_SIZE, y: (gy * scale + y) * HEX_SIZE,
+  }));
+};
+
+/** Marks a structure that is held up. The shape differs too, not only the colour. */
+const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
+  'short-input': '…',
+  'output-full': '■',
+  'waste-full': '!',
+};
+
+/** Below this zoom the map is an overview of flows. Above it, structures and bot get detail. */
+export const DETAIL_ZOOM = 0.7;
 const MAX_PIXEL_RATIO = 2;
+/** Space between a corridor's end and the centre of its structure. */
+const END_GAP = HEX_SIZE * 0.45;
+
+export interface Selection {
+  readonly hex: Axial | null;
+  /** Hexes to point out, such as places a corridor may go. */
+  readonly targets: readonly Axial[];
+}
 
 export interface Renderer {
-  setMap(map: SimState['map']): void;
+  /** Cheap to call after every tick: it redraws only if something visible changed. */
+  setState(state: SimState): void;
+  setSelection(selection: Selection): void;
+  /** Moves the view just enough to bring a hex into the top left part of this size. */
+  bringIntoView(hex: Axial, area: Size): void;
   setDebugCoords(visible: boolean): void;
   zoomBy(factor: number): void;
   recenter(): void;
@@ -37,13 +94,46 @@ export interface Renderer {
 interface Cell {
   readonly hex: Axial;
   readonly center: Point;
-  readonly fill: string;
+  /** Undefined under fog of war. */
+  readonly terrain: TerrainId | undefined;
+  /** Edges between claimed and unclaimed land. */
+  readonly borders: readonly (readonly [Point, Point])[];
+}
+
+const buildCells = (map: SimState['map']): Cell[] =>
+  map.chunks.flatMap((chunk) =>
+    chunkHexes(chunk, map.chunkSize).map((hex) => {
+      const around = isClaimed(map, hex) ? neighbors(hex) : [];
+      return {
+        hex,
+        center: hexToWorld(hex),
+        terrain: isSeen(map, hex) ? terrainAt(map, hex)!.id : undefined,
+        borders: around.flatMap((n, i) => (isClaimed(map, n) ? [] : [EDGES[i]!])),
+      };
+    }),
+  );
+
+/** Everything drawn that is not the map. Stock levels are not drawn, so they are left out. */
+const picture = ({ structures, corridors, bot }: SimState): string =>
+  JSON.stringify([
+    structures.map((s) => [s.id, s.status, s.venting]),
+    corridors.map((c) => [c.id, c.tier, c.status, c.flow]),
+    bot.hex, bot.next, bot.stepMs, bot.tasks.map((t) => t.id),
+  ]);
+
+/** Where the bot is, partway along its step. */
+function botPosition({ map, bot }: SimState): Point {
+  const at = hexToWorld(bot.hex);
+  if (!bot.next) return at;
+  const to = hexToWorld(bot.next);
+  const share = bot.stepMs / terrainAt(map, bot.next)!.stepMs;
+  return { x: at.x + (to.x - at.x) * share, y: at.y + (to.y - at.y) * share };
 }
 
 /** Draws only when something changed, so an idle map costs no battery. */
 export function createRenderer(
   canvas: HTMLCanvasElement,
-  bot: Axial,
+  onTap: (hex: Axial) => void,
   theme: Theme = DEFAULT_THEME,
 ): Renderer {
   const context = canvas.getContext('2d', { alpha: false });
@@ -51,8 +141,13 @@ export function createRenderer(
   const ctx = context;
 
   let camera: Camera = HOME;
+  let state: SimState | undefined;
   let cells: readonly Cell[] = [];
-  let debugCoords = true;
+  let shown = '';
+  let selection: Selection = { hex: null, targets: [] };
+  /** Drawn bot position. It glides after the sim, which only moves ten times a second. */
+  let botAt: Point | undefined;
+  let debugCoords = false;
   let view = { width: 0, height: 0 };
   let frame = 0;
 
@@ -72,15 +167,195 @@ export function createRenderer(
     invalidate();
   }
 
-  function tracePolygon(center: Point, points: readonly Point[]) {
+  function tracePolygon(center: Point, points: readonly Point[], scale = 1) {
     ctx.beginPath();
-    for (const p of points) ctx.lineTo(center.x + p.x, center.y + p.y);
+    for (const p of points) ctx.lineTo(center.x + p.x * scale, center.y + p.y * scale);
     ctx.closePath();
+  }
+
+  function text(value: string, x: number, y: number, size: number, color = theme.label) {
+    ctx.font = `600 ${size}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = size / 4;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = theme.background;
+    ctx.strokeText(value, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(value, x, y);
+  }
+
+  function drawMap(visible: readonly Cell[], detail: boolean, px: number) {
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = theme.grid;
+    for (const { center, terrain } of visible) {
+      tracePolygon(center, HEX_CORNERS);
+      const fill = terrain ? theme.terrain[terrain] : theme.fog;
+      ctx.fillStyle = fill;
+      ctx.fill();
+      // Without a grid, a stroke in the fill colour hides the seams between hexes.
+      if (!detail) ctx.strokeStyle = fill;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    for (const { center, borders } of visible) {
+      for (const [a, b] of borders) {
+        ctx.moveTo(center.x + a.x, center.y + a.y);
+        ctx.lineTo(center.x + b.x, center.y + b.y);
+      }
+    }
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 2 * px;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  function drawSelection(px: number) {
+    ctx.strokeStyle = theme.selection;
+    ctx.lineWidth = 2 * px;
+    ctx.setLineDash([5 * px, 4 * px]);
+    for (const hex of selection.targets) {
+      tracePolygon(hexToWorld(hex), HEX_CORNERS, 0.88);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    if (selection.hex) {
+      tracePolygon(hexToWorld(selection.hex), HEX_CORNERS, 0.94);
+      ctx.lineWidth = 3 * px;
+      ctx.stroke();
+    }
+  }
+
+  /** One line with fixed arrows. Cargo itself is never drawn. */
+  function drawCorridors({ structures, corridors }: SimState, px: number) {
+    const hexes = new Map(structures.map((s) => [s.id, s.hex]));
+    for (const { from, to, tier, status } of corridors) {
+      const [fromHex, toHex] = [hexes.get(from)!, hexes.get(to)!];
+      const [start, end] = [hexToWorld(fromHex), hexToWorld(toHex)];
+      const angle = Math.atan2(end.y - start.y, end.x - start.x);
+      // Stop short of the structures, so the arrows stay clear of them.
+      const [trimX, trimY] = [Math.cos(angle) * END_GAP, Math.sin(angle) * END_GAP];
+      const a = { x: start.x + trimX, y: start.y + trimY };
+      const b = { x: end.x - trimX, y: end.y - trimY };
+      const color = theme.corridor[status];
+      const width = (2 + 2 * tier) * px;
+      ctx.lineCap = 'round';
+      for (const [stroke, extra] of [[theme.background, 3 * px], [color, 0]] as const) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = width + extra;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+
+      const steps = distance(fromHex, toHex);
+      const size = Math.min(width + 5 * px, HEX_SIZE * 0.3);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = theme.background;
+      ctx.lineWidth = px;
+      for (let i = 0; i < steps; i++) {
+        const share = (i + 0.5) / steps;
+        ctx.save();
+        ctx.translate(a.x + (b.x - a.x) * share, a.y + (b.y - a.y) * share);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        // A notched dart: a plain triangle seems to point elsewhere on the diagonals.
+        ctx.moveTo(size * 1.2, 0);
+        ctx.lineTo(-size, -size * 0.8);
+        ctx.lineTo(-size * 0.4, 0);
+        ctx.lineTo(-size, size * 0.8);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  /** Drawn last, so that no structure hides a number. */
+  function drawFlowLabels({ structures, corridors }: SimState) {
+    const hexes = new Map(structures.map((s) => [s.id, s.hex]));
+    for (const { from, to, tier, status, flow } of corridors) {
+      if (status === 'idle') continue;
+      const [a, b] = [hexToWorld(hexes.get(from)!), hexToWorld(hexes.get(to)!)];
+      const rate = `${(flow / 1000).toFixed(1)}/${CORRIDOR_TIERS[tier]!.capacity / 1000}`;
+      text(rate, (a.x + b.x) / 2, (a.y + b.y) / 2 - 13, 8, theme.corridor[status]);
+    }
+  }
+
+  function drawStructure(kind: StructureKind, center: Point, detail: boolean) {
+    tracePolygon(center, glyphPoints(kind), detail ? 1 : 1.25);
+    ctx.fillStyle = sharesHex(kind) ? theme.border : theme.structure;
+    ctx.strokeStyle = theme.structureOutline;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.fill();
+  }
+
+  function drawStructures({ structures, bot }: SimState, detail: boolean) {
+    for (const { hex, kind, status, venting } of structures) {
+      const center = hexToWorld(hex);
+      drawStructure(kind, center, detail);
+      if (detail && !sharesHex(kind)) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
+      const badge = venting ? BADGES['waste-full'] : BADGES[status];
+      if (!badge) continue;
+      const at = { x: center.x + HEX_SIZE * 0.5, y: center.y - HEX_SIZE * 0.4 };
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, detail ? 7 : 12, 0, 2 * Math.PI);
+      ctx.fillStyle = venting ? theme.warning : theme.structure;
+      ctx.strokeStyle = theme.structureOutline;
+      ctx.lineWidth = 1.5;
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = theme.structureOutline;
+      ctx.font = `700 ${detail ? 10 : 17}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge, at.x, at.y + 0.5);
+    }
+
+    // Jobs in the queue: an outline of what is coming.
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = theme.bot;
+    ctx.lineWidth = 2;
+    for (const { hex, kind } of bot.tasks) {
+      const center = hexToWorld(hex);
+      if (kind) {
+        tracePolygon(center, glyphPoints(kind));
+      } else {
+        tracePolygon(center, HEX_CORNERS, 0.8);
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  function drawBot(at: Point, detail: boolean) {
+    const scale = detail ? 1 : 1.5;
+    for (const [color, width] of [[theme.botOutline, 7], [theme.bot, 3.5]] as const) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width * scale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (const foot of BOT_FEET) {
+        ctx.moveTo(at.x, at.y);
+        ctx.lineTo(at.x + foot.x * scale, at.y + foot.y * scale);
+      }
+      ctx.stroke();
+    }
+    tracePolygon(at, BOT_BODY, scale);
+    ctx.fillStyle = theme.bot;
+    ctx.strokeStyle = theme.botOutline;
+    ctx.lineWidth = 2 * scale;
+    ctx.fill();
+    ctx.stroke();
   }
 
   function draw() {
     frame = 0;
-    if (view.width === 0 || view.height === 0) return;
+    if (!state || view.width === 0 || view.height === 0) return;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = theme.background;
@@ -101,31 +376,28 @@ export function createRenderer(
         c.x > min.x - HEX_SIZE && c.x < max.x + HEX_SIZE &&
         c.y > min.y - HEX_SIZE && c.y < max.y + HEX_SIZE,
     );
+    const detail = camera.zoom >= DETAIL_ZOOM;
+    /** One screen pixel in world units, for lines that keep their width at any zoom. */
+    const px = 1 / camera.zoom;
 
-    ctx.strokeStyle = theme.grid;
-    ctx.lineWidth = 1;
-    for (const { center, fill } of visible) {
-      tracePolygon(center, HEX_CORNERS);
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.stroke();
+    const target = botPosition(state);
+    if (botAt) {
+      botAt = { x: botAt.x + (target.x - botAt.x) * 0.3, y: botAt.y + (target.y - botAt.y) * 0.3 };
+      if (Math.hypot(target.x - botAt.x, target.y - botAt.y) < 0.3) botAt = target;
+      else invalidate();
+    } else {
+      botAt = target;
     }
 
-    tracePolygon(hexToWorld(bot), BOT_POINTS);
-    ctx.fillStyle = theme.bot;
-    ctx.strokeStyle = theme.botOutline;
-    ctx.lineWidth = 2;
-    ctx.fill();
-    ctx.stroke();
-
-    if (debugCoords && camera.zoom >= MIN_LABEL_ZOOM) {
-      ctx.font = '10px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+    drawMap(visible, detail, px);
+    drawSelection(px);
+    drawCorridors(state, px);
+    drawBot(botAt, detail); // under the structures, so its legs show around the one it stands on
+    drawStructures(state, detail);
+    if (detail) drawFlowLabels(state);
+    if (debugCoords && detail) {
       for (const { hex, center } of visible) {
-        const underBot = hex.q === bot.q && hex.r === bot.r;
-        ctx.fillStyle = underBot ? theme.botOutline : theme.label;
-        ctx.fillText(`${hex.q},${hex.r}`, center.x, center.y);
+        text(`${hex.q},${hex.r}`, center.x, center.y - HEX_SIZE * 0.68, 6);
       }
     }
   }
@@ -133,22 +405,40 @@ export function createRenderer(
   const detachInput = attachCameraInput(canvas, {
     onPan: (dx, dy) => setCamera(pan(camera, dx, dy)),
     onZoom: (anchor, factor) => setCamera(zoomAt(camera, view, anchor, factor)),
+    onTap: (point) => onTap(worldToHex(screenToWorld(camera, view, point))),
   });
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   resize();
 
   return {
-    setMap(map) {
-      cells = map.chunks.flatMap((chunk) => {
-        const fill = theme.chunkFills[(chunk.cq + chunk.cr) % 2 === 0 ? 0 : 1];
-        return chunkHexes(chunk, map.chunkSize).map((hex) => ({
-          hex,
-          center: hexToWorld(hex),
-          fill,
-        }));
-      });
+    setState(next) {
+      const mapChanged = next.map !== state?.map;
+      const nextShown = picture(next);
+      // A loaded save can put the bot anywhere, so it jumps there instead of gliding.
+      if (state && distance(next.bot.hex, state.bot.hex) > 1) botAt = undefined;
+      state = next;
+      if (mapChanged) cells = buildCells(next.map);
+      if (!mapChanged && nextShown === shown) return;
+      shown = nextShown;
       invalidate();
+    },
+    setSelection(next) {
+      const same =
+        (next.hex && selection.hex ? equals(next.hex, selection.hex) : next.hex === selection.hex) &&
+        next.targets.length === selection.targets.length &&
+        next.targets.every((t, i) => equals(t, selection.targets[i]!));
+      selection = next;
+      if (!same) invalidate();
+    },
+    bringIntoView(hex, area) {
+      const at = hexToWorld(hex);
+      const margin = HEX_SIZE * camera.zoom;
+      const x = view.width / 2 + (at.x - camera.x) * camera.zoom;
+      const y = view.height / 2 + (at.y - camera.y) * camera.zoom;
+      const dx = Math.min(0, area.width - margin - x);
+      const dy = Math.min(0, area.height - margin - y);
+      if (dx !== 0 || dy !== 0) setCamera(pan(camera, dx, dy));
     },
     setDebugCoords(visible) {
       debugCoords = visible;

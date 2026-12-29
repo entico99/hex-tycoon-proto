@@ -1,0 +1,147 @@
+import { expect, test } from 'vitest';
+import {
+  CORRIDOR_TIERS, evenSplit, structureDef, UNIT, WASTE_ABSORPTION,
+} from '../src/index.ts';
+import type { SimState } from '../src/index.ts';
+import { base, link, play, run, units } from './helpers.ts';
+
+const A = { q: 0, r: 0 };
+const B = { q: 1, r: 0 };
+const C = { q: 0, r: 1 };
+const D = { q: -1, r: 1 };
+const SECOND = 10;
+const structure = (s: SimState, id: number) => s.structures.find((x) => x.id === id)!;
+
+test('extraction: 2 scrap per second until the buffer is full', () => {
+  const start = base(['extractor', B]);
+  expect(units(run(start, 5 * SECOND), 1, 'scrap')).toBe(10);
+  const full = run(start, 20 * SECOND);
+  expect(units(full, 1, 'scrap')).toBe(20);
+  expect(structure(full, 1)).toMatchObject({ status: 'output-full', speed: 0, venting: false });
+});
+
+test('a corridor that is too small is reported as the bottleneck, and an upgrade fixes it', () => {
+  const start = base(['extractor', B], ['yard', A]);
+  const haul = run(link(start, 1, 2), 60 * SECOND);
+  expect(haul.corridors[0]).toMatchObject({ status: 'limited', flow: CORRIDOR_TIERS[0]!.capacity });
+  expect(structure(haul, 1)).toMatchObject({ status: 'output-full', speed: 750 });
+
+  const belt = run(link(start, 1, 2, 1), 30 * SECOND);
+  expect(belt.corridors[0]).toMatchObject({ status: 'flowing', flow: 2000 });
+  expect(structure(belt, 1)).toMatchObject({ status: 'running', speed: 1000 });
+});
+
+test('a full target blocks the corridor and backs up to the source', () => {
+  const s = run(link(base(['extractor', B], ['yard', A, { scrap: 200 }]), 1, 2), 30 * SECOND);
+  expect(s.corridors[0]).toMatchObject({ status: 'blocked', flow: 0 });
+  expect(structure(s, 1).status).toBe('output-full');
+});
+
+test('a smelter turns 2 scrap into 1 metal and half a waste, and reports missing input', () => {
+  const s = run(base(['smelter', A, { scrap: 10 }]), 10 * SECOND);
+  expect(units(s, 1, 'scrap')).toBe(0);
+  expect(units(s, 1, 'metal')).toBe(5);
+  expect(structure(s, 1)).toMatchObject({ status: 'short-input', speed: 0, venting: false });
+});
+
+test('waste: the smelter stalls and vents when full, harming nothing, then recovers', () => {
+  const start = base(['smelter', A, { scrap: 20, slag: 30 }]);
+  const s = run(start, 1);
+  // Only the trickle makes room, so the smelter runs at the trickle's pace.
+  expect(structure(s, 1)).toMatchObject({ status: 'waste-full', speed: 200, venting: true });
+  expect(units(s, 1, 'slag')).toBe(30);
+  expect(s.map).toBe(start.map);
+
+  const cleared = {
+    ...s, structures: s.structures.map((x) => ({ ...x, stock: { ...x.stock, slag: 0 } })),
+  };
+  expect(structure(run(cleared, 1), 1)).toMatchObject({ status: 'running', venting: false });
+});
+
+test('absorption: a constant trickle that always empties the waste', () => {
+  const start = base(['smelter', A, { slag: 30 }]);
+  const perSecond = WASTE_ABSORPTION / 1000;
+  expect(units(run(start, 10 * SECOND), 1, 'slag')).toBe(30 - 10 * perSecond);
+  expect(units(run(start, 20 * SECOND), 1, 'slag')).toBe(30 - 20 * perSecond);
+  expect(units(run(start, 301 * SECOND), 1, 'slag')).toBe(0);
+});
+
+test('the waste processor needs nothing but waste, and clears it faster than the trickle', () => {
+  const s = run(base(['processor', A, { slag: 30 }]), 100 * SECOND);
+  expect(units(s, 1, 'slag')).toBe(15);
+  expect(structure(s, 1).status).toBe('running');
+  expect(structureDef('processor').cost).toEqual({});
+});
+
+test('deadlock recovery: a full smelter picks up speed once a processor is linked', () => {
+  let s = base(
+    ['extractor', B], ['smelter', A, { scrap: 20, slag: 30 }], ['processor', C],
+    ['yard', D, { scrap: 10 }],
+  );
+  s = link(link(s, 1, 2, 1), 2, 4, 1);
+  const stuck = run(s, 10 * SECOND);
+  expect(structure(stuck, 2)).toMatchObject({ status: 'waste-full', speed: 200, venting: true });
+
+  const linked = play(stuck, { type: 'link', from: 2, to: 3 });
+  expect(linked.corridors.at(-1)!.channel).toBe('waste');
+  const relieved = run(linked, 5 * SECOND);
+  expect(structure(relieved, 2)).toMatchObject({ status: 'running', speed: 1000, venting: false });
+
+  // Once the processor is full too, the smelter settles at half speed: a fallback, not a cure.
+  const settled = structure(run(linked, 150 * SECOND), 2);
+  expect(settled.status).toBe('waste-full');
+  expect(settled.speed).toBe(500);
+});
+
+test('waste fallbacks are too slow to keep up with a smelter', () => {
+  const made = structureDef('smelter').recipe!.produces.slag!;
+  const processed = structureDef('processor').recipe!.consumes.slag!;
+  expect(WASTE_ABSORPTION * 4).toBeLessThanOrEqual(made);
+  expect(2 * WASTE_ABSORPTION + processed).toBeLessThanOrEqual(made / 2);
+});
+
+test('evenSplit shares equally, overflows, and never loses a unit', () => {
+  expect(evenSplit(9, [10, 10, 10])).toEqual([3, 3, 3]);
+  expect(evenSplit(10, [10, 10, 10])).toEqual([4, 3, 3]);
+  expect(evenSplit(10, [1, 10, 10])).toEqual([1, 5, 4]);
+  expect(evenSplit(10, [1, 2, 3])).toEqual([1, 2, 3]);
+  expect(evenSplit(5, [0, 9])).toEqual([0, 5]);
+  expect(evenSplit(5, [])).toEqual([]);
+});
+
+test('split: even at first, and a full branch overflows to the other', () => {
+  const yards = base(['extractor', A], ['yard', B], ['yard', C]);
+  const even = run(link(link(yards, 1, 2), 1, 3), 10 * SECOND);
+  expect(units(even, 2, 'scrap')).toBeCloseTo(units(even, 3, 'scrap'), 5);
+  expect(even.corridors.map((c) => c.flow)).toEqual([1000, 1000]);
+
+  const oneFull = base(['extractor', A], ['yard', B, { scrap: 200 }], ['yard', C]);
+  const overflow = run(link(link(oneFull, 1, 2, 1), 1, 3, 1), 10 * SECOND);
+  expect(overflow.corridors.map((c) => c.flow)).toEqual([0, 2000]);
+});
+
+test('merge: sources share scarce room equally, whatever their order', () => {
+  const start = base(['extractor', B], ['extractor', C], ['smelter', A], ['yard', D]);
+  const merged = link(link(start, 1, 3, 1), 2, 3, 1);
+  const s = run(link(merged, 3, 4, 1), 20 * SECOND);
+  expect(s.corridors.slice(0, 2).map((c) => c.flow)).toEqual([1000, 1000]);
+  expect(structure(s, 3).status).toBe('running');
+});
+
+test('cargo is conserved: nothing appears or vanishes on the way', () => {
+  let s = base(['yard', A, { scrap: 150, metal: 70 }], ['yard', B], ['yard', C], ['yard', D]);
+  s = link(link(link(link(s, 1, 2), 1, 3, 1), 2, 4), 3, 4);
+  for (const ticks of [1, 7, 500]) {
+    const after = run(s, ticks);
+    const total = (id: 'scrap' | 'metal') =>
+      after.structures.reduce((sum, x) => sum + x.stock[id]!, 0);
+    expect(total('scrap')).toBe(150 * UNIT);
+    expect(total('metal')).toBe(70 * UNIT);
+  }
+});
+
+test('a corridor stays within its capacity when it carries two resources', () => {
+  const s = run(link(base(['yard', A, { scrap: 100, metal: 100 }], ['yard', B]), 1, 2), SECOND);
+  expect(units(s, 2, 'scrap') + units(s, 2, 'metal')).toBeCloseTo(1.5, 6);
+  expect(units(s, 2, 'scrap')).toBe(units(s, 2, 'metal'));
+});

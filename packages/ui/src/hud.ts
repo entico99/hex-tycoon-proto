@@ -4,16 +4,62 @@ export interface HudActions {
   onToggleCoords(visible: boolean): void;
   onZoom(factor: number): void;
   onRecenter(): void;
+  /** A button in the panel was pressed. */
+  onAction(id: string): void;
+  onClosePanel(): void;
+}
+
+export interface PanelAction {
+  /** Unique within the panel, and stable while the button means the same thing. */
+  readonly id: string;
+  readonly label: string;
+  /** Second line: the price, or why it is not possible now. */
+  readonly detail?: string;
+  readonly enabled: boolean;
+}
+
+export interface PanelView {
+  readonly title: string;
+  readonly lines: readonly string[];
+  readonly actions: readonly PanelAction[];
+}
+
+export interface StockItem {
+  readonly label: string;
+  readonly value: string;
 }
 
 export interface Hud {
-  setTick(tick: number): void;
+  setStock(items: readonly StockItem[]): void;
+  /** Null hides the panel. Safe to call often: only text that changed is touched. */
+  setPanel(view: PanelView | null): void;
+  /** The part of the screen, from its top left corner, that the panel leaves free. */
+  freeArea(): { readonly width: number; readonly height: number };
   /** Short message, announced to screen readers. */
   notify(message: string): void;
 }
 
 const ZOOM_STEP = 1.25;
 const MESSAGE_MS = 3000;
+
+const element = (tag: string, className: string, ...children: Node[]): HTMLElement => {
+  const el = document.createElement(tag);
+  el.className = className;
+  el.append(...children);
+  return el;
+};
+
+const setText = (el: Element, text: string) => {
+  if (el.textContent !== text) el.textContent = text;
+};
+
+/** Reuses child elements by position, so that updates never disturb the rest of the page. */
+function setLines(parent: Element, tag: string, texts: readonly string[]) {
+  while (parent.children.length > texts.length) parent.lastElementChild!.remove();
+  texts.forEach((text, i) =>
+    setText(parent.children[i] ?? parent.appendChild(document.createElement(tag)), text),
+  );
+}
 
 /** Touch-first HUD shell. It knows nothing about the sim or the renderer. */
 export function createHud(root: HTMLElement, actions: HudActions): Hud {
@@ -25,17 +71,9 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
     el.addEventListener('click', () => onClick(el));
     return el;
   };
-  const bar = (className: string, ...children: HTMLElement[]) => {
-    const el = document.createElement('div');
-    el.className = `hud-bar ${className}`;
-    el.append(...children);
-    return el;
-  };
 
-  const tickLabel = document.createElement('span');
-  tickLabel.className = 'hud-tick';
-  const message = document.createElement('div');
-  message.className = 'hud-message';
+  const stock = element('div', 'hud-stock');
+  const message = element('div', 'hud-message');
   message.setAttribute('role', 'status');
 
   const coords = button('Coords', (el) => {
@@ -43,26 +81,83 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
     el.setAttribute('aria-pressed', String(visible));
     actions.onToggleCoords(visible);
   });
-  coords.setAttribute('aria-pressed', 'true');
+  coords.setAttribute('aria-pressed', 'false');
+
+  const title = element('h2', 'hud-title');
+  const lines = element('div', 'hud-lines');
+  const buttons = element('div', 'hud-actions');
+  const panel = element(
+    'section',
+    'hud-panel',
+    element('div', 'hud-panel-head', title, button('×', () => actions.onClosePanel(), 'Close')),
+    lines,
+    buttons,
+  );
+  panel.hidden = true;
+  const byId = new Map<string, HTMLButtonElement>();
 
   root.classList.add('hud');
   root.append(
-    bar('hud-top', tickLabel, message),
-    bar(
+    element('div', 'hud-bar hud-top', stock, message),
+    element(
+      'div',
       'hud-bottom',
-      button('Save', () => actions.onSave()),
-      button('Load', () => actions.onLoad()),
-      coords,
-      button('−', () => actions.onZoom(1 / ZOOM_STEP), 'Zoom out'),
-      button('+', () => actions.onZoom(ZOOM_STEP), 'Zoom in'),
-      button('Center', () => actions.onRecenter()),
+      panel,
+      element(
+        'div',
+        'hud-bar hud-tools',
+        button('Save', () => actions.onSave()),
+        button('Load', () => actions.onLoad()),
+        coords,
+        button('−', () => actions.onZoom(1 / ZOOM_STEP), 'Zoom out'),
+        button('+', () => actions.onZoom(ZOOM_STEP), 'Zoom in'),
+        button('Center', () => actions.onRecenter()),
+      ),
     ),
   );
 
+  /** One button per action id. A button is never reused for another action while pressed. */
+  function setActions(list: readonly PanelAction[]) {
+    for (const [id, el] of byId) {
+      if (list.some((a) => a.id === id)) continue;
+      el.remove();
+      byId.delete(id);
+    }
+    list.forEach(({ id, label, detail = '', enabled }, i) => {
+      let el = byId.get(id);
+      if (!el) {
+        el = button('', () => {
+          if (el!.getAttribute('aria-disabled') !== 'true') actions.onAction(id);
+        });
+        el.append(element('span', 'hud-label'), element('span', 'hud-detail'));
+        byId.set(id, el);
+      }
+      if (buttons.children[i] !== el) buttons.insertBefore(el, buttons.children[i] ?? null);
+      setText(el.children[0]!, label);
+      setText(el.children[1]!, detail);
+      // Not `disabled`: the button stays focusable, so its reason can still be read out.
+      if (el.getAttribute('aria-disabled') !== String(!enabled)) {
+        el.setAttribute('aria-disabled', String(!enabled));
+      }
+    });
+  }
+
   let timer: ReturnType<typeof setTimeout> | undefined;
   return {
-    setTick: (tick) => {
-      tickLabel.textContent = `Tick ${tick}`;
+    setStock: (items) => setLines(stock, 'span', items.map((i) => `${i.label} ${i.value}`)),
+    setPanel(view) {
+      panel.hidden = view === null;
+      if (!view) return;
+      setText(title, view.title);
+      setLines(lines, 'p', view.lines);
+      setActions(view.actions);
+    },
+    freeArea() {
+      const full = { width: root.clientWidth, height: root.clientHeight };
+      if (panel.hidden) return full;
+      const box = panel.getBoundingClientRect();
+      const atSide = box.left > full.width / 2;
+      return atSide ? { ...full, width: box.left } : { ...full, height: box.top };
     },
     notify: (text) => {
       message.textContent = text;

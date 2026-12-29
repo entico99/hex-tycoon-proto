@@ -1,15 +1,43 @@
 import { expect, test } from 'vitest';
-import { createInitialState, deserialize, FIXED_STEP_MS, serialize, tick } from '../src/index.ts';
+import {
+  createInitialState, deserialize, FIXED_STEP_MS, mix32, serialize, buildingAt, tick,
+} from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
+import { play, run } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 15435163;
+const GOLDEN = 3796097366;
 
-function run(state: SimState, ticks: number, seed: number): SimState {
-  for (let i = 0; i < ticks; i++) state = tick(state, FIXED_STEP_MS, seed);
-  return state;
+/** A small factory with work for every system: bot, production, corridors, claims. */
+function scenario(seed: number): SimState {
+  const yard = 2;
+  let s = play(
+    createInitialState(seed),
+    { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 } },
+    { type: 'build', kind: 'extractor', hex: { q: 0, r: 1 } },
+    { type: 'build', kind: 'smelter', hex: { q: -1, r: 0 } },
+    { type: 'build', kind: 'processor', hex: { q: 0, r: 0 } },
+  );
+  s = run(s, 200, seed);
+  const id = (q: number, r: number) => buildingAt(s, { q, r })!.id;
+  return play(
+    s,
+    { type: 'link', from: id(1, 0), to: id(-1, 0) },
+    { type: 'link', from: id(0, 1), to: id(-1, 0) },
+    { type: 'link', from: id(0, 1), to: yard },
+    { type: 'link', from: id(-1, 0), to: yard },
+    { type: 'link', from: id(-1, 0), to: id(0, 0) },
+    { type: 'move', hex: { q: 12, r: 12 } },
+    { type: 'move', hex: { q: -5, r: -6 } },
+  );
 }
+
+const fingerprint = (state: SimState): number => {
+  let hash = 0;
+  for (const char of serialize(state, 0)) hash = mix32(Math.imul(hash, 31) + char.charCodeAt(0));
+  return hash;
+};
 
 test('runs headless: no DOM globals exist here', () => {
   expect('document' in globalThis).toBe(false);
@@ -17,38 +45,40 @@ test('runs headless: no DOM globals exist here', () => {
 });
 
 test('10,000 ticks give byte-identical output for the same seed', () => {
-  const a = run(createInitialState(), TICKS, SEED);
-  const b = run(createInitialState(), TICKS, SEED);
+  const a = run(scenario(SEED), TICKS, SEED);
+  const b = run(scenario(SEED), TICKS, SEED);
   expect(serialize(a, SEED)).toBe(serialize(b, SEED));
-  expect(a.tick).toBe(TICKS);
-  expect(a.elapsedMs).toBe(TICKS * FIXED_STEP_MS);
+  expect(a.tick).toBe(TICKS + 200);
+  expect(a.elapsedMs).toBe(a.tick * FIXED_STEP_MS);
+  expect(a.structures.find((x) => x.kind === 'yard')!.stock.metal).toBeGreaterThan(0);
 });
 
 test('10,000 ticks match the recorded result', () => {
   // Catches drift between versions and machines, which comparing two runs cannot.
   // Update it only when a change to sim behaviour is intended.
-  expect(run(createInitialState(), TICKS, SEED).probe).toBe(GOLDEN);
+  expect(fingerprint(run(scenario(SEED), TICKS, SEED))).toBe(GOLDEN);
 });
 
 test('a different seed gives a different result', () => {
-  const a = run(createInitialState(), TICKS, SEED);
-  const b = run(createInitialState(), TICKS, SEED + 1);
-  expect(a.probe).not.toBe(b.probe);
+  const a = run(scenario(SEED), TICKS, SEED);
+  const b = run(scenario(SEED + 1), TICKS, SEED + 1);
+  expect(fingerprint(a)).not.toBe(fingerprint(b));
 });
 
 test('saving and loading halfway does not change the result', () => {
-  const half = run(createInitialState(), TICKS / 2, SEED);
+  const half = run(scenario(SEED), TICKS / 2, SEED);
   const loaded = deserialize(serialize(half, SEED));
   const resumed = run(loaded.state, TICKS / 2, loaded.seed);
-  expect(resumed).toEqual(run(createInitialState(), TICKS, SEED));
+  expect(resumed).toEqual(run(scenario(SEED), TICKS, SEED));
 });
 
 test('tick does not change its input', () => {
-  const state = Object.freeze(createInitialState());
+  const state = scenario(SEED);
+  const copy = structuredClone(state);
   tick(state, FIXED_STEP_MS, SEED);
-  expect(state).toEqual(createInitialState());
+  expect(state).toEqual(copy);
 });
 
 test.each([0, -100, 16.7, NaN, Infinity])('tick rejects dt = %s', (dt) => {
-  expect(() => tick(createInitialState(), dt, SEED)).toThrow(RangeError);
+  expect(() => tick(createInitialState(SEED), dt, SEED)).toThrow(RangeError);
 });

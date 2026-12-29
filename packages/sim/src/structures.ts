@@ -1,0 +1,112 @@
+import type { Amounts, ResourceId } from './resources.ts';
+import type { TerrainId } from './terrain.ts';
+
+/** Room for one resource. Corridors deliver only what is accepted and take only what is offered. */
+export interface Slot {
+  readonly resource: ResourceId;
+  /** Whole units. */
+  readonly capacity: number;
+  readonly accepts: boolean;
+  readonly offers: boolean;
+  /** Slow loss to the environment, in milli-units per second (D11). */
+  readonly absorption?: number;
+  /** A full slot raises the overflow/venting warning (D2). */
+  readonly warnsWhenFull?: boolean;
+  /** The structure cannot be removed until this slot is empty (D14). */
+  readonly blocksRemoval?: boolean;
+}
+
+export interface StructureDef {
+  readonly id: string;
+  readonly label: string;
+  /** Whole units, paid from storage when ordered. */
+  readonly cost: Amounts;
+  readonly buildMs: number;
+  /** Terrain it can stand on. Left out means any. */
+  readonly terrain?: readonly TerrainId[];
+  readonly slots: readonly Slot[];
+  /** Milli-units per second at full speed. */
+  readonly recipe?: { readonly consumes: Amounts; readonly produces: Amounts };
+  /** What it holds can be spent on building and claiming. */
+  readonly bank?: boolean;
+  /** Hexes this close may be claimed. Fog clears this far when it is built. */
+  readonly claimRange?: number;
+  /** Stands beside a building instead of taking up the hex. */
+  readonly sharesHex?: boolean;
+}
+
+/** D11: the same slow trickle everywhere, a fifth of what a busy smelter makes. */
+export const WASTE_ABSORPTION = 100;
+
+/** All numbers are placeholders for balancing. */
+export const STRUCTURES = [
+  {
+    id: 'extractor',
+    label: 'Salvage Extractor',
+    cost: {}, // free, so a game can always be restarted from nothing
+    buildMs: 2000,
+    terrain: ['scrap'],
+    slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
+    recipe: { consumes: {}, produces: { scrap: 2000 } },
+  },
+  {
+    id: 'smelter',
+    label: 'Basic Smelter',
+    cost: { scrap: 30 },
+    buildMs: 4000,
+    slots: [
+      { resource: 'scrap', capacity: 20, accepts: true, offers: false },
+      { resource: 'metal', capacity: 20, accepts: false, offers: true },
+      {
+        resource: 'slag', capacity: 30, accepts: false, offers: true,
+        absorption: WASTE_ABSORPTION, warnsWhenFull: true, blocksRemoval: true,
+      },
+    ],
+    recipe: { consumes: { scrap: 2000 }, produces: { metal: 1000, slag: 500 } },
+  },
+  {
+    id: 'yard',
+    label: 'Storage Yard',
+    cost: { scrap: 20 },
+    buildMs: 3000,
+    slots: [
+      { resource: 'scrap', capacity: 200, accepts: true, offers: true },
+      { resource: 'metal', capacity: 200, accepts: true, offers: true },
+    ],
+    bank: true,
+  },
+  {
+    // D10: free and needs nothing but waste, so it can always end a deadlock. It must stay slow.
+    id: 'processor',
+    label: 'Basic Waste Processor',
+    cost: {},
+    buildMs: 3000,
+    slots: [
+      {
+        resource: 'slag', capacity: 30, accepts: true, offers: false,
+        absorption: WASTE_ABSORPTION, blocksRemoval: true,
+      },
+    ],
+    recipe: { consumes: { slag: 50 }, produces: {} },
+  },
+  {
+    id: 'beacon',
+    label: 'Claim Beacon',
+    cost: { metal: 20 },
+    buildMs: 5000,
+    slots: [],
+    claimRange: 3,
+    sharesHex: true,
+  },
+] as const satisfies readonly StructureDef[];
+
+export type StructureKind = (typeof STRUCTURES)[number]['id'];
+
+const byId = new Map<string, StructureDef & { readonly id: StructureKind }>(
+  STRUCTURES.map((s) => [s.id, s]),
+);
+
+export const isStructureKind = (id: unknown): id is StructureKind =>
+  typeof id === 'string' && byId.has(id);
+
+export const structureDef = (kind: StructureKind) => byId.get(kind)!;

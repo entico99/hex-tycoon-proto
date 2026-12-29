@@ -21,4 +21,4 @@ These hold for all of v1. Changing one is Marcin's decision.
 
 - Cosmetics first: skins, themes and bot chassis. They never change a stat or throughput, so the sim never reads them. The renderer's `Theme` is the hook.
 - Offline catch-up is opt-in and capped, and it honors bottlenecks: it may only produce what the running factory could have produced.
-- Nothing here is implemented in Phase 0.
+- Nothing here is implemented yet.
