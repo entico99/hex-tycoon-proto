@@ -25,6 +25,7 @@ test('own land offers every structure, with its price and time, or what is missi
     { label: 'Salvage Extractor', enabled: true, detail: 'Free, 2.0 s' },
     { label: 'Grinder', enabled: true, detail: '30 Scrap, 4.0 s, 2 trips' },
     { label: 'Storage Yard', enabled: true, detail: '20 Scrap, 3.0 s' },
+    { label: 'Supply Depot', enabled: false, detail: 'Costs 25 Components. Missing: 25 Components' },
     { label: 'Basic Waste Processor', enabled: true, detail: 'Free, 3.0 s' },
     { label: 'Exploration Depot', enabled: true, detail: '20 Scrap, 4.0 s' },
     { label: 'Crystal Focus', enabled: false },
@@ -194,7 +195,7 @@ test('the hint for a new corridor says when it is free', () => {
   const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], []);
   const hint = (from: number) =>
     describePanel(state, { ...NO_FOCUS, mode: { type: 'link', from } }).view!.lines[1];
-  expect(hint(2)).toBe('Costs 1 Scrap per hex of length. It is free while no other one brings Scrap to a Storage Yard.');
+  expect(hint(2)).toBe('Costs 1 Scrap per hex of length. It is free while no other one brings Scrap to storage.');
   expect(hint(3)).toBe('Costs 1 Scrap per hex of length.');
 });
 
@@ -277,7 +278,7 @@ test('a depot shows the shared bank and a switch for each good', () => {
   const { lines } = describePanel(state, at(0, 0)).view!;
   expect(lines).toEqual([
     'Turns goods into EU for good. All depots share one bank: 12 EU.',
-    'Scrap: 1 EU each, allowed', 'Components: 5 EU each, allowed', 'Storage Yards always keep 30 Scrap.',
+    'Scrap: 1 EU each, allowed', 'Components: 5 EU each, allowed', 'Storage Yards and Supply Depots always keep 30 Scrap.',
     CORE_LINE,
   ]);
   const blocked = press(state, at(0, 0), 'Block Components');
@@ -433,4 +434,52 @@ test('a corridor over water from an older save warns that it cannot be linked ag
   const state = factory([['smelter', -1, 1], ['yard', -3, 1], ['yard', -1, 0]], [[2, 3], [2, 4]]);
   const unlink = describePanel(state, at(-1, 1)).view!.actions.filter((a) => a.label.startsWith('Unlink')).map((a) => a.detail);
   expect(unlink).toEqual(['Full refund. It crosses Water, so it cannot be linked again', 'Full refund']);
+});
+
+test('a supply depot shows its slots as cells, its sides, and one link button per channel', () => {
+  const start = createInitialState(SEED);
+  const hub = newStructure(50, 'hub', { q: 0, r: 0 }, { scrap: 70, slag: 10 });
+  const state = { ...start, nextId: 60, structures: [...start.structures, hub] };
+  const view = describePanel(state, at(0, 0)).view!;
+  expect(view.title).toBe('Supply Depot');
+  expect(view.cells).toEqual([
+    { label: 'Scrap', value: '50/50', fill: 1 }, { label: 'Scrap', value: '20/50', fill: 0.4 },
+    { label: 'Waste', value: '10/50', fill: 0.2 },
+    ...Array(3).fill({ label: 'Empty', value: '', fill: 0 }),
+  ]);
+  expect(view.lines).toContain('Each slot holds one good: 50 Scrap, 100 Components or 50 Waste. 3 slots free.');
+  expect(view.lines).toContain('Sides: 0 IN, 0 OUT. They set themselves when you link.');
+  expect(view.lines).toContain('To remove it, empty it first: 10.0 Waste left.');
+  expect(view.actions).toMatchObject([
+    { label: 'Link goods to…', enabled: true }, { label: 'Link Waste to…', enabled: true },
+    { label: 'Move Supply Depot', enabled: false, detail: 'Must be empty first. Still holds 70 Scrap' },
+    { label: 'Remove Supply Depot', enabled: false }, { label: 'Copy this block' },
+  ]);
+  // Waste in it is not something to spend.
+  expect(stockItems(state).map((i) => i.label)).toEqual(['Scrap', 'Components', 'EU']);
+  expect(describePanel(state, at(0, -1)).view!.cells).toEqual([]);
+});
+
+test('a link mode for one channel offers only buildings that take it, and orders that channel', () => {
+  const start = createInitialState(SEED);
+  const add = (id: number, kind: 'hub' | 'smelter' | 'processor', q: number, r: number) => newStructure(id, kind, { q, r });
+  const state = { ...start, nextId: 60, structures: [...start.structures, add(50, 'smelter', -1, 0), add(51, 'hub', 0, 0), add(52, 'processor', -1, 1)] };
+  expect(labels(state, at(-1, 0)).slice(0, 2)).toEqual([['Link Components to…', true], ['Link Waste to…', true]]);
+  const waste = { type: 'link', from: 50, channel: 'waste' } as const;
+  expect(modeTargets(state, waste)).toEqual(expect.arrayContaining([{ q: 0, r: 0 }, { q: -1, r: 1 }]));
+  expect(modeTargets(state, waste)).toHaveLength(2);
+  expect(tapCommand(state, waste, { q: 0, r: 0 })).toEqual({ type: 'link', from: 50, to: 51, channel: 'waste' });
+});
+
+test('beside a supply depot, the corridor for waste is told apart from the one for goods', () => {
+  const start = createInitialState(SEED);
+  const corridor = { from: 50, to: 51, tier: 0, paid: {}, flow: 0, status: 'idle' } as const;
+  const state: SimState = {
+    ...start, nextId: 60,
+    structures: [...start.structures, newStructure(50, 'smelter', { q: -1, r: 0 }), newStructure(51, 'hub', { q: 0, r: 0 })],
+    corridors: [{ ...corridor, id: 52, channel: 'solids' }, { ...corridor, id: 53, channel: 'waste' }],
+  };
+  const unlinks = (focus: Focus) => labels(state, focus).map(([label]) => label).filter((l) => String(l).startsWith('Unlink'));
+  expect(unlinks(at(0, 0))).toEqual(['Unlink ← Grinder (-1,0)', 'Unlink ← Grinder (-1,0), Waste']);
+  expect(unlinks(at(-1, 0))).toEqual(['Unlink → Supply Depot (0,0)', 'Unlink → Supply Depot (0,0), Waste']);
 });

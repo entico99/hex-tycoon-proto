@@ -9,16 +9,20 @@ export const UNIT = 1_000_000;
 /**
  * What structures hold and corridors carry. Each resource travels on one channel. Power is not
  * here: it is never held or carried, only shared within a grid (D25).
+ *
+ * `stack` is how many whole units share one slot of a Supply Depot (D32). Bulky goods have small
+ * stacks. The numbers are placeholders.
  */
 export const RESOURCES = [
-  { id: 'scrap', label: 'Scrap', channel: 'solids' },
-  { id: 'metal', label: 'Components', channel: 'solids' }, // the id is older than the name (D29)
-  { id: 'water', label: 'Water', channel: 'fluids' },
-  { id: 'slag', label: 'Waste', channel: 'waste' },
+  { id: 'scrap', label: 'Scrap', channel: 'solids', stack: 50 },
+  { id: 'metal', label: 'Components', channel: 'solids', stack: 100 }, // the id is older than the name (D29)
+  { id: 'water', label: 'Water', channel: 'fluids', stack: 50 },
+  { id: 'slag', label: 'Waste', channel: 'waste', stack: 50 },
 ] as const satisfies readonly {
   readonly id: string;
   readonly label: string;
   readonly channel: ChannelId;
+  readonly stack: number;
 }[];
 
 export type ResourceDef = (typeof RESOURCES)[number];

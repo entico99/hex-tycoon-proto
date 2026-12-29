@@ -2,6 +2,7 @@ import { takes } from './accepts.ts';
 import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
 import { reserveOf } from './eu.ts';
 import { UNIT, type ResourceId } from './resources.ts';
+import { roomFor } from './stacks.ts';
 import type { Corridor, CorridorStatus, Structure } from './state.ts';
 import { structureDef } from './structures.ts';
 
@@ -33,6 +34,8 @@ interface Lane {
   readonly corridor: number;
   readonly source: string;
   readonly target: string;
+  readonly to: number;
+  readonly resource: ResourceId;
   /** Micro-units it has to leave at the source: a yard never feeds its reserve to a depot. */
   readonly reserve: number;
   readonly refused: boolean;
@@ -75,7 +78,8 @@ function settleStores(
 
 /**
  * Moves cargo along every corridor at once. All corridors see the stock from before the move,
- * so nothing crosses two corridors in one tick and the order of corridors gives no advantage.
+ * so nothing crosses two corridors in one tick and the order of corridors gives no advantage. The
+ * one exception: if several goods want the last free slot of a hub, the oldest corridor gets it.
  * Splits are even at the source, merges are even at the target.
  */
 export function runCorridors(
@@ -91,12 +95,15 @@ export function runCorridors(
   const byId = new Map(structures.map((s) => [s.id, s]));
   const key = (id: number, resource: ResourceId) => `${id}:${resource}`;
   const available = new Map<string, number>();
-  const room = new Map<string, number>();
+  /** What was there before the move and what arrived since. What leaves makes no room this tick. */
+  const filled = new Map(
+    structures.map((s): [number, Partial<Record<ResourceId, number>>] => [s.id, { ...s.stock }]),
+  );
+  const roomAt = ({ to, resource }: Lane) =>
+    packed.has(to) ? 0 : roomFor(byId.get(to)!.kind, filled.get(to)!, resource);
   for (const s of structures) {
     for (const slot of structureDef(s.kind).slots) {
-      const held = s.stock[slot.resource]!;
-      available.set(key(s.id, slot.resource), held);
-      room.set(key(s.id, slot.resource), packed.has(s.id) ? 0 : Math.max(0, slot.capacity * UNIT - held));
+      available.set(key(s.id, slot.resource), s.stock[slot.resource]!);
     }
   }
   const capacity = corridors.map((c) => CORRIDOR_TIERS[c.tier]!.capacity * dt);
@@ -106,7 +113,7 @@ export function runCorridors(
       const [from, to] = [byId.get(c.from)!, byId.get(c.to)!];
       const guarded = structureDef(from.kind).bank && structureDef(to.kind).convertsToEu;
       return {
-        corridor, source: key(c.from, resource), target: key(c.to, resource),
+        corridor, source: key(c.from, resource), target: key(c.to, resource), to: c.to, resource,
         reserve: guarded ? reserveOf(resource) * UNIT : 0,
         refused: !takes(to, resource),
       };
@@ -120,7 +127,7 @@ export function runCorridors(
   // so the lanes run out and the loop ends.
   for (;;) {
     const open = lanes.filter(
-      (l) => !l.refused && spare[l.corridor]! > 0 && offered(l) > 0 && room.get(l.target)! > 0,
+      (l) => !l.refused && spare[l.corridor]! > 0 && offered(l) > 0 && roomAt(l) > 0,
     );
     if (open.length === 0) break;
 
@@ -136,7 +143,7 @@ export function runCorridors(
     }
     const offers = new Map<Lane, number>();
     for (const [source, group] of groupBy(open, 'source')) {
-      const limits = group.map((l) => Math.min(allowance.get(l)!, room.get(l.target)!));
+      const limits = group.map((l) => Math.min(allowance.get(l)!, roomAt(l)));
       const shares = evenSplit(available.get(source)!, limits);
       group.forEach((lane, i) => offers.set(lane, shares[i]!));
       // Several depots together may not take the reserve either.
@@ -147,13 +154,15 @@ export function runCorridors(
     }
     let moved = 0;
     for (const [target, group] of groupBy(open, 'target')) {
-      const grants = evenSplit(room.get(target)!, group.map((l) => offers.get(l)!));
+      // Asked again here, because another good may have taken a slot of a hub in this round.
+      const grants = evenSplit(roomAt(group[0]!), group.map((l) => offers.get(l)!));
       group.forEach((lane, i) => {
         const amount = grants[i]!;
         moved += amount;
         spare[lane.corridor]! -= amount;
         available.set(lane.source, available.get(lane.source)! - amount);
-        room.set(target, room.get(target)! - amount);
+        const stock = filled.get(lane.to)!;
+        stock[lane.resource] = stock[lane.resource]! + amount;
         bump(lane.source, -amount);
         bump(target, amount);
       });

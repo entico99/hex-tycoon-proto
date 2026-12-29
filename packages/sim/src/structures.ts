@@ -1,5 +1,5 @@
 import { EU_VALUES } from './eu.ts';
-import type { Amounts, ResourceId } from './resources.ts';
+import { RESOURCES, type Amounts, type ResourceId } from './resources.ts';
 import type { TechId } from './techs.ts';
 import type { TerrainId } from './terrain.ts';
 
@@ -47,12 +47,19 @@ export interface StructureDef {
   readonly bank?: boolean;
   /** Corridors fill it with one good only: the first to arrive, or the player's choice (D23). */
   readonly singleItem?: boolean;
+  /**
+   * A hub (D32): all its goods share this many slots, one stack each. Its six sides set themselves
+   * to IN or OUT. It moves only while it is empty.
+   */
+  readonly storageSlots?: number;
   /** Whatever arrives becomes EU in the same tick (D22). It never holds goods. */
   readonly convertsToEu?: boolean;
 }
 
 /** D11, D26: the slow trickle in neutral land, a fifth of what a busy Grinder makes. */
 export const WASTE_ABSORPTION = 100;
+
+const HUB_SLOTS = 6;
 
 /**
  * All numbers are placeholders for balancing. Scrap only pays for what leads up to the Grinder.
@@ -96,6 +103,19 @@ export const STRUCTURES = [
     ],
     bank: true,
     singleItem: true,
+  },
+  {
+    // Waste stays in it as it is, and leaves only by corridor.
+    id: 'hub',
+    label: 'Supply Depot',
+    cost: { metal: 25 },
+    buildTicks: 40,
+    slots: RESOURCES.filter((r) => r.channel !== 'fluids').map(({ id, channel, stack }) => ({
+      resource: id, capacity: HUB_SLOTS * stack, accepts: true, offers: true,
+      blocksRemoval: channel === 'waste',
+    })),
+    bank: true,
+    storageSlots: HUB_SLOTS,
   },
   {
     // D10: free and needs nothing but waste, so it can always end a deadlock. It must stay slow.

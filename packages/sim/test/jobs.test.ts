@@ -191,7 +191,7 @@ test('a blueprint repeats a layout with its corridors, or nothing at all', () =>
   const blueprint = captureBlueprint(site, HOME, 1);
   expect(blueprint).toEqual({
     structures: [{ kind: 'yard', hex: HOME }, { kind: 'smelter', hex: FREE }],
-    links: [{ from: 1, to: 0 }],
+    links: [{ from: 1, to: 0, channel: 'solids' }],
   });
   const target = { q: 1, r: 0 }; // its west neighbour is HOME, which is taken
   expect(reasonFor(site, { type: 'stamp', blueprint, hex: target })).toBe('This hex is taken');

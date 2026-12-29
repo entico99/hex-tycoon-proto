@@ -1,4 +1,4 @@
-import { linkGoods, type Keeps } from './accepts.ts';
+import { blockedByGoods, linkGoods, type Keeps } from './accepts.ts';
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, corridorCost, sharedResources } from './corridors.ts';
 import { firstInTheWay, groundInTheWay, resolveCrossings } from './crossings.ts';
@@ -162,7 +162,7 @@ function checkPlacement(
   return checkCrossings(state, hex, site.id, others);
 }
 
-/** Everything about a move except waste, which clears by itself (D14). */
+/** Everything about a move except what it still holds, which can go in time (D14, D32). */
 function checkMove(
   state: SimState, { structure: id, hex }: JobOf<'relocate'>, others: readonly Job[],
 ): string | undefined {
@@ -326,7 +326,7 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
   relocate: {
     check(state, job, others) {
       const structure = structureById(state, job.structure);
-      return (structure && blockedByWaste(state, structure)) ?? checkMove(state, job, others);
+      return (structure && blockedMove(state, structure)) ?? checkMove(state, job, others);
     },
     site: (_, { hex }) => hex,
     cost(state, job, others) {
@@ -357,13 +357,12 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       if (sharedResources(source.kind, target.kind, channel).length === 0) {
         return `${structureDef(target.kind).label} takes nothing from here`;
       }
-      const same = (c: { from: number; to: number; channel: string }) =>
-        c.channel === channel &&
-        ((c.from === from && c.to === to) || (c.from === to && c.to === from));
-      if (state.corridors.some(same) || others.some((j) => j.type === 'link' && same(j))) {
-        return 'Already linked';
-      }
-      return undefined;
+      const same = [...state.corridors, ...others.filter((j) => j.type === 'link')].find(
+        (c) => c.channel === channel &&
+          ((c.from === from && c.to === to) || (c.from === to && c.to === from)),
+      );
+      if (!same) return undefined;
+      return same.from === from ? 'Already linked' : 'Already linked the other way. Corridors run one way';
     },
     site: (state, { from }, others) => siteById(state, from, others)!.hex,
     cost(state, job, others) {
@@ -436,6 +435,13 @@ const ruleFor = (job: Job) => RULES[job.type] as JobRule<Job>;
 export function blockedByWaste(state: SimState, structure: Structure): string | undefined {
   const [blocker] = clearances(state, structure);
   return blocker && `Must be empty of ${resourceDef(blocker.resource).label} first`;
+}
+
+/** Why what it holds keeps a structure from being moved. A hub has to be empty (D32). */
+export function blockedMove(state: SimState, structure: Structure): string | undefined {
+  if (structureDef(structure.kind).storageSlots === undefined) return blockedByWaste(state, structure);
+  const goods = blockedByGoods(structure, null);
+  return goods && `Must be empty first. ${goods}`;
 }
 
 export const checkJob = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>

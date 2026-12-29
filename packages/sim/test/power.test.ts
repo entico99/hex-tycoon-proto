@@ -170,9 +170,10 @@ test('waste, water and power stay out of depots and yards', () => {
   expect(play(s, { type: 'link', from: 1, to: 4 }).jobs[0]).toMatchObject({ channel: 'solids' });
 });
 
-test('any two buildings share at most one channel, so a link never has to ask which', () => {
+test('any two buildings share at most one channel, except at a hub, where the link says which', () => {
   for (const a of STRUCTURES) {
     for (const b of STRUCTURES) {
+      if (a.id === 'hub' || b.id === 'hub') continue;
       const channels = new Set(sharedResources(a.id, b.id).map((r) => RESOURCES.find((x) => x.id === r)!.channel));
       expect(channels.size, `${a.id} to ${b.id}`).toBeLessThanOrEqual(1);
     }

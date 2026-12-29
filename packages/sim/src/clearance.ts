@@ -10,9 +10,10 @@ export interface Clearance {
   readonly amount: number;
   /**
    * Estimated time until it is gone if nothing more is delivered. It counts what the structure
-   * will still make from its input, and assumes corridors keep taking away what they do now.
+   * will still make from its input, and assumes corridors keep taking away what they do now. Null if nothing takes it away, as in a
+   * hub, where waste does not shrink.
    */
-  readonly etaMs: number;
+  readonly etaMs: number | null;
 }
 
 /** What blocks the removal of a structure. Empty when it can go. */
@@ -34,6 +35,6 @@ export function clearances(state: SimState, structure: Structure): Clearance[] {
     const speed = power?.uses || inputs.length > 1 ? structure.speed : 1000;
     const used = Math.floor(((recipe?.consumes[resource] ?? 0) * speed) / 1000);
     const rate = absorptionAt(absorption, ecologyAt(state, structure.hex)) + used + takenAway;
-    return [{ resource, amount, etaMs: Math.ceil((amount + made * workLeft) / rate) }];
+    return [{ resource, amount, etaMs: rate > 0 ? Math.ceil((amount + made * workLeft) / rate) : null }];
   });
 }

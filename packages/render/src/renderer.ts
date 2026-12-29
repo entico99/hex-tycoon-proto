@@ -1,9 +1,9 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORE, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
   isClaimed, neighbors, powerGrids, resourceDef, structureDef, survey,
-  jobSite, openJobs, siteById,
-  type Axial, type Bot, type ChannelId, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
-  type StructureStatus,
+  jobSite, openJobs, portsOf, siteById,
+  type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
+  type PortWay, type Structure, type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
 import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
@@ -39,6 +39,8 @@ export interface Theme {
   readonly powerOff: string;
   /** Land above and below neutral ecology. */
   readonly ecology: { readonly good: string; readonly neutral: string; readonly bad: string };
+  /** Sides of a hub that take in, and that give out. */
+  readonly port: Readonly<Record<PortWay, string>>;
   readonly warning: string;
   readonly bot: string;
   readonly botOutline: string;
@@ -68,6 +70,7 @@ export const DEFAULT_THEME: Theme = {
   power: '#f3e27a',
   powerOff: '#87918b',
   ecology: { good: '#3fae86', neutral: '#3a4144', bad: '#c4482f' },
+  port: { in: '#8ecbe6', out: '#f0e2c0' },
   warning: '#f2b84b',
   bot: '#d98a3d',
   botOutline: '#2a1a0c',
@@ -93,6 +96,7 @@ const CHEVRONS: Readonly<Record<Strain, number>> = { easy: 1, heavy: 2, short: 3
 const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number])[]>> = {
   extractor: [[-0.42, -0.36], [0.42, -0.36], [0, 0.44]],
   smelter: [[-0.22, -0.42], [0.22, -0.42], [0.46, 0.36], [-0.46, 0.36]],
+  hub: [[0, -0.46], [0.4, -0.23], [0.4, 0.23], [0, 0.46], [-0.4, 0.23], [-0.4, -0.23]],
   yard: [[-0.4, -0.34], [0.4, -0.34], [0.4, 0.34], [-0.4, 0.34]],
   depot: [[0, -0.46], [0.44, -0.1], [0.27, 0.4], [-0.27, 0.4], [-0.44, -0.1]],
   focus: [[0, -0.5], [0.24, -0.14], [0.14, 0.24], [0.34, 0.42], [-0.34, 0.42], [-0.14, 0.24], [-0.24, -0.14]],
@@ -105,6 +109,12 @@ const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number]
 
 const CORE_SHAPE: readonly Point[] = [[0, -0.2], [0.13, 0], [0, 0.2], [-0.13, 0]]
   .map(([x, y]) => ({ x: x! * HEX_SIZE, y: y! * HEX_SIZE }));
+
+/** The middle of the edge toward DIRECTIONS[i], from the centre of a hex. */
+const edgeMiddle = (i: number): Point => {
+  const [a, b] = EDGES[i]!;
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+};
 
 const glyphPoints = (kind: StructureKind): Point[] =>
   GLYPHS[kind].map(([x, y]) => ({ x: x * HEX_SIZE, y: y * HEX_SIZE }));
@@ -467,27 +477,55 @@ export function createRenderer(
     ctx.globalAlpha = 1;
   }
 
-  /** Two corridors between the same buildings run side by side, each to the right of its own way. */
-  function sideStep({ corridors }: SimState, from: number, to: number, angle: number): Point {
+  /**
+   * Two corridors between the same buildings run side by side. Those with opposite ways keep to
+   * their right, or at a hub to where their side is. Of two with the same way, the newer one keeps
+   * to its left.
+   */
+  function sideStep(current: SimState, { id, from, to }: Corridor, angle: number): Point {
+    const { structures, corridors } = current;
     const isTwoWay = corridors.some((c) => c.from === to && c.to === from);
-    const by = isTwoWay ? HEX_SIZE * 0.2 : 0;
+    const hub = structures.find((s) => (s.id === from || s.id === to) && structureDef(s.kind).storageSlots);
+    if (isTwoWay && hub) {
+      const edge = edgeMiddle(portsOf(current, hub.id).byCorridor.get(id)!);
+      const off = edge.y * Math.cos(angle) - edge.x * Math.sin(angle);
+      const step = Math.abs(off) < 1 ? 0 : Math.sign(off) * HEX_SIZE * 0.2;
+      return { x: -Math.sin(angle) * step, y: Math.cos(angle) * step };
+    }
+    const twin = corridors.find((c) => c.id !== id && c.from === from && c.to === to);
+    const by = (isTwoWay || twin ? HEX_SIZE * 0.2 : 0) * (twin && twin.id < id ? -1 : 1);
     return { x: -Math.sin(angle) * by, y: Math.cos(angle) * by };
+  }
+
+  /** Where to draw a corridor: at a hub it ends at its side, elsewhere just short of the building. */
+  function corridorEnds(current: SimState, corridor: Corridor): { a: Point; b: Point } {
+    const [from, to] = [corridor.from, corridor.to].map((id) => current.structures.find((s) => s.id === id)!);
+    const [start, end] = [hexToWorld(from!.hex), hexToWorld(to!.hex)];
+    const angle = Math.atan2(end.y - start.y, end.x - start.x);
+    const side = sideStep(current, corridor, angle);
+    const endAt = ({ id, kind }: Structure, center: Point, sign: 1 | -1): Point => {
+      if (structureDef(kind).storageSlots) {
+        const edge = edgeMiddle(portsOf(current, id).byCorridor.get(corridor.id)!);
+        return { x: center.x + edge.x * 0.9, y: center.y + edge.y * 0.9 };
+      }
+      return {
+        x: center.x + sign * Math.cos(angle) * END_GAP + side.x,
+        y: center.y + sign * Math.sin(angle) * END_GAP + side.y,
+      };
+    };
+    return { a: endAt(from!, start, 1), b: endAt(to!, end, -1) };
   }
 
   /** One line with fixed arrows. Cargo itself is never drawn. */
   function drawCorridors(current: SimState, px: number) {
     const { structures, corridors } = current;
     const hexes = new Map(structures.map((s) => [s.id, s.hex]));
-    for (const { from, to, channel, tier, status } of corridors) {
+    for (const corridor of corridors) {
+      const { from, to, channel, tier, status } = corridor;
       ctx.globalAlpha = lens === null || lens === channel ? 1 : FADED;
       const [fromHex, toHex] = [hexes.get(from)!, hexes.get(to)!];
-      const [start, end] = [hexToWorld(fromHex), hexToWorld(toHex)];
-      const angle = Math.atan2(end.y - start.y, end.x - start.x);
-      // Stop short of the structures, so the arrows stay clear of them.
-      const [trimX, trimY] = [Math.cos(angle) * END_GAP, Math.sin(angle) * END_GAP];
-      const side = sideStep(current, from, to, angle);
-      const a = { x: start.x + trimX + side.x, y: start.y + trimY + side.y };
-      const b = { x: end.x - trimX + side.x, y: end.y - trimY + side.y };
+      const { a, b } = corridorEnds(current, corridor);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
       const color = theme.corridor[status];
       const width = (2 + 2 * tier) * px;
       ctx.lineCap = 'round';
@@ -533,11 +571,12 @@ export function createRenderer(
   function drawFlowLabels(current: SimState) {
     const { structures, corridors } = current;
     const hexes = new Map(structures.map((s) => [s.id, s.hex]));
-    for (const { from, to, channel, tier, status, flow } of corridors) {
+    for (const corridor of corridors) {
+      const { from, to, channel, tier, status, flow } = corridor;
       if (status === 'idle' || (lens !== null && lens !== channel)) continue;
       const [a, b] = [hexToWorld(hexes.get(from)!), hexToWorld(hexes.get(to)!)];
       // Clear of a corridor that runs the other way: its label goes to its own side.
-      const side = sideStep(current, from, to, Math.atan2(b.y - a.y, b.x - a.x));
+      const side = sideStep(current, corridor, Math.atan2(b.y - a.y, b.x - a.x));
       const rate = `${flowPrefix(channel)}${shownFlow(flow)}/${CORRIDOR_TIERS[tier]!.capacity / 1000}`;
       text(rate, (a.x + b.x) / 2 + side.x * 2, (a.y + b.y) / 2 + (side.y ? side.y * 2.2 : -13), 8, theme.corridor[status]);
     }
@@ -553,11 +592,37 @@ export function createRenderer(
     ctx.fill();
   }
 
-  function drawStructures({ structures }: SimState, detail: boolean) {
-    for (const { hex, kind, status, venting, stores, cutOff } of structures) {
+  /** An arrow on every side of a hub that is in use, pointing in or out. */
+  function drawPorts(current: SimState, id: number, center: Point, detail: boolean) {
+    const size = HEX_SIZE * (detail ? 0.15 : 0.2);
+    portsOf(current, id).sides.forEach((way, i) => {
+      if (!way) return;
+      const edge = edgeMiddle(i);
+      const turn = way === 'in' ? -1 : 1;
+      const angle = Math.atan2(edge.y, edge.x);
+      ctx.save();
+      ctx.translate(center.x + edge.x * 0.72, center.y + edge.y * 0.72);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(turn * size, 0);
+      ctx.lineTo(-turn * size * 0.7, -size * 1.5);
+      ctx.lineTo(-turn * size * 0.7, size * 1.5);
+      ctx.closePath();
+      ctx.fillStyle = theme.port[way];
+      ctx.strokeStyle = theme.structureOutline;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
+  function drawStructures(current: SimState, detail: boolean) {
+    for (const { id, hex, kind, status, venting, stores, cutOff } of current.structures) {
       const center = hexToWorld(hex);
       ctx.globalAlpha = concerns(kind, lens) ? 1 : FADED;
       drawStructure(kind, center, detail);
+      if (structureDef(kind).storageSlots) drawPorts(current, id, center, detail);
       if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
       // What a yard stores, so that a route can be read off the map.
       if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8);
