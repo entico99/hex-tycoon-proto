@@ -1,20 +1,13 @@
+import { JOB_TICK_MS, toolTicks } from './fleet.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
+import { finishJob, jobSite, startNextJob } from './jobs.ts';
 import type { Rng } from './prng.ts';
-import type { SimState, Task, TaskType } from './state.ts';
-import { structureDef } from './structures.ts';
-import { BOT_SIGHT, claimHex, inMap, newStructure, reveal, terrainAt } from './world.ts';
+import type { Bot, SimState } from './state.ts';
+import { BOT_SIGHT, inMap, reveal, terrainAt } from './world.ts';
 
-/** What happens when the bot finishes a task. */
-const FINISH: Readonly<Record<TaskType, (state: SimState, task: Task) => SimState>> = {
-  move: (state) => state,
-  claim: (state, task) => ({ ...state, map: claimHex(state.map, task.hex) }),
-  build: (state, task) => ({
-    ...state,
-    nextId: state.nextId + 1,
-    map: reveal(state.map, task.hex, structureDef(task.kind!).claimRange ?? 0),
-    structures: [...state.structures, newStructure(state.nextId, task.kind!, task.hex)],
-  }),
-};
+/** Ticks to step onto a hex with today's tools. */
+export const stepTicks = (state: SimState, hex: Axial): number =>
+  toolTicks(terrainAt(state.map, hex)!.stepTicks, 100, state.tooling);
 
 /** A neighbour that is closer to the target. When several are, the seeded generator picks. */
 function nextStep(state: SimState, from: Axial, to: Axial, rng: Rng): Axial {
@@ -23,37 +16,50 @@ function nextStep(state: SimState, from: Axial, to: Axial, rng: Rng): Axial {
   return closer[rng.nextUint32() % closer.length]!;
 }
 
-/** Walks to the first task and works on it. Time left over goes to the next step or task. */
-export function runBot(state: SimState, dt: number, rng: Rng): SimState {
-  let left = dt;
-  while (left > 0) {
-    const { bot } = state;
-    const task = bot.tasks[0];
+/** Runs one bot: walk to its job, work on it, take the next one. Left-over ticks carry on. */
+function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState {
+  const update = (from: SimState, change: Partial<Bot>): SimState => ({
+    ...from, bots: from.bots.map((b, i) => (i === index ? { ...b, ...change } : b)),
+  });
+  const time = state.bots[index]!.spareMs + dt;
+  let ticks = Math.floor(time / JOB_TICK_MS);
+  state = update(state, { spareMs: time % JOB_TICK_MS });
 
-    // A step that has begun is always finished, even if its task was cancelled.
+  while (ticks > 0) {
+    const bot = state.bots[index]!;
+    // A step that has begun is always finished, even if its job was cancelled.
     if (bot.next) {
-      const stepMs = bot.stepMs + left;
-      const need = terrainAt(state.map, bot.next)!.stepMs;
-      if (stepMs < need) return { ...state, bot: { ...bot, stepMs } };
-      left = stepMs - need;
-      state = {
-        ...state,
-        map: reveal(state.map, bot.next, BOT_SIGHT),
-        bot: { ...bot, hex: bot.next, next: null, stepMs: 0 },
-      };
+      const need = stepTicks(state, bot.next);
+      const done = bot.stepTicks + ticks;
+      if (done < need) return update(state, { stepTicks: done });
+      ticks = Math.min(ticks, done - need);
+      const map = reveal(state.map, bot.next, BOT_SIGHT, state.techs);
+      state = update({ ...state, map }, { hex: bot.next, next: null, stepTicks: 0 });
       continue;
     }
-    if (!task) return state;
-    if (!equals(bot.hex, task.hex)) {
-      state = { ...state, bot: { ...bot, next: nextStep(state, bot.hex, task.hex, rng) } };
+    const { job } = bot;
+    if (!job) {
+      const started = startNextJob(state);
+      if (!started) return state;
+      state = update(started.state, { job: started.job });
       continue;
     }
-    if (task.workMs > left) {
-      const tasks = [{ ...task, workMs: task.workMs - left }, ...bot.tasks.slice(1)];
-      return { ...state, bot: { ...bot, tasks } };
+    const site = jobSite(state, job, []);
+    if (!equals(bot.hex, site)) {
+      state = update(state, { next: nextStep(state, bot.hex, site, rng) });
+      continue;
     }
-    left -= task.workMs;
-    state = FINISH[task.type]({ ...state, bot: { ...bot, tasks: bot.tasks.slice(1) } }, task);
+    if (job.remainingTicks > ticks) {
+      return update(state, { job: { ...job, remainingTicks: job.remainingTicks - ticks } });
+    }
+    ticks -= job.remainingTicks;
+    state = finishJob(update(state, { job: null }), job);
   }
+  return state;
+}
+
+/** Bots act in order. More bots mean more jobs at once, and nothing else. */
+export function runBots(state: SimState, dt: number, rng: Rng): SimState {
+  for (let i = 0; i < state.bots.length; i++) state = runBot(state, i, dt, rng);
   return state;
 }

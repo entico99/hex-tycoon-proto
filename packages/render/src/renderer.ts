@@ -1,7 +1,8 @@
 import {
-  chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, isSeen, neighbors,
-  sharesHex, structureDef, terrainAt,
-  type Axial, type CorridorStatus, type SimState, type StructureKind, type StructureStatus,
+  chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, neighbors,
+  structureDef, stepTicks, survey,
+  jobSite, openJobs, siteById,
+  type Axial, type Bot, type CorridorStatus, type SimState, type StructureKind, type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
 import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
@@ -14,6 +15,9 @@ import {
 export interface Theme {
   readonly background: string;
   readonly fog: string;
+  /** Hexes seen but not readable yet. */
+  readonly unreadable: string;
+  readonly unreadableMark: string;
   readonly terrain: Readonly<Record<TerrainId, string>>;
   readonly grid: string;
   readonly border: string;
@@ -25,11 +29,16 @@ export interface Theme {
   readonly warning: string;
   readonly bot: string;
   readonly botOutline: string;
+  /** Jobs that are ordered, and jobs that are only planned. */
+  readonly ordered: string;
+  readonly planned: string;
 }
 
 export const DEFAULT_THEME: Theme = {
   background: '#0d1011',
   fog: '#171c1e',
+  unreadable: '#2a2733',
+  unreadableMark: '#a493c9',
   terrain: { ash: '#444b47', scrap: '#6b5138', rock: '#2c3438' },
   grid: '#1b2122',
   border: '#6fc3b2',
@@ -41,6 +50,8 @@ export const DEFAULT_THEME: Theme = {
   warning: '#f2b84b',
   bot: '#d98a3d',
   botOutline: '#2a1a0c',
+  ordered: '#d98a3d',
+  planned: '#7fb4e6',
 };
 
 /** Placeholder shapes in units of HEX_SIZE. An atlas can replace this table later. */
@@ -49,22 +60,17 @@ const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number]
   smelter: [[-0.22, -0.42], [0.22, -0.42], [0.46, 0.36], [-0.46, 0.36]],
   yard: [[-0.4, -0.34], [0.4, -0.34], [0.4, 0.34], [-0.4, 0.34]],
   processor: [[-0.4, 0], [-0.2, -0.38], [0.2, -0.38], [0.4, 0], [0.2, 0.38], [-0.2, 0.38]],
-  beacon: [[0, -0.5], [0.3, 0], [0, 0.5], [-0.3, 0]],
 };
 
-/** Structures that share a hex are drawn small, in its lower left, clear of the building. */
-const glyphPoints = (kind: StructureKind): Point[] => {
-  const [scale, x, y] = sharesHex(kind) ? [0.5, -0.56, 0.3] : [1, 0, 0];
-  return GLYPHS[kind].map(([gx, gy]) => ({
-    x: (gx * scale + x) * HEX_SIZE, y: (gy * scale + y) * HEX_SIZE,
-  }));
-};
+const glyphPoints = (kind: StructureKind): Point[] =>
+  GLYPHS[kind].map(([x, y]) => ({ x: x * HEX_SIZE, y: y * HEX_SIZE }));
 
 /** Marks a structure that is held up. The shape differs too, not only the colour. */
 const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
   'short-input': '…',
   'output-full': '■',
   'waste-full': '!',
+  packed: '↷',
 };
 
 /** Below this zoom the map is an overview of flows. Above it, structures and bot get detail. */
@@ -94,8 +100,8 @@ export interface Renderer {
 interface Cell {
   readonly hex: Axial;
   readonly center: Point;
-  /** Undefined under fog of war. */
-  readonly terrain: TerrainId | undefined;
+  /** What the player may see here: a terrain, or why there is none. */
+  readonly ground: TerrainId | 'fog' | 'unreadable';
   /** Edges between claimed and unclaimed land. */
   readonly borders: readonly (readonly [Point, Point])[];
 }
@@ -103,30 +109,35 @@ interface Cell {
 const buildCells = (map: SimState['map']): Cell[] =>
   map.chunks.flatMap((chunk) =>
     chunkHexes(chunk, map.chunkSize).map((hex) => {
+      const known = survey(map, hex);
       const around = isClaimed(map, hex) ? neighbors(hex) : [];
       return {
         hex,
         center: hexToWorld(hex),
-        terrain: isSeen(map, hex) ? terrainAt(map, hex)!.id : undefined,
+        ground:
+          known.kind === 'known' ? known.terrain.id
+          : known.kind === 'unreadable' ? 'unreadable'
+          : 'fog',
         borders: around.flatMap((n, i) => (isClaimed(map, n) ? [] : [EDGES[i]!])),
       };
     }),
   );
 
 /** Everything drawn that is not the map. Stock levels are not drawn, so they are left out. */
-const picture = ({ structures, corridors, bot }: SimState): string =>
+const picture = ({ structures, corridors, bots, jobs }: SimState): string =>
   JSON.stringify([
-    structures.map((s) => [s.id, s.status, s.venting]),
+    structures.map((s) => [s.id, s.hex, s.status, s.venting]),
     corridors.map((c) => [c.id, c.tier, c.status, c.flow]),
-    bot.hex, bot.next, bot.stepMs, bot.tasks.map((t) => t.id),
+    bots.map((b) => [b.hex, b.next, b.stepTicks, b.job?.id]),
+    jobs.map((j) => [j.id, j.staged]),
   ]);
 
 /** Where the bot is, partway along its step. */
-function botPosition({ map, bot }: SimState): Point {
+function botPosition(state: SimState, bot: Bot): Point {
   const at = hexToWorld(bot.hex);
   if (!bot.next) return at;
   const to = hexToWorld(bot.next);
-  const share = bot.stepMs / terrainAt(map, bot.next)!.stepMs;
+  const share = Math.min(1, bot.stepTicks / stepTicks(state, bot.next));
   return { x: at.x + (to.x - at.x) * share, y: at.y + (to.y - at.y) * share };
 }
 
@@ -145,8 +156,8 @@ export function createRenderer(
   let cells: readonly Cell[] = [];
   let shown = '';
   let selection: Selection = { hex: null, targets: [] };
-  /** Drawn bot position. It glides after the sim, which only moves ten times a second. */
-  let botAt: Point | undefined;
+  /** Drawn bot positions. They glide after the sim, which only moves ten times a second. */
+  let botsAt: Point[] = [];
   let debugCoords = false;
   let view = { width: 0, height: 0 };
   let frame = 0;
@@ -188,15 +199,35 @@ export function createRenderer(
   function drawMap(visible: readonly Cell[], detail: boolean, px: number) {
     ctx.lineWidth = 1;
     ctx.strokeStyle = theme.grid;
-    for (const { center, terrain } of visible) {
+    for (const { center, ground } of visible) {
       tracePolygon(center, HEX_CORNERS);
-      const fill = terrain ? theme.terrain[terrain] : theme.fog;
+      const fill =
+        ground === 'fog' ? theme.fog
+        : ground === 'unreadable' ? theme.unreadable
+        : theme.terrain[ground];
       ctx.fillStyle = fill;
       ctx.fill();
       // Without a grid, a stroke in the fill colour hides the seams between hexes.
       if (!detail) ctx.strokeStyle = fill;
       ctx.stroke();
     }
+    // Broken waves: something is there, but it cannot be read.
+    ctx.beginPath();
+    for (const { center, ground } of visible) {
+      if (ground !== 'unreadable') continue;
+      for (const y of [-7, 0, 7]) {
+        ctx.moveTo(center.x - 13, center.y + y);
+        for (let i = 1; i <= 6; i++) {
+          const [wx, wy] = [center.x - 13 + i * 4.3, center.y + y + (i % 2 ? -3 : 3)];
+          if (i === 3) ctx.moveTo(wx, wy);
+          else ctx.lineTo(wx, wy);
+        }
+      }
+    }
+    ctx.strokeStyle = theme.unreadableMark;
+    ctx.lineWidth = detail ? 2 : 3;
+    ctx.stroke();
+
     ctx.beginPath();
     for (const { center, borders } of visible) {
       for (const [a, b] of borders) {
@@ -286,7 +317,7 @@ export function createRenderer(
 
   function drawStructure(kind: StructureKind, center: Point, detail: boolean) {
     tracePolygon(center, glyphPoints(kind), detail ? 1 : 1.25);
-    ctx.fillStyle = sharesHex(kind) ? theme.border : theme.structure;
+    ctx.fillStyle = theme.structure;
     ctx.strokeStyle = theme.structureOutline;
     ctx.lineWidth = 3;
     ctx.lineJoin = 'round';
@@ -294,11 +325,11 @@ export function createRenderer(
     ctx.fill();
   }
 
-  function drawStructures({ structures, bot }: SimState, detail: boolean) {
+  function drawStructures({ structures }: SimState, detail: boolean) {
     for (const { hex, kind, status, venting } of structures) {
       const center = hexToWorld(hex);
       drawStructure(kind, center, detail);
-      if (detail && !sharesHex(kind)) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
+      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
       const badge = venting ? BADGES['waste-full'] : BADGES[status];
       if (!badge) continue;
       const at = { x: center.x + HEX_SIZE * 0.5, y: center.y - HEX_SIZE * 0.4 };
@@ -315,18 +346,33 @@ export function createRenderer(
       ctx.textBaseline = 'middle';
       ctx.fillText(badge, at.x, at.y + 0.5);
     }
+  }
 
-    // Jobs in the queue: an outline of what is coming.
+  /** Ghosts: an outline of everything that is ordered or planned. */
+  function drawJobs(current: SimState, px: number) {
+    const jobs = openJobs(current);
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = theme.bot;
-    ctx.lineWidth = 2;
-    for (const { hex, kind } of bot.tasks) {
-      const center = hexToWorld(hex);
-      if (kind) {
-        tracePolygon(center, glyphPoints(kind));
-      } else {
-        tracePolygon(center, HEX_CORNERS, 0.8);
+    ctx.lineCap = 'butt';
+    for (const job of jobs) {
+      ctx.strokeStyle = job.staged ? theme.planned : theme.ordered;
+      ctx.lineWidth = 2;
+      if (job.type === 'link') {
+        const a = hexToWorld(siteById(current, job.from, jobs)!.hex);
+        const b = hexToWorld(siteById(current, job.to, jobs)!.hex);
+        ctx.lineWidth = 3 * px;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        continue;
       }
+      const center = hexToWorld(jobSite(current, job, jobs));
+      const kind =
+        job.type === 'build' ? job.kind
+        : job.type === 'relocate' ? siteById(current, job.structure, jobs)!.kind
+        : undefined;
+      if (kind) tracePolygon(center, glyphPoints(kind));
+      else tracePolygon(center, HEX_CORNERS, 0.8);
       ctx.stroke();
     }
     ctx.setLineDash([]);
@@ -380,20 +426,24 @@ export function createRenderer(
     /** One screen pixel in world units, for lines that keep their width at any zoom. */
     const px = 1 / camera.zoom;
 
-    const target = botPosition(state);
-    if (botAt) {
-      botAt = { x: botAt.x + (target.x - botAt.x) * 0.3, y: botAt.y + (target.y - botAt.y) * 0.3 };
-      if (Math.hypot(target.x - botAt.x, target.y - botAt.y) < 0.3) botAt = target;
-      else invalidate();
-    } else {
-      botAt = target;
-    }
+    const current = state;
+    botsAt = current.bots.map((bot, i) => {
+      const target = botPosition(current, bot);
+      const from = botsAt[i];
+      if (!from) return target;
+      const at = { x: from.x + (target.x - from.x) * 0.3, y: from.y + (target.y - from.y) * 0.3 };
+      if (Math.hypot(target.x - at.x, target.y - at.y) < 0.3) return target;
+      invalidate();
+      return at;
+    });
 
     drawMap(visible, detail, px);
     drawSelection(px);
     drawCorridors(state, px);
-    drawBot(botAt, detail); // under the structures, so its legs show around the one it stands on
+    // Under the structures, so its legs show around the one it stands on.
+    for (const at of botsAt) drawBot(at, detail);
     drawStructures(state, detail);
+    drawJobs(state, px);
     if (detail) drawFlowLabels(state);
     if (debugCoords && detail) {
       for (const { hex, center } of visible) {
@@ -416,7 +466,11 @@ export function createRenderer(
       const mapChanged = next.map !== state?.map;
       const nextShown = picture(next);
       // A loaded save can put the bot anywhere, so it jumps there instead of gliding.
-      if (state && distance(next.bot.hex, state.bot.hex) > 1) botAt = undefined;
+      const jumped = next.bots.some((b, i) => {
+        const before = state?.bots[i];
+        return !before || distance(b.hex, before.hex) > 1;
+      });
+      if (jumped) botsAt = [];
       state = next;
       if (mapChanged) cells = buildCells(next.map);
       if (!mapChanged && nextShown === shown) return;

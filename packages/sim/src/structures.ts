@@ -19,9 +19,10 @@ export interface Slot {
 export interface StructureDef {
   readonly id: string;
   readonly label: string;
-  /** Whole units, paid from storage when ordered. */
+  /** Whole units, paid from storage when the bot starts. */
   readonly cost: Amounts;
-  readonly buildMs: number;
+  /** Job ticks to build it, before tools. */
+  readonly buildTicks: number;
   /** Terrain it can stand on. Left out means any. */
   readonly terrain?: readonly TerrainId[];
   readonly slots: readonly Slot[];
@@ -29,10 +30,6 @@ export interface StructureDef {
   readonly recipe?: { readonly consumes: Amounts; readonly produces: Amounts };
   /** What it holds can be spent on building and claiming. */
   readonly bank?: boolean;
-  /** Hexes this close may be claimed. Fog clears this far when it is built. */
-  readonly claimRange?: number;
-  /** Stands beside a building instead of taking up the hex. */
-  readonly sharesHex?: boolean;
 }
 
 /** D11: the same slow trickle everywhere, a fifth of what a busy smelter makes. */
@@ -44,7 +41,7 @@ export const STRUCTURES = [
     id: 'extractor',
     label: 'Salvage Extractor',
     cost: {}, // free, so a game can always be restarted from nothing
-    buildMs: 2000,
+    buildTicks: 20,
     terrain: ['scrap'],
     slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { scrap: 2000 } },
@@ -53,7 +50,7 @@ export const STRUCTURES = [
     id: 'smelter',
     label: 'Basic Smelter',
     cost: { scrap: 30 },
-    buildMs: 4000,
+    buildTicks: 40,
     slots: [
       { resource: 'scrap', capacity: 20, accepts: true, offers: false },
       { resource: 'metal', capacity: 20, accepts: false, offers: true },
@@ -68,7 +65,7 @@ export const STRUCTURES = [
     id: 'yard',
     label: 'Storage Yard',
     cost: { scrap: 20 },
-    buildMs: 3000,
+    buildTicks: 30,
     slots: [
       { resource: 'scrap', capacity: 200, accepts: true, offers: true },
       { resource: 'metal', capacity: 200, accepts: true, offers: true },
@@ -80,7 +77,7 @@ export const STRUCTURES = [
     id: 'processor',
     label: 'Basic Waste Processor',
     cost: {},
-    buildMs: 3000,
+    buildTicks: 30,
     slots: [
       {
         resource: 'slag', capacity: 30, accepts: true, offers: false,
@@ -88,15 +85,6 @@ export const STRUCTURES = [
       },
     ],
     recipe: { consumes: { slag: 50 }, produces: {} },
-  },
-  {
-    id: 'beacon',
-    label: 'Claim Beacon',
-    cost: { metal: 20 },
-    buildMs: 5000,
-    slots: [],
-    claimRange: 3,
-    sharesHex: true,
   },
 ] as const satisfies readonly StructureDef[];
 

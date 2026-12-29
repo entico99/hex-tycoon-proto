@@ -2,13 +2,15 @@ import '@hex/ui/hud.css';
 import './style.css';
 import { createRenderer } from '@hex/render';
 import {
-  applyCommand, createInitialState, deserialize, FIXED_STEP_MS, SaveError, serialize, buildingAt,
-  structureById, tick, type Axial, type Command,
+  applyCommand, createInitialState, deserialize, FIXED_STEP_MS, SaveError, serialize, siteById,
+  openJobs, tick, type Axial, type Command,
 } from '@hex/sim';
 import { createHud } from '@hex/ui';
 import { registerSW } from 'virtual:pwa-register';
 import { startLoop } from './loop.ts';
-import { describePanel, linkTargets, NO_FOCUS, stockItems, type Focus, type Panel } from './panel.ts';
+import {
+  describePanel, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus, type Mode, type Panel,
+} from './panel.ts';
 
 const SAVE_KEY = 'hex-tycoon.save';
 
@@ -19,6 +21,8 @@ let seed = 1; // fixed for now; choosing a region is in the Parking Lot
 let state = createInitialState(seed);
 let focus: Focus = NO_FOCUS;
 let panel: Panel;
+/** While on, new jobs are staged. */
+let planning = false;
 
 const renderer = createRenderer(canvas, onTap);
 
@@ -46,48 +50,68 @@ const hud = createHud(hudRoot, {
   onToggleCoords: (visible) => renderer.setDebugCoords(visible),
   onZoom: (factor) => renderer.zoomBy(factor),
   onRecenter: () => renderer.recenter(),
+  onTogglePlanning(on) {
+    planning = on;
+    hud.setPlanning(on);
+    hud.notify(on ? 'Planning: new jobs wait until you start the plan' : 'New jobs start right away');
+  },
+  onShowJobs() {
+    focus = focus.jobs ? NO_FOCUS : { ...NO_FOCUS, jobs: true };
+    refresh();
+  },
   onAction(id) {
     const intent = panel.intents.get(id);
     if (!intent) return;
-    if (intent.type === 'start-link') focus = { ...focus, linkFrom: intent.from };
+    if (intent.type === 'mode') focus = { ...focus, mode: intent.mode };
     else run(intent);
     refresh();
   },
   onClosePanel() {
-    // Closing the corridor prompt goes back to the structure it started from.
-    focus = focus.linkFrom === null ? NO_FOCUS : { ...focus, linkFrom: null };
+    // Leaving a mode goes back to the hex it started from.
+    focus = focus.mode ? { ...focus, mode: null } : NO_FOCUS;
     refresh();
   },
 });
 
-function run(command: Command) {
-  const result = applyCommand(state, command);
+function run(command: Command): boolean {
+  const result = applyCommand(state, planning ? staged(command) : command);
   if (result.ok) state = result.state;
   else hud.notify(result.reason);
+  return result.ok;
 }
 
+/** Commands that are not jobs ignore the flag. */
+const staged = (command: Command): Command => ({ ...command, staged: true }) as Command;
+
 function onTap(hex: Axial) {
-  const target = buildingAt(state, hex);
-  if (focus.linkFrom !== null && target) {
-    run({ type: 'link', from: focus.linkFrom, to: target.id });
-    focus = { ...focus, linkFrom: null };
+  if (focus.mode) {
+    const command = tapCommand(state, focus.mode, hex);
+    // After a refusal the mode stays on, so the player can try another hex.
+    if (!command || run(command)) focus = { ...focus, mode: null };
   } else {
-    focus = { hex, linkFrom: null };
+    focus = { ...NO_FOCUS, hex };
   }
   refresh();
   if (panel.view && focus.hex) renderer.bringIntoView(focus.hex, hud.freeArea());
 }
 
+/** Whether the building a mode started from is still there. */
+function isAlive(mode: Mode): boolean {
+  if (mode.type === 'stamp') return true;
+  return siteById(state, mode.type === 'link' ? mode.from : mode.structure, openJobs(state)) !== undefined;
+}
+
 /** Shows the current state. The renderer and the HUD skip whatever has not changed. */
 function refresh() {
-  if (focus.linkFrom !== null && !structureById(state, focus.linkFrom)) focus = NO_FOCUS;
+  if (focus.mode && !isAlive(focus.mode)) focus = NO_FOCUS;
   panel = describePanel(state, focus);
   renderer.setState(state);
   renderer.setSelection({
     hex: panel.view ? focus.hex : null,
-    targets: focus.linkFrom === null ? [] : linkTargets(state, focus.linkFrom),
+    targets: focus.mode ? modeTargets(state, focus.mode) : [],
   });
   hud.setStock(stockItems(state));
+  hud.setJobCount(openJobs(state).length);
   hud.setPanel(panel.view);
 }
 refresh();

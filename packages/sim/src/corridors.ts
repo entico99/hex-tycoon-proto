@@ -1,5 +1,6 @@
 import type { ChannelId } from './channels.ts';
-import { RESOURCES, resourceDef, type Amounts, type ResourceId } from './resources.ts';
+import { distance, type Axial } from './hex.ts';
+import { RESOURCES, resourceDef, scaleAmounts, type Amounts, type ResourceId } from './resources.ts';
 import { structureDef, type StructureKind } from './structures.ts';
 
 export interface CorridorTier {
@@ -17,6 +18,10 @@ export const CORRIDOR_TIERS: readonly CorridorTier[] = [
   { id: 'belt', label: 'Belt', capacity: 4000, costPerHex: { metal: 1 } },
   { id: 'trunk', label: 'Trunk', capacity: 10_000, costPerHex: { metal: 3 } },
 ];
+
+/** Whole units to give a corridor between two hexes this tier. */
+export const corridorCost = (from: Axial, to: Axial, tier: number): Amounts =>
+  scaleAmounts(CORRIDOR_TIERS[tier]!.costPerHex, distance(from, to));
 
 /** Resources of one channel that `from` offers and `to` accepts. */
 export function sharedResources(

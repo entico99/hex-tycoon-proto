@@ -46,7 +46,19 @@ export function link(state: SimState, from: number, to: number, tier = 0): SimSt
     nextId: state.nextId + 1,
     corridors: [
       ...state.corridors,
-      { id: state.nextId, from, to, channel: 'solids', tier, flow: 0, status: 'idle' },
+      { id: state.nextId, from, to, channel: 'solids', tier, paid: {}, flow: 0, status: 'idle' },
     ],
   };
+}
+
+/** Runs until every job that can start is done. */
+export function settle(state: SimState, seed: number = SEED): SimState {
+  for (let i = 0; i < 5000; i++) {
+    const next = tick(state, FIXED_STEP_MS, seed);
+    if (state.bots.every((b) => !b.job && !b.next) && next.bots.every((b) => !b.job && !b.next)) {
+      return next;
+    }
+    state = next;
+  }
+  return expect.unreachable('the bots never came to rest');
 }

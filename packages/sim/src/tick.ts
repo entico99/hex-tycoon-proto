@@ -1,6 +1,7 @@
-import { runBot } from './bot.ts';
+import { runBots } from './bot.ts';
 import { runCorridors } from './flow.ts';
 import { rngForTick } from './prng.ts';
+import { packedStructures } from './jobs.ts';
 import { runStructure } from './production.ts';
 import type { SimState } from './state.ts';
 
@@ -11,7 +12,7 @@ export const FIXED_STEP_MS = 100;
  * Advances the simulation by one step. Pure: the same (state, dt, seed) always gives
  * the same result, and the input is never changed.
  *
- * Order: bot, then production, then corridors.
+ * Order: bots, then production, then corridors.
  *
  * @param dt Step length in whole milliseconds.
  * @param seed World seed, an unsigned 32-bit integer. It stays the same for the whole game.
@@ -20,12 +21,13 @@ export function tick(state: SimState, dt: number, seed: number): SimState {
   if (!Number.isSafeInteger(dt) || dt <= 0) {
     throw new RangeError(`dt must be a positive whole number of milliseconds, got ${dt}`);
   }
-  const afterBot = runBot(state, dt, rngForTick(seed, state.tick));
-  const produced = afterBot.structures.map((s) => runStructure(s, dt));
+  const afterBots = runBots(state, dt, rngForTick(seed, state.tick));
+  const packed = packedStructures(afterBots);
+  const produced = afterBots.structures.map((s) => runStructure(s, dt, packed.has(s.id)));
   return {
-    ...afterBot,
+    ...afterBots,
     tick: state.tick + 1,
     elapsedMs: state.elapsedMs + dt,
-    ...runCorridors(produced, afterBot.corridors, dt),
+    ...runCorridors(produced, afterBots.corridors, dt, packed),
   };
 }

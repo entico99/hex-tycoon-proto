@@ -18,8 +18,8 @@
   gap: 8px;
 }
 
-.hud-top {
-  justify-content: space-between;
+.hud-message {
+  margin-left: auto;
 }
 
 .hud-bottom {

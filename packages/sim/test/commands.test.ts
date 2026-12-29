@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, CLAIM_PRICING, claimCost, claimGrowth, clearances, reveal, structureById, structureDef, TERRAINS, createInitialState, DIRECTIONS, distance, equals, funds, isClaimed, isSeen,
-  neighbors, buildingAt, terrainAt, tick, UNIT,
+  applyCommand, buildingAt, claimCost, clearances, createInitialState, DIRECTIONS, distance, equals,
+  funds, isClaimed, isSeen, reveal, structureById, terrainAt, UNIT,
 } from '../src/index.ts';
-import type { Axial, SimState } from '../src/index.ts';
-import { base, link, play, reasonFor, run, SEED, units } from './helpers.ts';
+import type { Axial, SimState, StructureKind } from '../src/index.ts';
+import { base, link, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -12,136 +12,129 @@ const SCRAP = { q: 1, r: 0 };
 const FREE = { q: -1, r: 0 };
 const NEXT_DOOR = { q: 2, r: 0 };
 
-const rich = () => base(['beacon', HOME], ['yard', YARD, { scrap: 200, metal: 200 }]);
+const rich = () => base(['yard', YARD, { scrap: 200, metal: 200 }]);
+const build = (kind: StructureKind, hex: Axial) => ({ type: 'build', kind, hex }) as const;
+const claim = (hex: Axial) => ({ type: 'claim', hex }) as const;
 
-test('the whole loop: extract, smelt, store, spend to claim an adjacent hex', () => {
+test('the whole loop, ordered in one go: extract, smelt, store, spend to claim', () => {
+  // Build jobs pass their ids on, so corridors can be ordered before anything stands.
   let s = play(
     createInitialState(SEED),
-    { type: 'build', kind: 'extractor', hex: SCRAP },
-    { type: 'build', kind: 'smelter', hex: FREE },
+    build('extractor', SCRAP), // 2
+    build('smelter', FREE), // 3
+    { type: 'link', from: 2, to: 3 },
+    { type: 'link', from: 3, to: 1 },
+    claim(NEXT_DOOR),
   );
   s = run(s, 150);
-  const at = (hex: Axial) => buildingAt(s, hex)!.id;
-  s = play(
-    s,
-    { type: 'link', from: at(SCRAP), to: at(FREE) },
-    { type: 'link', from: at(FREE), to: at(YARD) },
-  );
-  expect(reasonFor(s, { type: 'claim', hex: NEXT_DOOR })).toMatch(/more Metal/);
-  s = run(s, 600);
-  const cost = claimCost(s.map, NEXT_DOOR).metal!;
-  const before = funds(s).metal!;
-  expect(before).toBeGreaterThanOrEqual(cost * UNIT);
-  s = play(s, { type: 'claim', hex: NEXT_DOOR });
-  expect(funds(s).metal).toBe(before - cost * UNIT);
+  expect(s.corridors).toHaveLength(2);
+  expect(s.jobs.map((j) => j.type)).toEqual(['claim']); // waits for metal
+  const cost = claimCost(s, NEXT_DOOR).metal!;
+  while (s.jobs.length > 0) {
+    expect(funds(s).metal).toBeLessThan((cost + 1) * UNIT);
+    s = run(s, 1);
+  }
   expect(isClaimed(s.map, NEXT_DOOR)).toBe(false);
-  s = run(s, 80);
+  s = settle(s);
   expect(isClaimed(s.map, NEXT_DOOR)).toBe(true);
   expect(isSeen(s.map, { q: 4, r: 0 })).toBe(true);
+  expect(s.expansion).toEqual({ claims: 1 });
 });
 
 test('build: refusals', () => {
   const s = rich();
-  const build = (hex: Axial, kind: 'extractor' | 'yard' = 'yard') =>
-    reasonFor(s, { type: 'build', kind, hex });
-  expect(build(NEXT_DOOR)).toBe('Claim this hex first');
-  expect(build(YARD)).toBe('This hex is taken');
-  expect(build({ q: 99, r: 0 })).toBe('Outside the region');
+  const refusal = (hex: Axial, kind: StructureKind = 'yard') => reasonFor(s, build(kind, hex));
+  expect(refusal(NEXT_DOOR)).toBe('Claim this hex first');
+  expect(refusal(YARD)).toBe('This hex is taken');
+  expect(refusal({ q: 99, r: 0 })).toBe('Outside the region');
   const notScrap = DIRECTIONS.find((h) => terrainAt(s.map, h)!.id !== 'scrap' && !equals(h, YARD))!;
-  expect(build(notScrap, 'extractor')).toMatch(/^Cannot stand on/);
-  const queued = play(s, { type: 'build', kind: 'yard', hex: FREE });
-  expect(reasonFor(queued, { type: 'build', kind: 'yard', hex: FREE })).toBe('This hex is taken');
-  const poor = base(['yard', YARD, { scrap: 5 }]);
-  expect(reasonFor(poor, { type: 'build', kind: 'yard', hex: FREE })).toBe('Needs 15 more Scrap');
+  expect(refusal(notScrap, 'extractor')).toMatch(/^Cannot stand on/);
+  expect(reasonFor(play(s, build('yard', FREE)), build('yard', FREE))).toBe('This hex is taken');
 });
 
-test('claim: must be explored, touch your land and be near a beacon', () => {
+test('claim: must be explored and touch your land, however far from the start', () => {
   const s = rich();
-  expect(reasonFor(s, { type: 'claim', hex: HOME })).toBe('Already yours');
-  expect(reasonFor(s, { type: 'claim', hex: { q: 3, r: 0 } })).toBe('Must touch your land');
-  expect(reasonFor(s, { type: 'claim', hex: { q: 6, r: 0 } })).toBe('Not explored yet');
-  const claimEast = (state: SimState, q: number) =>
-    run(play(state, { type: 'claim', hex: { q, r: 0 } }), 100);
-  const edge = claimEast(claimEast(s, 2), 3);
-  const beyond = { type: 'claim', hex: { q: 4, r: 0 } } as const;
-  expect(reasonFor(edge, beyond)).toBe('Too far from a Claim Beacon');
-  const extended = run(play(edge, { type: 'build', kind: 'beacon', hex: { q: 3, r: 0 } }), 100);
-  expect(applyCommand(extended, beyond).ok).toBe(true);
+  expect(reasonFor(s, claim(HOME))).toBe('Already yours');
+  expect(reasonFor(s, claim({ q: 3, r: 0 }))).toBe('Must touch your land');
+  expect(reasonFor(s, claim({ q: 6, r: 0 }))).toBe('Not explored yet');
+  const path = [2, 3, 4, 5, 6, 7].map((q) => ({ q, r: 0 }));
+  let far = s;
+  for (const hex of path) far = settle(play(far, claim(hex)));
+  expect(path.every((hex) => isClaimed(far.map, hex))).toBe(true);
 });
 
-test('a beacon shares its hex with one building, in either order', () => {
-  const build = (kind: 'beacon' | 'yard', hex: Axial) => ({ type: 'build', kind, hex }) as const;
-  const s = run(play(rich(), build('yard', HOME), build('beacon', FREE), build('yard', FREE)), 250);
-  expect(s.structures.map((x) => x.kind).sort()).toEqual(
-    ['beacon', 'beacon', 'yard', 'yard', 'yard'],
-  );
-  expect(buildingAt(s, HOME)?.kind).toBe('yard');
-  for (const kind of ['beacon', 'yard'] as const) {
-    expect(reasonFor(s, build(kind, FREE))).toBe('This hex is taken');
-  }
-});
-
-test('a new beacon clears the fog as far as it reaches', () => {
-  const s = run(play(rich(), { type: 'build', kind: 'beacon', hex: SCRAP }), 100);
-  expect(isSeen(rich().map, { q: 4, r: 0 })).toBe(false);
-  expect(isSeen(s.map, { q: 4, r: 0 })).toBe(true);
+test('a hex holds one building', () => {
+  const s = settle(play(rich(), build('yard', HOME)));
+  expect(reasonFor(s, build('processor', HOME))).toBe('This hex is taken');
 });
 
 test('link: one channel, no duplicates, cost grows with length', () => {
   const s = base(
-    ['yard', YARD, { scrap: 50 }], ['extractor', SCRAP], ['smelter', FREE], ['beacon', HOME],
+    ['yard', YARD, { scrap: 50 }], ['extractor', SCRAP], ['smelter', FREE],
   );
-  const linked = play(s, { type: 'link', from: 2, to: 1 });
-  expect(linked.corridors[0]).toMatchObject({ channel: 'solids', tier: 0 });
-  expect(units(linked, 1, 'scrap')).toBe(50 - distance(SCRAP, YARD));
+  const ordered = play(s, { type: 'link', from: 2, to: 1 });
+  expect(reasonFor(ordered, { type: 'link', from: 1, to: 2 })).toMatch(/takes nothing/);
+  expect(reasonFor(ordered, { type: 'link', from: 2, to: 1 })).toBe('Already linked');
+  const linked = settle(ordered);
+  expect(linked.corridors[0]).toMatchObject({
+    channel: 'solids', tier: 0, paid: { scrap: distance(SCRAP, YARD) * UNIT },
+  });
   expect(reasonFor(linked, { type: 'link', from: 2, to: 1 })).toBe('Already linked');
   expect(reasonFor(s, { type: 'link', from: 1, to: 2 })).toMatch(/takes nothing/);
-  expect(reasonFor(s, { type: 'link', from: 1, to: 4 })).toMatch(/takes nothing/);
   expect(reasonFor(s, { type: 'link', from: 1, to: 1 })).toBe('Pick another structure');
   expect(reasonFor(s, { type: 'link', from: 1, to: 77 })).toBe('That structure is gone');
 });
 
 test('undoing returns everything that was paid', () => {
-  const s = play(rich(), { type: 'build', kind: 'smelter', hex: FREE });
-  expect(funds(play(s, { type: 'cancel', task: s.bot.tasks[0]!.id }))).toEqual(funds(rich()));
+  const started = run(play(rich(), build('smelter', FREE)), 1);
+  expect(funds(started).scrap).toBe(170 * UNIT);
+  const job = started.bots[0]!.job!.id;
+  expect(funds(play(started, { type: 'cancel', job }))).toEqual(funds(rich()));
 
-  const built = run(s, 100);
+  const built = settle(started);
   const smelter = buildingAt(built, FREE)!.id;
-  const linked = play(built, { type: 'link', from: smelter, to: 2 });
-  const corridor = linked.corridors[0]!.id;
-  const upgraded = play(
-    linked, { type: 'upgrade', corridor }, { type: 'upgrade', corridor },
-  );
-  expect(reasonFor(upgraded, { type: 'upgrade', corridor })).toBe('Already the best tier');
-  expect(funds(play(upgraded, { type: 'unlink', corridor }))).toEqual(funds(built));
-  const removed = play(upgraded, { type: 'remove', structure: smelter });
+  let s = settle(play(built, { type: 'link', from: smelter, to: 1 }));
+  const corridor = s.corridors[0]!.id;
+  s = settle(play(s, { type: 'upgrade', corridor }));
+  s = settle(play(s, { type: 'upgrade', corridor }));
+  expect(s.corridors[0]!.tier).toBe(2);
+  expect(reasonFor(s, { type: 'upgrade', corridor })).toBe('Already the best tier');
+  expect(funds(play(s, { type: 'unlink', corridor }))).toEqual(funds(built));
+  const removed = play(s, { type: 'remove', structure: smelter });
   expect(funds(removed)).toEqual(funds(rich()));
   expect(removed.corridors).toEqual([]);
 });
 
 test('the last yard stays, and a removed yard hands over what it holds', () => {
-  expect(reasonFor(rich(), { type: 'remove', structure: 2 })).toMatch(/at least one/);
+  expect(reasonFor(rich(), { type: 'remove', structure: 1 })).toMatch(/at least one/);
   const two = base(['yard', YARD, { metal: 200 }], ['yard', FREE, { metal: 50 }]);
   expect(units(play(two, { type: 'remove', structure: 2 }), 1, 'metal')).toBe(250);
 });
 
-test('a building that holds waste stays until it is empty, and the estimate is right', () => {
-  let s = link(
+const wasteful = () =>
+  link(
     base(
       ['yard', YARD, { scrap: 100 }], ['smelter', FREE, { scrap: 10, slag: 5 }],
       ['extractor', SCRAP],
     ),
     3, 2,
   );
-  const remove = { type: 'remove', structure: 2 } as const;
-  expect(reasonFor(s, remove)).toBe('Must be empty of Waste first');
 
+test('a building that holds waste stays until it is empty, and the estimate is right', () => {
+  const remove = { type: 'remove', structure: 2 } as const;
+  const move = { type: 'relocate', structure: 2, hex: HOME } as const;
+  for (const command of [remove, move]) {
+    expect(reasonFor(wasteful(), command)).toBe('Must be empty of Waste first');
+  }
   // Cut the supply. What is still in the input makes 2.5 more waste, and the trickle takes 0.1/s.
-  s = play(s, { type: 'unlink', corridor: s.corridors[0]!.id });
-  const eta = clearances(s, structureById(s, 2)!);
-  expect(eta).toEqual([{ resource: 'slag', amount: 5 * UNIT, etaMs: 75_000 }]);
-  expect(applyCommand(run(s, 749), remove).ok).toBe(false);
-  expect(applyCommand(run(s, 750), remove).ok).toBe(true);
+  const s = play(wasteful(), { type: 'unlink', corridor: wasteful().corridors[0]!.id });
+  expect(clearances(s, structureById(s, 2)!)).toEqual([
+    { resource: 'slag', amount: 5 * UNIT, etaMs: 75_000 },
+  ]);
+  for (const command of [remove, move]) {
+    expect(applyCommand(run(s, 749), command).ok).toBe(false);
+    expect(applyCommand(run(s, 750), command).ok).toBe(true);
+  }
 });
 
 test('a processor in use is blocked too, a building that made no waste is not', () => {
@@ -151,70 +144,28 @@ test('a processor in use is blocked too, a building that made no waste is not', 
   expect(applyCommand(s, { type: 'remove', structure: 3 }).ok).toBe(true);
 });
 
-test('claim price: terrain times growth per revealed hex, up to a cap', () => {
-  const { map } = rich();
-  expect(claimGrowth(map)).toBe(100);
-  const percent = terrainAt(map, NEXT_DOOR)!.claimPercent;
-  expect(claimCost(map, NEXT_DOOR)).toEqual({ metal: Math.ceil(percent / 10) });
-
-  const scouted = reveal(map, { q: 5, r: 0 }, 1);
-  const added = [{ q: 5, r: 0 }, ...neighbors({ q: 5, r: 0 })].filter((h) => !isSeen(map, h)).length;
-  expect(added).toBeGreaterThan(0);
-  expect(claimGrowth(scouted)).toBe(100 + added * CLAIM_PRICING.growthPercent);
-
-  const everything = reveal(map, HOME, 40);
-  expect(claimGrowth(everything)).toBe(CLAIM_PRICING.maxPercent);
-  const capped = Math.ceil((percent * CLAIM_PRICING.maxPercent) / 1000);
-  expect(claimCost(everything, NEXT_DOOR)).toEqual({ metal: capped });
-  expect(claimGrowth(everything, { ...CLAIM_PRICING, counts: 'claimed', free: 7 })).toBe(100);
+test('building and removing never changes what a claim costs, and refunds what was paid', () => {
+  let s: SimState = settle(play(rich(), claim(NEXT_DOOR)));
+  const [before, price] = [funds(s), claimCost(s, { q: 3, r: 0 })];
+  for (let i = 0; i < 4; i++) {
+    s = settle(play(s, build('smelter', FREE)));
+    s = play(s, { type: 'remove', structure: s.structures.at(-1)!.id });
+    expect(s.expansion).toEqual({ claims: 1 });
+    expect(claimCost(s, { q: 3, r: 0 })).toEqual(price);
+    expect(funds(s)).toEqual(before);
+  }
 });
 
-test('even the dearest claim fits in one yard', () => {
-  const room = structureDef('yard').slots.find((s) => s.resource === 'metal')!.capacity;
-  const dearest = Math.max(...TERRAINS.map((t) => t.claimPercent));
-  const price = (CLAIM_PRICING.base.metal! * dearest * CLAIM_PRICING.maxPercent) / 10_000;
-  expect(price).toBeLessThanOrEqual(room);
+test('what came free with the region refunds only what it holds', () => {
+  const s = settle(play(createInitialState(SEED), build('yard', FREE)));
+  expect(funds(play(s, { type: 'remove', structure: 1 }))).toEqual(funds(s));
 });
 
 test('a refused or accepted command never changes its input', () => {
-  const s = link(rich(), 2, 2);
+  const s = { ...wasteful(), map: reveal(wasteful().map, HOME, 9, []) };
   const copy = structuredClone(s);
-  applyCommand(s, { type: 'build', kind: 'yard', hex: FREE });
-  applyCommand(s, { type: 'build', kind: 'yard', hex: YARD });
+  applyCommand(s, build('yard', HOME));
+  applyCommand(s, build('yard', YARD));
+  applyCommand(s, { type: 'unlink', corridor: 4 });
   expect(s).toEqual(copy);
-});
-
-test('bot: walks edge by edge along a shortest path and lifts the fog', () => {
-  const target = { q: 5, r: 4 };
-  let s = play(createInitialState(SEED), { type: 'move', hex: target });
-  const path = [s.bot.hex];
-  for (let i = 0; i < 200 && s.bot.tasks.length > 0; i++) {
-    s = tick(s, 100, SEED);
-    if (!equals(s.bot.hex, path.at(-1)!)) path.push(s.bot.hex);
-  }
-  expect(path.at(-1)).toEqual(target);
-  expect(path).toHaveLength(distance(HOME, target) + 1);
-  path.slice(1).forEach((hex, i) => expect(distance(hex, path[i]!)).toBe(1));
-  for (const hex of neighbors(target)) expect(isSeen(s.map, hex)).toBe(true);
-});
-
-test('bot: the seed decides between equally short paths', () => {
-  const visited = (seed: number) => {
-    let s = play(createInitialState(SEED), { type: 'move', hex: { q: 6, r: 6 } });
-    const hexes: Axial[] = [];
-    for (let i = 0; i < 200; i++) hexes.push((s = tick(s, 100, seed)).bot.hex);
-    return JSON.stringify(hexes);
-  };
-  expect(visited(1)).toBe(visited(1));
-  expect(new Set([1, 2, 3, 4, 5].map(visited)).size).toBeGreaterThan(1);
-});
-
-test('bot: the step size does not change how long walking and building take', () => {
-  const start = play(rich(), { type: 'build', kind: 'yard', hex: FREE });
-  const coarse = tick(start, 6000, SEED);
-  let fine = start;
-  for (let i = 0; i < 6000; i += 50) fine = tick(fine, 50, SEED);
-  expect(coarse.bot).toEqual(fine.bot);
-  expect(coarse.structures.length).toBe(3);
-  expect(fine.structures.length).toBe(3);
 });
