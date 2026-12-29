@@ -2,7 +2,7 @@ import { expect } from 'vitest';
 import {
   applyCommand, createInitialState, FIXED_STEP_MS, newStructure, ORIGIN, reveal, tick, UNIT,
 } from '../src/index.ts';
-import type { Amounts, Axial, Command, SimState, StructureKind } from '../src/index.ts';
+import type { Amounts, Axial, Command, ResourceId, SimState, StructureKind } from '../src/index.ts';
 
 export const SEED = 7;
 
@@ -52,7 +52,7 @@ export const ownAll = (state: SimState): SimState => ({
   map: { ...state.map, chunks: state.map.chunks.map((c) => ({ ...c, claimed: '1'.repeat(64) })) },
 });
 
-export const units = (state: SimState, id: number, resource: 'scrap' | 'metal' | 'slag'): number =>
+export const units = (state: SimState, id: number, resource: ResourceId): number =>
   (state.structures.find((s) => s.id === id)?.stock[resource] ?? 0) / UNIT;
 
 /** Links without paying, so that logistics tests can start from any stock. */

@@ -299,6 +299,7 @@ export function migrate(
 
 const STRUCTURE_STATUS: Readonly<Record<StructureStatus, true>> = {
   idle: true, packed: true, running: true, 'short-input': true, 'output-full': true, 'waste-full': true,
+  'off-grid': true, 'short-power': true, 'spare-power': true,
 };
 const CORRIDOR_STATUS: Readonly<Record<CorridorStatus, true>> = {
   idle: true, flowing: true, limited: true, blocked: true, filtered: true,

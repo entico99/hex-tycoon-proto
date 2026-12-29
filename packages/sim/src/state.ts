@@ -23,7 +23,14 @@ export interface GameMap {
 }
 
 /** Why a structure ran below full speed in the last tick. */
-export type StructureStatus = 'idle' | 'packed' | 'running' | 'short-input' | 'output-full' | 'waste-full';
+export type StructureStatus =
+  | 'idle' | 'packed' | 'running' | 'short-input' | 'output-full' | 'waste-full'
+  /** No pylon reaches it. */
+  | 'off-grid'
+  /** Its grid makes too little. */
+  | 'short-power'
+  /** It makes power, and its grid does not use all of it. */
+  | 'spare-power';
 
 export interface Structure {
   readonly id: number;

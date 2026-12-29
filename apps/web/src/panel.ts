@@ -42,6 +42,9 @@ const STRUCTURE_STATUS: Readonly<Record<StructureStatus, string>> = {
   'short-input': 'Short of input',
   'output-full': 'Output is full: move goods out faster',
   'waste-full': 'Waste is full',
+  'off-grid': 'No Power Pylon reaches it',
+  'short-power': 'Short of power',
+  'spare-power': 'Running: makes only what its grid uses',
 };
 
 const CORRIDOR_STATUS: Readonly<Record<CorridorStatus, string>> = {

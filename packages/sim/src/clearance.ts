@@ -16,7 +16,7 @@ export interface Clearance {
 
 /** What blocks the removal of a structure. Empty when it can go. */
 export function clearances(state: SimState, structure: Structure): Clearance[] {
-  const { slots, recipe } = structureDef(structure.kind);
+  const { slots, recipe, power } = structureDef(structure.kind);
   return slots.flatMap(({ resource, absorption = 0, blocksRemoval }): Clearance[] => {
     const amount = structure.stock[resource]!;
     if (!blocksRemoval || amount === 0) return [];
@@ -29,7 +29,10 @@ export function clearances(state: SimState, structure: Structure): Clearance[] {
     const takenAway = state.corridors
       .filter((c) => c.from === structure.id && c.channel === resourceDef(resource).channel)
       .reduce((sum, c) => sum + c.flow, 0);
-    const rate = absorption + (recipe?.consumes[resource] ?? 0) + takenAway;
+    // With power or another input to wait for, only its present speed is sure.
+    const speed = power?.uses || inputs.length > 1 ? structure.speed : 1000;
+    const used = Math.floor(((recipe?.consumes[resource] ?? 0) * speed) / 1000);
+    const rate = absorption + used + takenAway;
     return [{ resource, amount, etaMs: Math.ceil((amount + made * workLeft) / rate) }];
   });
 }

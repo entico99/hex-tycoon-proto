@@ -1,25 +1,38 @@
+import { powerRange, sharePower } from './power.ts';
 import { entries, UNIT, type Amounts, type ResourceId } from './resources.ts';
 import type { Structure, StructureStatus } from './state.ts';
 import { structureDef } from './structures.ts';
 
-/** Runs one structure for dt, as far as its inputs and free room allow. Packed ones only lose waste. */
-export function runStructure(structure: Structure, dt: number, packed = false): Structure {
-  const { slots, recipe } = structureDef(structure.kind);
-  if (slots.length === 0) return structure;
-  const stock: Partial<Record<ResourceId, number>> = { ...structure.stock };
+type Stock = Partial<Record<ResourceId, number>>;
 
-  // Absorption comes first and never depends on anything else, so waste always clears in the end.
+/** What a structure could do this tick if it gets all the power it wants. */
+interface Plan {
+  /** After absorption, before any work. */
+  readonly stock: Stock;
+  /** Whole milliseconds of work, so rate * ms is always a whole number. */
+  readonly ms: number;
+  readonly status: StructureStatus;
+  readonly venting: boolean;
+}
+
+/** Works out how far inputs and free room allow it to run. Packed structures only lose waste. */
+function planWork({ kind, stock: held }: Structure, dt: number, packed: boolean): Plan {
+  const { slots, recipe } = structureDef(kind);
+  const stock: Stock = { ...held };
+
+  // Absorption comes first and is never zero, so waste always clears in the end (D11).
   for (const { resource, absorption = 0 } of slots) {
-    if (absorption > 0) stock[resource] = Math.max(0, stock[resource]! - absorption * dt);
+    if (absorption > 0) {
+      stock[resource] = Math.max(0, stock[resource]! - absorption * dt);
+    }
   }
-  if (packed) return { ...structure, stock, status: 'packed', speed: 0, venting: false };
-  if (!recipe) return { ...structure, stock, status: 'idle' };
+  if (packed) return { stock, ms: 0, status: 'packed', venting: false };
+  if (!recipe) return { stock, ms: 0, status: 'idle', venting: false };
 
-  // Work is counted in whole milliseconds, so rate * work is always a whole number.
-  let work = dt;
+  let ms = dt;
   let status: StructureStatus = 'running';
-  const limit = (ms: number, reason: StructureStatus) => {
-    if (ms < work) [work, status] = [ms, reason];
+  const limit = (most: number, reason: StructureStatus) => {
+    if (most < ms) [ms, status] = [most, reason];
   };
   let venting = false;
   for (const [id, rate] of entries(recipe.consumes)) {
@@ -27,15 +40,45 @@ export function runStructure(structure: Structure, dt: number, packed = false): 
   }
   for (const [id, rate] of entries(recipe.produces)) {
     const slot = slots.find((s) => s.resource === id)!;
-    const ms = Math.floor(Math.max(0, slot.capacity * UNIT - stock[id]!) / rate);
-    limit(ms, slot.warnsWhenFull ? 'waste-full' : 'output-full');
-    if (slot.warnsWhenFull && ms < dt) venting = true;
+    const room = Math.floor(Math.max(0, slot.capacity * UNIT - stock[id]!) / rate);
+    limit(room, slot.warnsWhenFull ? 'waste-full' : 'output-full');
+    if (slot.warnsWhenFull && room < dt) venting = true;
   }
+  return { stock, ms, status, venting };
+}
 
+function applyWork(structure: Structure, plan: Plan, ms: number, status: StructureStatus, dt: number): Structure {
+  const { recipe } = structureDef(structure.kind);
+  const stock = { ...plan.stock };
   const apply = (amounts: Amounts, sign: 1 | -1) => {
-    for (const [id, rate] of entries(amounts)) stock[id] = stock[id]! + sign * rate * work;
+    for (const [id, rate] of entries(amounts)) stock[id] = stock[id]! + sign * rate * ms;
   };
-  apply(recipe.consumes, -1);
-  apply(recipe.produces, 1);
-  return { ...structure, stock, status, speed: Math.floor((work * 1000) / dt), venting };
+  if (recipe) {
+    apply(recipe.consumes, -1);
+    apply(recipe.produces, 1);
+  }
+  return { ...structure, stock, status, speed: Math.floor((ms * 1000) / dt), venting: plan.venting };
+}
+
+/** Runs every structure for dt. Power is shared out in between, so all of them see the same tick. */
+export function runProduction(
+  structures: readonly Structure[],
+  dt: number,
+  packed: ReadonlySet<number>,
+): readonly Structure[] {
+  const plans = structures.map((s) => planWork(s, dt, packed.has(s.id)));
+  const work = new Map(structures.map((s, i) => [s.id, plans[i]!.ms]));
+  const shared = sharePower(structures.filter((s) => !packed.has(s.id)), work);
+
+  return structures.map((s, i) => {
+    const plan = plans[i]!;
+    const { power } = structureDef(s.kind);
+    let { ms, status } = plan;
+    if (power && powerRange(s) === 0 && status !== 'packed') {
+      ms = shared.get(s.id) ?? 0;
+      if (!shared.has(s.id)) status = 'off-grid';
+      else if (ms < plan.ms) status = power.makes ? 'spare-power' : 'short-power';
+    }
+    return applyWork(s, plan, ms, status, dt);
+  });
 }

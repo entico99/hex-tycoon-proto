@@ -29,6 +29,11 @@ export interface StructureDef {
   readonly slots: readonly Slot[];
   /** Milli-units per second at full speed. */
   readonly recipe?: { readonly consumes: Amounts; readonly produces: Amounts };
+  /**
+   * Its part in a power grid (D25), in milli-units per second at full speed. A structure makes or
+   * uses power, or hands it on to everything within `range` hexes.
+   */
+  readonly power?: { readonly makes?: number; readonly uses?: number; readonly range?: number };
   /** What it holds can be spent on building and claiming. */
   readonly bank?: boolean;
   /** Corridors fill it with one good only: the first to arrive, or the player's choice (D23). */
@@ -102,6 +107,56 @@ export const STRUCTURES = [
       resource, capacity: 1000, accepts: true, offers: false,
     })),
     convertsToEu: true,
+  },
+  {
+    // Needs no power itself, so a grid can always be started from nothing.
+    id: 'burner',
+    label: 'Scrap Burner',
+    cost: { scrap: 20 },
+    buildTicks: 40,
+    slots: [
+      { resource: 'scrap', capacity: 20, accepts: true, offers: false },
+      {
+        resource: 'slag', capacity: 30, accepts: false, offers: true,
+        absorption: WASTE_ABSORPTION, warnsWhenFull: true, blocksRemoval: true,
+      },
+    ],
+    recipe: { consumes: { scrap: 1000 }, produces: { slag: 200 } },
+    power: { makes: 4000 },
+  },
+  {
+    id: 'pylon',
+    label: 'Power Pylon',
+    cost: { scrap: 10 },
+    buildTicks: 20,
+    slots: [],
+    power: { range: 2 },
+  },
+  {
+    id: 'pump',
+    label: 'Water Pump',
+    cost: { scrap: 20 },
+    buildTicks: 30,
+    slots: [{ resource: 'water', capacity: 20, accepts: false, offers: true }],
+    recipe: { consumes: {}, produces: { water: 2000 } },
+    power: { uses: 1000 },
+  },
+  {
+    // One of them keeps up with one smelter. The power costs more Scrap than comes back.
+    id: 'recycler',
+    label: 'Recycler',
+    cost: { scrap: 20, metal: 10 },
+    buildTicks: 40,
+    slots: [
+      {
+        resource: 'slag', capacity: 30, accepts: true, offers: false,
+        absorption: WASTE_ABSORPTION, blocksRemoval: true,
+      },
+      { resource: 'water', capacity: 20, accepts: true, offers: false },
+      { resource: 'scrap', capacity: 20, accepts: false, offers: true },
+    ],
+    recipe: { consumes: { slag: 500, water: 1000 }, produces: { scrap: 250 } },
+    power: { uses: 1000 },
   },
 ] as const satisfies readonly StructureDef[];
 
