@@ -1,6 +1,6 @@
 import {
   absorptionAt, applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
-  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, openJobs, powerGrids, quoteJob,
+  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, openJobs, orderedJobs, powerGrids, quoteJob,
   powerRange, refusedGoods, reportPower, resourceDef, RESOURCES, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   survey, ticksLeft, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
@@ -23,6 +23,8 @@ export interface Focus {
   readonly mode: Mode | null;
   /** The job list is open instead of a hex. */
   readonly jobs: boolean;
+  /** The player is asked whether to start over. */
+  readonly restart?: boolean;
 }
 
 export const NO_FOCUS: Focus = { hex: null, mode: null, jobs: false };
@@ -31,8 +33,12 @@ export const NO_FOCUS: Focus = { hex: null, mode: null, jobs: false };
 export const asPlanned = <T extends Command>(command: T, planning: boolean): T =>
   planning ? { ...command, staged: true } : command;
 
-/** What a panel button does: a sim command, or a new mode for the next tap. */
-export type Intent = Command | { readonly type: 'mode'; readonly mode: Mode };
+/** What a panel button does: a sim command, a new mode for the next tap, or a new game. */
+export type Intent =
+  | Command
+  | { readonly type: 'mode'; readonly mode: Mode }
+  | { readonly type: 'ask-restart' }
+  | { readonly type: 'restart' };
 
 export interface Panel {
   readonly view: PanelView | null;
@@ -286,7 +292,7 @@ function describePlan(state: SimState, staged: number, actions: Actions): string
   return rest && !rest.ok && rest.short ? [`Not enough for the whole plan. ${rest.reason}.`] : [];
 }
 
-function describeJobs(state: SimState, actions: Actions): string[] {
+function describeJobs(state: SimState, actions: Actions, planning: boolean): string[] {
   const lines = [`Tools: ${TOOL_TIERS[state.tooling]!.label}`];
   for (const { job } of state.bots) {
     lines.push(
@@ -304,7 +310,7 @@ function describeJobs(state: SimState, actions: Actions): string[] {
   }
   const next = TOOL_TIERS[state.tooling + 1];
   const retool = openJobs(state).find((j) => j.type === 'retool');
-  if (next && retool) actions.add(next.label, { type: 'retool' }, false, `Ordered: ${jobStatus(state, retool)}`);
+  if (next && retool && (!retool.staged || planning)) actions.add(next.label, { type: 'retool' }, false, `Ordered: ${jobStatus(state, retool)}`);
   else if (next) actions.order(next.label, { type: 'retool' });
   state.jobs.slice(0, JOBS_SHOWN).forEach((job, i) => {
     const label = jobLabel(state, job);
@@ -362,7 +368,7 @@ function describeEcology(state: SimState, hex: Axial): string {
   return `Ecology: ${Math.round((level * 100) / ECOLOGY.max)} of 100. Waste clears at ${percent}% of the normal rate here.`;
 }
 
-function describeStructure(state: SimState, structure: Structure, actions: Actions): string[] {
+function describeStructure(state: SimState, structure: Structure, actions: Actions, planning: boolean): string[] {
   const { id, kind, stock, status, speed, venting } = structure;
   const def = structureDef(kind);
   const lines: string[] = [];
@@ -419,10 +425,10 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     const next = CORRIDOR_TIERS[corridor.tier + 1];
     const job = upgradeOf(corridor);
     const upgrade = { type: 'upgrade', corridor: corridor.id } as const;
-    if (job) {
+    if (job && (!job.staged || planning)) { // a plan never stands in the way of an order (D18)
       actions.add(`${next!.label} → ${name}`, upgrade, false, `Upgrade ordered: ${jobStatus(state, job)}`);
-      offerCancel(state, job, actions);
     } else if (next) actions.order(`${next.label} → ${name}`, upgrade);
+    if (job) offerCancel(state, job, actions);
     actions.command(`Unlink → ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
   }
   for (const corridor of state.corridors.filter((c) => c.to === id)) {
@@ -474,7 +480,18 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     };
     return panel(title, [any ? pick : 'There is no place for it right now.', hints[type]]);
   }
-  if (focus.jobs) return panel('Jobs', describeJobs(state, actions));
+  if (focus.restart) {
+    actions.add('Start over', { type: 'restart' }, true, 'This cannot be undone');
+    return panel('New game', [
+      'Your current game ends, and so does its auto-save.',
+      'What you stored with the Save button stays, and Load brings it back.',
+    ]);
+  }
+  if (focus.jobs) {
+    const lines = describeJobs(state, actions, planning);
+    actions.add('New game…', { type: 'ask-restart' }, true, 'Asks first');
+    return panel('Jobs', lines);
+  }
 
   const { hex } = focus;
   const known = hex && survey(state.map, hex);
@@ -518,14 +535,14 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   const where = `${ground} ${at}`;
   if (isClaimed(state.map, hex)) {
     const building = buildingAt(state, hex);
-    const lines = building ? describeStructure(state, building, actions) : [];
+    const lines = building ? describeStructure(state, building, actions, planning) : [];
     lines.push(...cancel());
     const planned = plannedAt(state, hex);
     if (planned) {
       const mode = { type: 'link', from: planned.id } as const;
       actions.add('Link to…', { type: 'mode', mode }, true, 'From the planned building');
     }
-    if (hasRoom(state, hex)) offerBuildings();
+    if (hasRoom(state, hex, planning ? openJobs(state) : orderedJobs(state))) offerBuildings();
     const blueprint = captureBlueprint(state, hex, BLUEPRINT_RADIUS);
     if (blueprint.structures.length > 0) {
       const size = `${count(blueprint.structures.length, 'building')}, ${count(blueprint.links.length, 'corridor')}`;
@@ -537,7 +554,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   // Land that is about to be claimed can already be planned on.
   if (jobs.some((j) => j.type === 'claim')) {
     const lines = cancel();
-    if (hasRoom(state, hex)) offerBuildings();
+    if (hasRoom(state, hex, planning ? openJobs(state) : orderedJobs(state))) offerBuildings();
     const claim = jobs.find((j) => j.type === 'claim')!;
     const goods = Object.fromEntries(entries(claim.paid).map(([id, n]) => [id, n / UNIT]));
     const paid = claim.paidEu / UNIT + euOf(goods);

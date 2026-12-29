@@ -12,7 +12,7 @@ const labels = (state: SimState, focus: Focus) =>
 const press = (state: SimState, focus: Focus, label: string): SimState => {
   const { view, intents } = describePanel(state, focus);
   const intent = intents.get(view!.actions.find((a) => a.label === label)!.id)!;
-  if (intent.type === 'mode') return expect.unreachable();
+  if (intent.type === 'mode' || intent.type === 'ask-restart' || intent.type === 'restart') return expect.unreachable();
   const result = applyCommand(state, intent);
   return result.ok ? result.state : expect.unreachable(result.reason);
 };
@@ -66,7 +66,7 @@ test('the job list shows work, tools and the plan', () => {
   ]);
   expect(actions.map((a) => a.label)).toEqual([
     'Cancel: Build Salvage Extractor (1,0)', 'Start the plan', 'Discard the plan',
-    'Reforged tools', 'Cancel: Claim (2,0)',
+    'Reforged tools', 'Cancel: Claim (2,0)', 'New game…',
   ]);
 });
 
@@ -117,6 +117,35 @@ test('while planning, everything can be ordered, and the plan says what it still
   const started = press(state, jobs, 'Start the plan');
   expect(started.jobs.map((j) => j.staged)).toEqual([false, false, true]);
   expect(button(started, jobs, 'Start the plan')).toMatchObject({ enabled: false, detail: 'Costs 20 Scrap. Missing: 10 Scrap' });
+});
+
+test('a planned building or upgrade leaves the buttons for the real one on', () => {
+  const start = factory([['smelter', 0, 0]], [[1, 2]]);
+  const rich: SimState = {
+    ...start, structures: start.structures.map((x) => (x.id === 1 ? { ...x, stock: { scrap: 60 * UNIT, metal: 60 * UNIT } } : x)),
+  };
+  let state = rich;
+  for (const command of [
+    { type: 'build', kind: 'yard', hex: { q: 1, r: 0 } }, { type: 'upgrade', corridor: 50 }, { type: 'retool' },
+  ] as const) {
+    const result = applyCommand(state, asPlanned(command, true));
+    state = result.ok ? result.state : expect.unreachable();
+  }
+  const spots = [[at(1, 0), 'Storage Yard'], [at(0, -1), 'Belt → Grinder (0,0)'], [{ ...NO_FOCUS, jobs: true }, 'Reforged tools']] as const;
+  for (const [focus, label] of spots) {
+    expect(labels(state, focus)).toContainEqual([label, true]);
+    expect(press(state, focus, label).jobs.map((j) => j.staged)).toEqual([false, true, true]);
+  }
+});
+
+test('a new game is asked about first', () => {
+  const state = createInitialState(SEED);
+  const jobs = { ...NO_FOCUS, jobs: true };
+  const { view, intents } = describePanel(state, jobs);
+  expect(intents.get(view!.actions.at(-1)!.id)).toEqual({ type: 'ask-restart' });
+  const asked = describePanel(state, { ...jobs, restart: true });
+  expect(asked.view!.title).toBe('New game');
+  expect([...asked.intents.values()]).toEqual([{ type: 'restart' }]);
 });
 
 test('the hint for a new corridor says when it is free', () => {
