@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  createInitialState, distance, isClaimed, isSeen, buildingAt, terrainAt, TERRAINS,
+  createInitialState, depositAt, distance, hexesOf, neighbors, survey, isClaimed, isSeen, buildingAt, terrainAt, TERRAINS,
 } from '../src/index.ts';
 
 const ORIGIN = { q: 0, r: 0 };
@@ -20,6 +20,22 @@ test.each([0, 1, 7, 0xffffffff])('seed %s gives a full, playable region', (seed)
   }
   expect(terrainAt(map, { q: 1, r: 0 })?.id).toBe('scrap');
   expect(structures.map((s) => s.kind)).toEqual(['yard']);
+});
+
+test('every region has water in sight, with a dry place for a pump that the core powers', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const state = createInitialState(seed);
+    const { map } = state;
+    const isWater = (h: { q: number; r: number }) => {
+      const known = survey(map, h);
+      return known.kind === 'known' && known.terrain.id === 'water';
+    };
+    const land = hexesOf(map).filter((h) => isClaimed(map, h));
+    expect(land.some(isWater)).toBe(false);
+    expect(land.some((h) => !buildingAt(state, h) && neighbors(h).some(isWater))).toBe(true);
+    // Whatever is under water could never be reached.
+    expect(hexesOf(map).some((h) => terrainAt(map, h)!.id === 'water' && depositAt(map, h))).toBe(false);
+  }
 });
 
 test('the same seed gives the same region, another seed a different one', () => {

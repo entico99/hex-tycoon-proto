@@ -13,10 +13,10 @@ import type {
 import { isStructureKind, structureDef, type StructureKind } from './structures.ts';
 import { isTechId } from './techs.ts';
 import { terrainByCode } from './terrain.ts';
-import { createInitialState, inMap, ORIGIN } from './world.ts';
+import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -305,6 +305,30 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // Adds water, but only where the player has not looked yet. Pumps that stand somewhere else run on.
+  12: (save) => {
+    const { state, seed } = save;
+    if (needsRegion(state)) return save;
+    const map = isObject(state) ? state['map'] : undefined;
+    if (
+      !isObject(state) || !isUint32(seed) || !isObject(map) || !isChunkSize(map['chunkSize']) ||
+      !isListOf(map['chunks'], isChunkCoord)
+    ) {
+      throw new SaveError(DAMAGED);
+    }
+    const { chunkSize, chunks } = map;
+    const fresh = generateMap(seed, chunkSize, chunks).chunks;
+    const flood = (chunk: Json, c: number): Json => ({
+      ...chunk,
+      terrain: [...String(chunk['terrain'])]
+        .map((code, i) => {
+          const isHidden = String(chunk['seen'])[i] === '0' && String(chunk['claimed'])[i] === '0';
+          return isHidden && fresh[c]!.terrain[i] === 'w' ? 'w' : code;
+        })
+        .join(''),
+    });
+    return { ...save, state: { ...state, map: { ...map, chunks: chunks.map(flood) } } };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -370,10 +394,13 @@ export function deserialize(json: string): SaveFile {
     save = { ...save, state: { ...createInitialState(seed), tick, elapsedMs } };
   }
   assertSave(save);
+  const version = raw['version'] as number;
+  // Before version 13 a pump could be ordered anywhere. What was paid for such an order comes back.
+  const loaded: SaveFile = version < 13 ? { ...save, state: pruneJobs(save.state) } : save;
   // Before version 8 a corridor could run through a building (D24).
-  if ((raw['version'] as number) >= 8) return save;
-  const { state: clear, cut } = resolveCrossings(save.state);
-  return cut > 0 ? { ...save, state: pruneJobs(clear) } : save;
+  if (version >= 8) return loaded;
+  const { state: clear, cut } = resolveCrossings(loaded.state);
+  return cut > 0 ? { ...loaded, state: pruneJobs(clear) } : loaded;
 }
 
 /** The last two arguments exist so tests can exercise migrations before one ships. */

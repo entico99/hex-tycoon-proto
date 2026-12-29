@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import {
-  crosses, deserialize, funds, resolveCrossings, serialize, UNIT,
+  crosses, deserialize, distance, funds, groundInTheWay, resolveCrossings, reveal, serialize, UNIT, wayBetween,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { base, link, play, reasonFor, SEED, settle } from './helpers.ts';
+import { base, link, ownAll, play, reasonFor, run, SEED, settle } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -112,4 +112,91 @@ test('a building that an older save was putting on a corridor cuts it, with a re
   expect(ends(done)).toEqual([]);
   expect(done.structures.map((x) => x.cutOff)).toEqual([false, true, true, false]);
   expect(funds(done)).toEqual({ scrap: 102 * UNIT, metal: 2 * UNIT + 1 });
+});
+
+// Water (D34). Every region opens with water on (-2,1) and (-2,2).
+
+const SHORE = { q: -1, r: 1 };
+const BEYOND = { q: -3, r: 1 };
+const NO_CROSSING = 'Corridors cannot cross Water (-2,1)';
+const lake = () => ownAll(base(['yard', YARD, { scrap: 100, metal: 50 }], ['smelter', SHORE], ['yard', BEYOND, { metal: 1 }]));
+const relocate = (structure: number, hex: { q: number; r: number }): Command => ({ type: 'relocate', structure, hex });
+
+test('a new corridor cannot cross water, ordered, planned or between planned buildings', () => {
+  const s = lake();
+  const order = { type: 'link', from: 2, to: 3 } as const;
+  expect(reasonFor(s, order)).toBe(NO_CROSSING);
+  expect(reasonFor(s, { ...order, staged: true })).toBe(NO_CROSSING);
+  const planned = play(ownAll(base(['yard', YARD, { scrap: 100 }])), build('smelter', SHORE), build('yard', BEYOND));
+  expect(reasonFor(planned, { type: 'link', from: 2, to: 3 })).toBe(NO_CROSSING);
+  // Along the shore is fine.
+  play(s, build('yard', WEST), { type: 'link', from: 2, to: s.nextId });
+});
+
+test('a line between two water tiles is over water too, and one along the shore is not', () => {
+  const s = ownAll(base(['yard', YARD, { scrap: 100 }], ['smelter', SHORE], ['yard', { q: -3, r: 2 }, { metal: 1 }]));
+  expect(wayBetween(SHORE, { q: -3, r: 2 })).toEqual([[{ q: -2, r: 1 }, { q: -2, r: 2 }]].map((pair) => expect.arrayContaining(pair)));
+  expect(reasonFor(s, { type: 'link', from: 2, to: 3 })).toMatch(/^Corridors cannot cross Water/);
+  // From (-1,0) to (-2,2) the line follows the edge between water on (-2,1) and land on (-1,1).
+  expect(wayBetween(WEST, { q: -2, r: 2 }).flat()).toEqual(expect.arrayContaining([{ q: -2, r: 1 }, SHORE]));
+  expect(groundInTheWay(s.map, WEST, { q: -2, r: 2 })).toBeUndefined();
+});
+
+test('the way between two hexes agrees with what a line crosses, in every direction', () => {
+  for (let q = -5; q <= 5; q++) {
+    for (let r = -5; r <= 5; r++) {
+      const way = wayBetween(HOME, { q, r });
+      for (const group of way) expect(crosses(HOME, { q, r }, group[0]!)).toBe(group.length === 1);
+      // It leaves no gap: something is passed at every distance in between.
+      const steps = new Set(way.flat().map((h) => distance(HOME, h)));
+      expect(steps.size).toBe(Math.max(0, distance(HOME, { q, r }) - 1));
+    }
+  }
+});
+
+test('a move cannot drag a corridor over water, also one that is only ordered', () => {
+  const dry = ownAll(base(['yard', YARD, { scrap: 100 }], ['smelter', SHORE], ['yard', HOME, { metal: 1 }]));
+  const order = { type: 'link', from: 2, to: 3 } as const;
+  for (const s of [play(dry, order), settle(play(dry, order))]) {
+    expect(reasonFor(s, relocate(3, BEYOND))).toBe(NO_CROSSING);
+    expect(reasonFor(s, { ...relocate(3, BEYOND), staged: true } as Command)).toBe(NO_CROSSING);
+    play(s, relocate(3, WEST));
+  }
+  // Without the corridor it may go there.
+  play(dry, relocate(3, BEYOND));
+});
+
+test('a link that counts on a move goes with it, so none is left across water', () => {
+  const s = play(lake(), relocate(3, HOME), { type: 'link', from: 2, to: 3 });
+  expect(play(s, { type: 'cancel', job: s.jobs[0]!.id }).jobs).toEqual([]);
+  const done = settle(s);
+  expect(done.corridors).toHaveLength(1);
+  expect(groundInTheWay(done.map, SHORE, HOME)).toBeUndefined();
+});
+
+test('a corridor that crosses water in an older save stays, works and can be upgraded, but not linked again', () => {
+  const { state } = deserialize(serialize(link(lake(), 2, 3), SEED));
+  const fed = { ...state, structures: state.structures.map((x) => (x.id === 2 ? { ...x, stock: { ...x.stock, metal: 10 * UNIT } } : x)) };
+  const later = run(fed, 20);
+  expect(later.corridors).toHaveLength(1);
+  expect(later.structures[2]!.stock.metal).toBeGreaterThan(UNIT);
+  expect(settle(play(later, { type: 'upgrade', corridor: 4 })).corridors[0]!.tier).toBe(1);
+  // Its ends move only to places where nothing crosses water.
+  expect(reasonFor(later, relocate(3, { q: -3, r: 2 }))).toMatch(/^Corridors cannot cross Water/);
+  const moved = settle(play(later, relocate(3, HOME)));
+  expect(moved.corridors).toHaveLength(1);
+  expect(reasonFor(play(later, { type: 'unlink', corridor: 4 }), { type: 'link', from: 2, to: 3 })).toBe(NO_CROSSING);
+});
+
+test('unexplored land is refused whatever lies there, so it gives no water away', () => {
+  const s = lake();
+  const far = [{ q: 6, r: 0 }, { q: 8, r: 0 }] as const;
+  const dark = { ...s, nextId: 6, structures: [...s.structures, ...base(['smelter', far[0]], ['yard', far[1]]).structures.map((x, i) => ({ ...x, id: 4 + i }))] };
+  const middle = { q: 7, r: 0 };
+  const reasons = ['a', 'w'].map((code) => {
+    const chunks = dark.map.chunks.map((c) => (c.cq === 0 && c.cr === 0 ? { ...c, terrain: c.terrain.slice(0, 7) + code + c.terrain.slice(8) } : c));
+    return reasonFor({ ...dark, map: { ...dark.map, chunks } }, { type: 'link', from: 4, to: 5 });
+  });
+  expect(reasons).toEqual(Array(2).fill('Explore (7,0) first: a corridor would cross it'));
+  expect(groundInTheWay(reveal(s.map, middle, 0, []), far[0], far[1])?.ground).not.toBe('fog');
 });

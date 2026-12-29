@@ -1,7 +1,7 @@
 import { linkGoods, type Keeps } from './accepts.ts';
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, corridorCost, sharedResources } from './corridors.ts';
-import { firstInTheWay, resolveCrossings } from './crossings.ts';
+import { firstInTheWay, groundInTheWay, resolveCrossings } from './crossings.ts';
 import { credit, funds, pay, refund } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { JOB_BASE_TICKS, JOB_PERCENT, TOOL_TIERS, toolTicks } from './fleet.ts';
@@ -12,14 +12,18 @@ import {
 import { scoutRange } from './recon.ts';
 import type { Corridor, Job, JobType, SimState, Structure } from './state.ts';
 import { structureDef } from './structures.ts';
+import { terrainDef } from './terrain.ts';
 import { discover, techDef, type TechId } from './techs.ts';
 import {
-  allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isNearClaim,
-  newStructure, ORIGIN, readSignal, revealAround, structureById, survey, terrainAt,
+  allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isKnownLand, isNearClaim, isOffshore,
+  newStructure, ORIGIN, readSignal, revealAround, structureById, survey, terrainAt, touchesTerrain,
 } from './world.ts';
 
 /** All a player is told about a gated deposit: neither what it is, nor what would read it (D16). */
 export const UNREADABLE_SIGNAL = 'Unreadable Signal';
+
+/** Why bots do not go there yet. It says nothing about what the fog hides. */
+const OFFSHORE = 'Off the shore: bots explore only next to land they know';
 
 /** Whether the technology for a signal is there, so that scanning it again would read it. */
 export const canReadSignal = ({ map, techs }: SimState, hex: Axial): boolean =>
@@ -79,6 +83,17 @@ const sitesOf = (state: SimState, others: readonly Job[]) =>
 
 const nameOf = ({ kind }: Keeps): string => structureDef(kind).label;
 
+/** Why the ground between two hexes takes no new corridor. Those that stand already stay. */
+function groundReason(state: SimState, from: Axial, to: Axial): string | undefined {
+  const block = groundInTheWay(state.map, from, to);
+  if (!block) return undefined;
+  const at = `(${block.hex.q},${block.hex.r})`;
+  if (block.ground === 'fog' && isOffshore(state.map, block.hex)) return `Corridors cannot cross ${at}: it lies off the shore`;
+  return block.ground === 'fog'
+    ? `Explore ${at} first: a corridor would cross it`
+    : `Corridors cannot cross ${block.label} ${at}`;
+}
+
 /**
  * Reasons to refuse an order that would be fine later on. A job already in the queue is never
  * dropped for these: its corridor then shows what stops it.
@@ -91,15 +106,18 @@ export function checkOrder(state: SimState, job: Job, others: readonly Job[]): s
       return `This ${nameOf(site)} stores only ${resourceDef(good).label}`;
     }
     const blocker = firstInTheWay(from.hex, to.hex, sitesOf(state, others));
-    return blocker && `${nameOf(blocker)} is in the way`;
+    return blocker ? `${nameOf(blocker)} is in the way` : groundReason(state, from.hex, to.hex);
   }
   if (job.type !== 'relocate') return undefined;
   const sites = sitesOf(state, [...others, job]);
   const at = new Map(sites.map((s) => [s.id, s.hex]));
-  for (const { from, to } of state.corridors) {
+  const links = others.filter((j) => j.type === 'link');
+  for (const { from, to } of [...state.corridors, ...links]) {
     if (from !== job.structure && to !== job.structure) continue;
     const blocker = firstInTheWay(at.get(from)!, at.get(to)!, sites);
     if (blocker) return `${nameOf(blocker)} would be in the way of a corridor`;
+    const ground = groundReason(state, at.get(from)!, at.get(to)!);
+    if (ground) return ground;
   }
   return undefined;
 }
@@ -139,6 +157,8 @@ function checkPlacement(
   if (!willBeClaimed(state, hex, others)) return 'Claim this hex first';
   if (!hasRoom(state, hex, others)) return 'This hex is taken';
   if (!allowsTerrain(kind, terrain.id)) return `Cannot stand on ${terrain.label}`;
+  const { beside } = structureDef(kind);
+  if (beside && !touchesTerrain(state.map, hex, beside)) return `Must stand next to ${terrainDef(beside).label}`;
   return checkCrossings(state, hex, site.id, others);
 }
 
@@ -242,8 +262,10 @@ function checkReach(state: SimState, hex: Axial, others: readonly Job[]): string
 
 const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
   scout: {
-    check: (state, { hex }, others) =>
-      inMap(state.map, hex) ? checkReach(state, hex, others) : 'Outside the region',
+    check(state, { hex }, others) {
+      if (!inMap(state.map, hex)) return 'Outside the region';
+      return checkReach(state, hex, others) ?? (isOffshore(state.map, hex) ? OFFSHORE : undefined);
+    },
     site: (_, { hex }) => hex,
     cost: () => FREE,
     ticks: () => JOB_BASE_TICKS.scout,
@@ -271,7 +293,9 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       if (kind === 'unreadable') return UNREADABLE_SIGNAL;
       if (willBeClaimed(state, hex, others)) return 'Already being claimed';
       const touches = neighbors(hex).some((n) => willBeClaimed(state, n, others));
-      return touches ? undefined : 'Must touch your land';
+      if (!touches) return 'Must touch your land';
+      const isShore = neighbors(hex).some((n) => isKnownLand(state.map, n) && willBeClaimed(state, n, others));
+      return isShore || isKnownLand(state.map, hex) ? undefined : 'Only water along your own shore can be claimed';
     },
     site: (_, { hex }) => hex,
     cost: (state, { hex }, others) => claimEu(state, hex, claimsIn(others)),

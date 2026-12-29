@@ -1,8 +1,8 @@
 import {
   absorptionAt, applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
-  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, powerGrids, quoteJob,
+  distance, equals, funds, groundInTheWay, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, powerGrids, quoteJob,
   powerRange, reaches, refusedGoods, reportPower, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
-  stageOf, survey, techDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
+  stageOf, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type Job, type JobOrder, type ResourceId, type SimState, type Structure,
   type StructureKind, type StructureStatus,
@@ -458,14 +458,14 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
       actions.add(`${next!.label} → ${name}`, upgrade, false, `Upgrade ordered: ${jobStatus(state, job)}`);
     } else if (next) actions.order(`${next.label} → ${name}`, upgrade);
     if (job) offerCancel(state, job, actions);
-    actions.command(`Unlink → ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
+    actions.command(`Unlink → ${name}`, { type: 'unlink', corridor: corridor.id }, unlinkHint(state, corridor));
   }
   for (const corridor of state.corridors.filter((c) => c.to === id)) {
     const name = structureName(state, corridor.from);
     describeCorridor(corridor, `← ${name}`);
     const job = upgradeOf(corridor);
     if (job) offerCancel(state, job, actions);
-    actions.command(`Unlink ← ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
+    actions.command(`Unlink ← ${name}`, { type: 'unlink', corridor: corridor.id }, unlinkHint(state, corridor));
   }
   const incoming = state.corridors.some((c) => c.to === id);
   for (const { resource, amount, etaMs } of clearances(state, structure)) {
@@ -478,6 +478,13 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   actions.add(`Move ${def.label}`, relocate, !waste, waste ?? 'Corridors come along');
   actions.command(`Remove ${def.label}`, { type: 'remove', structure: id }, 'Full refund');
   return lines;
+}
+
+/** A corridor from an older save may cross water, and could not be linked again (D34). */
+function unlinkHint(state: SimState, { from, to }: Corridor): string {
+  const [a, b] = [structureById(state, from)!, structureById(state, to)!];
+  const block = groundInTheWay(state.map, a.hex, b.hex);
+  return block?.ground === 'blocked' ? `Full refund. It crosses ${block.label}, so it cannot be linked again` : 'Full refund';
 }
 
 /** A block is a hex and its neighbours. */
@@ -533,6 +540,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     return `${jobLabel(state, job)}: ${jobStatus(state, job)}`;
   });
   const offerBuildings = () => {
+    if (known.kind === 'known' && terrainDef(known.terrain.id).noBuilding) return;
     const grids = powerGrids(state.structures);
     const isPowered =
       grids.some((g) => reaches(g.nodes, hex)) ||
@@ -561,6 +569,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   }
   const ground = [known.terrain, known.deposit].flatMap((d) => (d ? [d.label] : [])).join(', ');
   const where = `${ground} ${at}`;
+  const note = terrainDef(known.terrain.id).noBuilding ? ['Nothing can stand here. A Water Pump goes on land next to it.'] : [];
   if (isClaimed(state.map, hex)) {
     const building = buildingAt(state, hex);
     const lines = building ? describeStructure(state, building, actions, planning) : [];
@@ -578,7 +587,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
       actions.add('Copy this block', { type: 'mode', mode: { type: 'stamp', blueprint } }, true, size);
     }
     if (!building) scout();
-    return panel(building ? structureDef(building.kind).label : where, building || jobs.length > 0 ? lines : ['Your land', ...lines, describeEcology(state, hex)]);
+    return panel(building ? structureDef(building.kind).label : where, building || jobs.length > 0 ? lines : ['Your land', ...note, ...lines, describeEcology(state, hex)]);
   }
   // Land that is about to be claimed can already be planned on.
   if (jobs.some((j) => j.type === 'claim')) {
@@ -595,5 +604,5 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   actions.order('Claim', { type: 'claim', hex });
   const lines = cancel();
   scout();
-  return panel(where, [...describeBudget(state, hex), ...lines]);
+  return panel(where, [...note, ...describeBudget(state, hex), ...lines]);
 }

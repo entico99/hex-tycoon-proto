@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
   applyCommand, buildingAt, claimEu, clearances, createInitialState, DIRECTIONS, distance, equals,
-  funds, isClaimed, isSeen, reveal, structureById, terrainAt, UNIT,
+  funds, hexesOf, isClaimed, isSeen, neighbors, reveal, structureById, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { base, link, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { banked, base, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -47,6 +47,30 @@ test('build: refusals', () => {
   const notScrap = DIRECTIONS.find((h) => terrainAt(s.map, h)!.id !== 'scrap' && !equals(h, YARD))!;
   expect(refusal(notScrap, 'extractor')).toMatch(/^Cannot stand on/);
   expect(reasonFor(play(s, build('yard', FREE)), build('yard', FREE))).toBe('This hex is taken');
+});
+
+test('a pump goes on land next to water, and nothing stands on water', () => {
+  const s = rich();
+  const [shore, pond] = [{ q: -1, r: 1 }, { q: -2, r: 1 }];
+  expect(reasonFor(s, build('pump', HOME))).toBe('Must stand next to Water');
+  const built = settle(play(s, build('pump', shore)));
+  const id = built.structures.at(-1)!.id;
+  // It moves only to another place by the water.
+  expect(reasonFor(built, { type: 'relocate', structure: id, hex: HOME })).toBe('Must stand next to Water');
+  play(built, { type: 'relocate', structure: id, hex: { q: -1, r: 0 } });
+  // Water can be claimed like any land, so it never walls off what lies behind it.
+  const own = settle(play(banked(built, 1000), claim(pond)));
+  expect(isClaimed(own.map, pond)).toBe(true);
+  for (const kind of ['yard', 'pump', 'processor'] as const) {
+    expect(reasonFor(own, build(kind, pond))).toBe('Cannot stand on Water');
+  }
+});
+
+test('a pump order never gives away water that the player has not seen', () => {
+  const s = ownAll(rich());
+  const hidden = hexesOf(s.map).find((h) => !isSeen(s.map, h) && neighbors(h).every((n) => !isSeen(s.map, n)) && neighbors(h).some((n) => terrainAt(s.map, n)?.id === 'water') && terrainAt(s.map, h)!.id !== 'water')!;
+  expect(reasonFor(s, build('pump', hidden))).toBe('Must stand next to Water');
+  expect(play({ ...s, map: reveal(s.map, hidden, 1, ['electricity']) }, build('pump', hidden)).jobs).toHaveLength(1);
 });
 
 test('claim: must be explored and touch your land, however far from the start', () => {

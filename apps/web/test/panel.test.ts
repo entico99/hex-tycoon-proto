@@ -1,5 +1,5 @@
 import {
-  applyCommand, buildingAt, CHANNELS, createInitialState, depositAt, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
+  applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, depositAt, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus } from '../src/panel.ts';
@@ -29,7 +29,7 @@ test('own land offers every structure, with its price and time, or what is missi
     { label: 'Exploration Depot', enabled: true, detail: '20 Scrap, 4.0 s' },
     { label: 'Crystal Focus', enabled: false },
     { label: 'Power Pylon', enabled: false },
-    { label: 'Water Pump', enabled: false, detail: 'Costs 10 Components. Missing: 10 Components' },
+    { label: 'Water Pump', enabled: false, detail: 'Must stand next to Water' },
     { label: 'Recycler', enabled: false },
     { label: 'Wetland', enabled: false },
     { label: 'Send bot here' },
@@ -101,7 +101,7 @@ test('the power chain is offered: what the core runs at once, the network once i
   const found: SimState = { ...rich, techs: ['power-network'], expansion: { claims: 5, bankedEu: 0 } };
   const chain = ['Crystal Focus', 'Power Pylon', 'Water Pump', 'Recycler', 'Wetland'];
   const offered = (state: SimState) =>
-    describePanel(state, at(1, 0)).view!.actions.filter((a) => chain.includes(a.label)).map((a) => [a.label, a.enabled, a.detail]);
+    describePanel(state, at(-1, 1)).view!.actions.filter((a) => chain.includes(a.label)).map((a) => [a.label, a.enabled, a.detail]);
   const locked = 'Needs Power Network: claim 5 more hexes';
   const open = [
     ['Water Pump', true, '10 Components, 3.0 s'], ['Recycler', true, '20 Components, 4.0 s'], ['Wetland', true, '10 Components, 4.0 s'],
@@ -124,8 +124,20 @@ test('the hex of the core says so, and a site out of reach says that it has no p
     structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, metal: 60 * UNIT } })),
     map: { ...start.map, chunks: start.map.chunks.map((c) => ({ ...c, seen: '1'.repeat(64), claimed: '1'.repeat(64) })) },
   };
-  expect(describePanel(wide, at(3, 0)).view!.actions.find((a) => a.label === 'Water Pump')!.detail)
+  expect(describePanel(wide, at(-2, 3)).view!.actions.find((a) => a.label === 'Water Pump')!.detail)
     .toBe('10 Components, 3.0 s, no power in reach yet');
+});
+
+test('water says what it is for and offers no buildings, claimed or not', () => {
+  const start = createInitialState(SEED);
+  const note = 'Nothing can stand here. A Water Pump goes on land next to it.';
+  const { title, lines, actions } = describePanel(start, at(-2, 1)).view!;
+  expect([title, lines[0]]).toEqual(['Water (-2,1)', note]);
+  expect(actions.map((a) => a.label)).toEqual(['Claim', 'Send bot here']);
+  const own: SimState = { ...start, map: claimHex(start.map, { q: -2, r: 1 }, []) };
+  const owned = describePanel(own, at(-2, 1)).view!;
+  expect(owned.lines).toContain(note);
+  expect(owned.actions.map((a) => a.label)).not.toContain('Storage Yard');
 });
 
 test('while planning, everything can be ordered, and the plan says what it still needs', () => {
@@ -415,4 +427,10 @@ test('the stock bar shows spendable goods and the EU bank in whole units', () =>
     { label: 'Components', value: '0' },
     { label: 'EU', value: '0' },
   ]);
+});
+
+test('a corridor over water from an older save warns that it cannot be linked again', () => {
+  const state = factory([['smelter', -1, 1], ['yard', -3, 1], ['yard', -1, 0]], [[2, 3], [2, 4]]);
+  const unlink = describePanel(state, at(-1, 1)).view!.actions.filter((a) => a.label.startsWith('Unlink')).map((a) => a.detail);
+  expect(unlink).toEqual(['Full refund. It crosses Water, so it cannot be linked again', 'Full refund']);
 });
