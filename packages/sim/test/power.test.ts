@@ -111,7 +111,7 @@ test('without water the recycler says so', () => {
 test('waste, water and power stay out of depots and yards', () => {
   expect(EU_VALUES.map((v) => v.resource)).toEqual(['scrap', 'metal']);
   expect(RESOURCES.some((r) => r.channel as string === 'power')).toBe(false);
-  const s = base(['recycler', HOME], ['pump', EAST], ['burner', WEST], ['depot', SOUTH], ['yard', { q: 0, r: -1 }]);
+  const s = base(['recycler', HOME], ['pump', EAST], ['burner', WEST], ['depot', SOUTH], ['yard', { q: 0, r: -1 }, { scrap: 1 }]);
   for (const from of [2, 3]) {
     expect(reasonFor(s, { type: 'link', from, to: 4 })).toBe('Exploration Depot takes nothing from here');
     expect(reasonFor(s, { type: 'link', from, to: 5 })).toBe('Storage Yard takes nothing from here');
@@ -138,11 +138,10 @@ test('a pylon being moved gives no power until it stands again', () => {
   expect(at(run(done, 1), 3).status).toBe('running');
 });
 
-test('a base with no money can always start a grid again', () => {
-  // Removing gives everything back, and the burner needs only free scrap.
-  const s = base(['yard', HOME, { scrap: 30 }], ['extractor', EAST]);
+test('building a grid and taking it down again costs nothing', () => {
+  const s = base(['yard', HOME, { scrap: 30, metal: 5 }], ['extractor', EAST]);
   const built = settle(play(s, { type: 'build', kind: 'burner', hex: SOUTH }, { type: 'build', kind: 'pylon', hex: WEST }));
-  expect(units(built, 1, 'scrap')).toBe(0);
+  expect([units(built, 1, 'scrap'), units(built, 1, 'metal')]).toEqual([10, 0]);
   expect(units(play(built, { type: 'remove', structure: 3 }, { type: 'remove', structure: 4 }), 1, 'scrap')).toBe(30);
   expect(at(built, 1).stock.scrap! % UNIT).toBe(0);
 });

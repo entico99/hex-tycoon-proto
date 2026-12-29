@@ -1,15 +1,18 @@
 import { blockedByGoods, storesOneGood } from './accepts.ts';
 import type { Blueprint } from './blueprint.ts';
 import { sharedResources } from './corridors.ts';
-import { credit, isBank, refund } from './economy.ts';
+import { credit, isBank } from './economy.ts';
 import { add, type Axial } from './hex.ts';
-import { blockedByWaste, checkJob, checkOrder, openJobs, pruneJobs, siteById } from './jobs.ts';
+import {
+  blockedByWaste, cancelJob, checkJob, checkOrder, isCovered, moveToFront, openJobs, orderedJobs,
+  payForJob, priceReason, pruneJobs, quoteJob, siteById, sumQuotes, type Quote,
+} from './jobs.ts';
 import { resourceDef, sumAmounts, type ResourceId } from './resources.ts';
 import type { Job, SimState, Structure } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
 import { structureById } from './world.ts';
 
-/** Jobs for the bots. With `staged`, a job is only planned until `release`. */
+/** Jobs for the bots, paid when ordered. With `staged`, a job is only planned, and free, until `release`. */
 export type JobOrder = (
   | { readonly type: 'scout' | 'signal' | 'claim'; readonly hex: Axial }
   | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind }
@@ -29,8 +32,10 @@ export type Command =
       readonly hex: Axial;
       readonly staged?: boolean;
     }
-  /** Starts, or drops, everything that is staged. */
-  | { readonly type: 'release' | 'discard' }
+  /** Pays for and starts what is staged, as far as storage and the bank go. The rest stays staged. */
+  | { readonly type: 'release' }
+  /** Drops everything that is staged. */
+  | { readonly type: 'discard' }
   | { readonly type: 'cancel' | 'prioritize'; readonly job: number }
   | { readonly type: 'unlink'; readonly corridor: number }
   | { readonly type: 'remove'; readonly structure: number }
@@ -49,7 +54,8 @@ export type Command =
 /** On refusal the state is unchanged and `reason` can be shown to the player. */
 export type CommandResult =
   | { readonly ok: true; readonly state: SimState }
-  | { readonly ok: false; readonly reason: string };
+  /** `short` is set if only the price stands in the way. */
+  | { readonly ok: false; readonly reason: string; readonly short?: true };
 
 const ok = (state: SimState): CommandResult => ({ ok: true, state });
 const refuse = (reason: string): CommandResult => ({ ok: false, reason });
@@ -58,8 +64,14 @@ const change = (state: SimState, structure: Structure, by: Partial<Structure>): 
   ...state, structures: state.structures.map((s) => (s === structure ? { ...s, ...by } : s)),
 });
 
-/** Adds a job to the queue. It is checked against the plan, and paid for when it starts. */
-function order(state: SimState, { staged = false, ...request }: JobOrder): CommandResult {
+const checkAll = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>
+  checkJob(state, job, others) ?? checkOrder(state, job, others);
+
+/**
+ * Adds a job, checked but not paid yet. It must fit in with everything that is ordered and planned.
+ * An order must also hold up without the plan, which may never be started.
+ */
+function addJob(state: SimState, { staged = false, ...request }: JobOrder): string | { state: SimState; job: Job } {
   const others = openJobs(state);
   const base = { id: state.nextId, staged, paid: {}, paidEu: 0, remainingTicks: 0 };
   let job: Job;
@@ -71,10 +83,33 @@ function order(state: SimState, { staged = false, ...request }: JobOrder): Comma
   } else {
     job = { ...base, ...request };
   }
-  const reason = checkJob(state, job, others) ?? checkOrder(state, job, others);
-  if (reason !== undefined) return refuse(reason);
-  return ok({ ...state, nextId: state.nextId + 1, jobs: [...state.jobs, job] });
+  const reason = checkAll(state, job, others);
+  if (reason !== undefined) return reason;
+  const planned = state.jobs.filter((j) => j.staged);
+  if (!staged && planned.length > 0 && checkAll(state, job, orderedJobs(state)) !== undefined) {
+    return 'Start the plan first';
+  }
+  const queue = state.jobs.filter((j) => !j.staged);
+  const jobs = staged ? [...queue, ...planned, job] : [...queue, job, ...planned];
+  return { state: { ...state, nextId: state.nextId + 1, jobs }, job };
 }
+
+/** Orders jobs all together or not at all: one check of the whole price, then it is paid (D18). */
+function orderAll(state: SimState, requests: readonly (() => JobOrder)[]): CommandResult {
+  const bill: [Job, Quote][] = [];
+  for (const request of requests) {
+    const added = addJob(state, request());
+    if (typeof added === 'string') return refuse(added);
+    ({ state } = added);
+    if (!added.job.staged) bill.push([added.job, quoteJob(state, added.job)]);
+  }
+  if (bill.length === 0) return ok(state);
+  const total = sumQuotes(state, bill.map(([, quote]) => quote));
+  if (!isCovered(total)) return { ok: false, reason: priceReason(total), short: true };
+  return ok(bill.reduce((s, [job, quote]) => payForJob(s, job, quote), state));
+}
+
+const order = (state: SimState, request: JobOrder): CommandResult => orderAll(state, [() => request]);
 
 type Handlers = {
   readonly [T in Command['type']]: (
@@ -96,26 +131,37 @@ const HANDLERS: Handlers = {
   stamp(state, { blueprint, hex, staged = false }) {
     if (blueprint.structures.length === 0) return refuse('The blueprint is empty');
     const ids: number[] = [];
-    const orders = [
-      ...blueprint.structures.map((s) => (): JobOrder => {
-        ids.push(state.nextId);
+    return orderAll(state, [
+      ...blueprint.structures.map((s, i) => (): JobOrder => {
+        ids.push(state.nextId + i);
         return { type: 'build', kind: s.kind, hex: add(hex, s.hex), staged };
       }),
       ...blueprint.links.map((l) => (): JobOrder => ({
         type: 'link', from: ids[l.from]!, to: ids[l.to]!, staged,
       })),
-    ];
-    for (const next of orders) {
-      const result = order(state, next());
-      if (!result.ok) return result;
-      state = result.state;
-    }
-    return ok(state);
+    ]);
   },
 
   release(state) {
-    if (!state.jobs.some((j) => j.staged)) return refuse('Nothing is planned');
-    return ok({ ...state, jobs: state.jobs.map((j) => (j.staged ? { ...j, staged: false } : j)) });
+    const planned = state.jobs.filter((j) => j.staged);
+    if (planned.length === 0) return refuse('Nothing is planned');
+    let [reason, short]: [string | undefined, boolean] = [undefined, false];
+    let started = 0;
+    for (const job of planned) {
+      const others = orderedJobs(state);
+      const blocker = checkAll(state, job, others);
+      const quote = blocker === undefined ? quoteJob(state, job, others) : undefined;
+      if (!quote || !isCovered(quote)) {
+        // The first one says what the plan needs. Later ones may only wait for it.
+        reason ??= quote ? priceReason(quote) : blocker;
+        short ||= quote !== undefined;
+        continue;
+      }
+      const jobs = [...state.jobs.filter((j) => !j.staged), job, ...state.jobs.filter((j) => j.staged && j.id !== job.id)];
+      state = payForJob({ ...state, jobs }, job, quote);
+      started++;
+    }
+    return started > 0 ? ok(state) : { ok: false, reason: reason!, ...(short ? { short: true as const } : {}) };
   },
 
   discard(state) {
@@ -125,19 +171,13 @@ const HANDLERS: Handlers = {
 
   cancel(state, { job: id }) {
     const job = openJobs(state).find((j) => j.id === id);
-    if (!job) return refuse('That job is already done');
-    const without: SimState = {
-      ...state,
-      jobs: state.jobs.filter((j) => j !== job),
-      bots: state.bots.map((b) => (b.job === job ? { ...b, job: null } : b)),
-    };
-    return ok(pruneJobs(refund(without, [job])));
+    return job ? ok(cancelJob(state, job)) : refuse('That job is already done');
   },
 
   prioritize(state, { job: id }) {
     const job = state.jobs.find((j) => j.id === id);
     if (!job) return refuse('That job is not waiting');
-    return ok({ ...state, jobs: [job, ...state.jobs.filter((j) => j !== job)] });
+    return ok({ ...state, jobs: moveToFront(state, job) });
   },
 
   unlink(state, { corridor: id }) {

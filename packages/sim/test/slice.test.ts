@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  createInitialState, deserialize, ecologyAt, funds, powerGrids, serialize, structureById, UNIT,
+  createInitialState, deserialize, ecologyAt, powerGrids, serialize, structureById, UNIT,
 } from '../src/index.ts';
 import type { SimState, StructureKind } from '../src/index.ts';
 import { ownAll, play, reasonFor, run, SEED, settle } from './helpers.ts';
@@ -54,7 +54,10 @@ test('all five channels run together, and the loop holds for 10,000 ticks', () =
 
 test('cutting the power brings the waste back, and nothing is lost for good', () => {
   const { state, id } = fiveChannels();
-  const dark = run(play(state, { type: 'remove', structure: id('pylon') }), 6000);
+  // Its Components go to a yard that no depot empties, to pay for the next one.
+  const spare = { ...structureById(state, 1)!, id: state.nextId, hex: { q: 0, r: 2 }, stores: 'metal' as const, stock: { scrap: 0, metal: 5 * UNIT } };
+  const saved = { ...state, nextId: state.nextId + 1, structures: [...state.structures, spare] };
+  const dark = run(play(saved, { type: 'remove', structure: id('pylon') }), 6000);
   const smelter = structureById(dark, id('smelter'))!;
   expect(structureById(dark, id('recycler'))).toMatchObject({ status: 'off-grid', speed: 0 });
   expect(smelter).toMatchObject({ status: 'waste-full', venting: true });
@@ -76,9 +79,7 @@ test('the Phase 1 rules still hold in a base with five channels', () => {
   expect(toDepot.map((c) => c.channel)).toEqual(['solids', 'solids', 'solids']);
   // Land is paid from the bank alone, never with goods.
   const broke = { ...createInitialState(SEED), structures: s.structures };
-  const waiting = run(play(broke, { type: 'claim', hex: { q: 2, r: -1 } }), 50);
-  expect(waiting.expansion.claims).toBe(0);
-  expect(funds(waiting).scrap).toBe(30 * UNIT);
+  expect(reasonFor(broke, { type: 'claim', hex: { q: 2, r: -1 } })).toMatch(/^Costs \d+ EU\. Missing: \d+ EU$/);
   expect(reasonFor(s, { type: 'remove', structure: id('burner') })).toBe('Must be empty of Waste first');
 });
 

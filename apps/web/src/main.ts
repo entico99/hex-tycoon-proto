@@ -9,7 +9,7 @@ import { createHud } from '@hex/ui';
 import { registerSW } from 'virtual:pwa-register';
 import { startLoop } from './loop.ts';
 import {
-  describePanel, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus, type Mode, type Panel,
+  asPlanned, describePanel, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
 const SAVE_KEY = 'hex-tycoon.save';
@@ -55,7 +55,8 @@ const hud = createHud(hudRoot, {
   onTogglePlanning(on) {
     planning = on;
     hud.setPlanning(on);
-    hud.notify(on ? 'Planning: new jobs wait until you start the plan' : 'New jobs start right away');
+    refresh();
+    hud.notify(on ? 'Planning: new jobs are free until you start the plan' : 'New jobs are paid for and start right away');
   },
   onShowJobs() {
     focus = focus.jobs ? NO_FOCUS : { ...NO_FOCUS, jobs: true };
@@ -85,14 +86,11 @@ const hud = createHud(hudRoot, {
 });
 
 function run(command: Command): boolean {
-  const result = applyCommand(state, planning ? staged(command) : command);
+  const result = applyCommand(state, asPlanned(command, planning));
   if (result.ok) state = result.state;
   else hud.notify(result.reason);
   return result.ok;
 }
-
-/** Commands that are not jobs ignore the flag. */
-const staged = (command: Command): Command => ({ ...command, staged: true }) as Command;
 
 function onTap(hex: Axial) {
   if (focus.mode) {
@@ -116,7 +114,7 @@ function isAlive(mode: Mode): boolean {
 /** Shows the current state. The renderer and the HUD skip whatever has not changed. */
 function refresh() {
   if (focus.mode && !isAlive(focus.mode)) focus = NO_FOCUS;
-  panel = describePanel(state, focus);
+  panel = describePanel(state, focus, planning);
   const { channel, label } = LENSES[lens]!;
   hud.setLens(label, channel !== null);
   renderer.setLens(channel, driftOf(seed));
@@ -125,7 +123,7 @@ function refresh() {
   renderer.setSelection({
     hex: panel.view ? focus.hex : null,
     // While claiming, the prices on the map show where a tap works.
-    targets: focus.mode && !claiming ? modeTargets(state, focus.mode) : [],
+    targets: focus.mode && !claiming ? modeTargets(state, focus.mode, planning) : [],
     claiming,
   });
   hud.setClaiming(claiming);

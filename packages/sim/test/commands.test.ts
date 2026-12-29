@@ -16,7 +16,7 @@ const rich = () => base(['yard', YARD, { scrap: 200, metal: 200 }]);
 const build = (kind: StructureKind, hex: Axial) => ({ type: 'build', kind, hex }) as const;
 const claim = (hex: Axial) => ({ type: 'claim', hex }) as const;
 
-test('the whole loop, ordered in one go: extract, smelt, convert, spend to claim', () => {
+test('the whole loop from the first 60 Scrap: extract, grind, convert, spend to claim', () => {
   // Build jobs pass their ids on, so corridors can be ordered before anything stands.
   let s = play(
     createInitialState(SEED),
@@ -25,14 +25,13 @@ test('the whole loop, ordered in one go: extract, smelt, convert, spend to claim
     { type: 'link', from: 2, to: 3 },
     build('depot', { q: -1, r: 1 }), // 5
     { type: 'link', from: 3, to: 5 },
-    claim(NEXT_DOOR),
   );
   s = run(s, 200);
   expect(s.corridors).toHaveLength(2);
-  expect(s.jobs.map((j) => j.type)).toEqual(['claim']); // waits for EU
-  while (s.jobs.length > 0) s = run(s, 1);
-  expect(isClaimed(s.map, NEXT_DOOR)).toBe(false);
-  s = settle(s);
+  expect(s.jobs).toEqual([]);
+  expect(reasonFor(s, claim(NEXT_DOOR))).toMatch(/^Costs 75 EU\. Missing: \d+ EU$/);
+  for (let i = 0; i < 1000 && !applyCommand(s, claim(NEXT_DOOR)).ok; i++) s = run(s, 1);
+  s = settle(play(s, claim(NEXT_DOOR)));
   expect(isClaimed(s.map, NEXT_DOOR)).toBe(true);
   expect(isSeen(s.map, { q: 3, r: 0 })).toBe(true);
   expect(s.expansion.claims).toBe(1);
@@ -70,14 +69,14 @@ test('link: one channel, no duplicates, cost grows with length', () => {
   const s = base(
     ['yard', YARD, { scrap: 50 }], ['extractor', SCRAP], ['smelter', FREE],
   );
-  const ordered = play(s, { type: 'link', from: 2, to: 1 });
-  expect(reasonFor(ordered, { type: 'link', from: 1, to: 2 })).toMatch(/takes nothing/);
-  expect(reasonFor(ordered, { type: 'link', from: 2, to: 1 })).toBe('Already linked');
+  const ordered = play(s, { type: 'link', from: 2, to: 3 });
+  expect(reasonFor(ordered, { type: 'link', from: 3, to: 2 })).toMatch(/takes nothing/);
+  expect(reasonFor(ordered, { type: 'link', from: 2, to: 3 })).toBe('Already linked');
   const linked = settle(ordered);
   expect(linked.corridors[0]).toMatchObject({
-    channel: 'solids', tier: 0, paid: { scrap: distance(SCRAP, YARD) * UNIT },
+    channel: 'solids', tier: 0, paid: { scrap: distance(SCRAP, FREE) * UNIT },
   });
-  expect(reasonFor(linked, { type: 'link', from: 2, to: 1 })).toBe('Already linked');
+  expect(reasonFor(linked, { type: 'link', from: 2, to: 3 })).toBe('Already linked');
   expect(reasonFor(s, { type: 'link', from: 1, to: 2 })).toMatch(/takes nothing/);
   expect(reasonFor(s, { type: 'link', from: 1, to: 1 })).toBe('Pick another structure');
   expect(reasonFor(s, { type: 'link', from: 1, to: 77 })).toBe('That structure is gone');

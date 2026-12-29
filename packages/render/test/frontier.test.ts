@@ -25,8 +25,9 @@ test('EU that trickle into the bank do not make the map work harder', () => {
 });
 
 test('orders and loaded saves show at once', () => {
-  const first = updateFrontier(undefined, start);
-  const ordered = applyCommand(start, { type: 'claim', hex: { q: 2, r: 0 } });
+  const rich = { ...start, expansion: { claims: 0, bankedEu: 1e9 } };
+  const first = updateFrontier(undefined, rich);
+  const ordered = applyCommand(rich, { type: 'claim', hex: { q: 2, r: 0 } });
   if (!ordered.ok) return expect.unreachable();
   expect(updateFrontier(first, ordered.state).hexes).not.toBe(first.hexes);
   const old = updateFrontier(undefined, later(start, 50));

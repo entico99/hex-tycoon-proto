@@ -50,8 +50,8 @@ test('a yard keeps its good when it runs empty, until the player changes it', ()
 test('a corridor that would carry nothing is refused, with the reason', () => {
   const s = base(['yard', YARD, { scrap: 60 }], ['smelter', WEST], ['yard', HOME, { metal: 5 }]);
   expect(reasonFor(s, { type: 'link', from: 2, to: 1 })).toBe('This Storage Yard stores only Scrap');
-  expect(reasonFor(s, { type: 'link', from: 3, to: 2 })).toBe('This Storage Yard stores only Metal');
-  expect(reasonFor(s, { type: 'link', from: 1, to: 3 })).toBe('This Storage Yard stores only Metal');
+  expect(reasonFor(s, { type: 'link', from: 3, to: 2 })).toBe('This Storage Yard stores only Components');
+  expect(reasonFor(s, { type: 'link', from: 1, to: 3 })).toBe('This Storage Yard stores only Components');
 });
 
 test('a refund goes to the yard for that good, and is never lost without one', () => {

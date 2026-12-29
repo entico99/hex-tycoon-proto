@@ -1,19 +1,25 @@
 import { expect, test } from 'vitest';
 import {
-  createInitialState, deserialize, FIXED_STEP_MS, mix32, serialize, buildingAt, tick,
+  createInitialState, deserialize, FIXED_STEP_MS, mix32, serialize, buildingAt, tick, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
 import { play, run } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 3188343666;
+const GOLDEN = 1045228705;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {
   const yard = 1;
+  const start = createInitialState(seed);
+  const stock = { scrap: 200 * UNIT, metal: 45 * UNIT };
   let s = play(
-    createInitialState(seed),
+    {
+      ...start,
+      expansion: { claims: 0, bankedEu: 200 * UNIT },
+      structures: start.structures.map((x) => ({ ...x, stock: { ...x.stock, ...stock } })),
+    },
     { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 } },
     { type: 'build', kind: 'yard', hex: { q: 0, r: 1 } },
     { type: 'build', kind: 'smelter', hex: { q: -1, r: 0 } },
@@ -23,15 +29,15 @@ function scenario(seed: number): SimState {
   const id = (q: number, r: number) => buildingAt(s, { q, r })!.id;
   return play(
     s,
-    { type: 'link', from: id(1, 0), to: id(-1, 0) },
+    { type: 'build', kind: 'yard', hex: { q: 0, r: 0 } },
+    { type: 'link', from: id(1, 0), to: s.nextId },
+    { type: 'link', from: s.nextId, to: id(-1, 0) },
     { type: 'link', from: id(1, 0), to: yard },
     { type: 'link', from: id(-1, 0), to: id(0, 1) },
     { type: 'link', from: id(-1, 0), to: id(-1, 1) },
     { type: 'build', kind: 'depot', hex: { q: 1, r: -1 } },
-    { type: 'link', from: yard, to: s.nextId + 4 },
-    { type: 'link', from: id(-1, 0), to: s.nextId + 4 },
-    // Stands on the way of the first corridor, which then runs through it.
-    { type: 'build', kind: 'yard', hex: { q: 0, r: 0 } },
+    { type: 'link', from: yard, to: s.nextId + 6 },
+    { type: 'link', from: id(-1, 0), to: s.nextId + 6 },
     { type: 'scout', hex: { q: 3, r: 0 } },
     { type: 'scout', hex: { q: -2, r: -1 } },
     { type: 'claim', hex: { q: 2, r: 0 } },
@@ -59,7 +65,7 @@ test('10,000 ticks give byte-identical output for the same seed', () => {
   expect(a.tick).toBe(TICKS + 200);
   expect(a.elapsedMs).toBe(a.tick * FIXED_STEP_MS);
   expect(a.structures.filter((x) => x.kind === 'yard').map((x) => x.stores)).toEqual(['scrap', 'metal', 'scrap']);
-  expect(a.corridors.filter((c) => c.to === a.structures.at(-1)!.id)).toHaveLength(1);
+  expect(a.corridors.filter((c) => c.to === a.structures.at(-1)!.id)).toHaveLength(2);
   expect(a.jobs).toEqual([]);
   expect(a.tooling).toBe(1);
   expect(a.expansion.claims).toBe(2);

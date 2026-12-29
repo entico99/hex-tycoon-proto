@@ -104,7 +104,7 @@
   display: none;
 }
 
-.hud-actions button {
+.hud .hud-actions button {
   display: flex;
   flex-direction: column;
   align-items: flex-start;

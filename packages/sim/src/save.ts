@@ -16,7 +16,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -231,6 +231,14 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     const levels = Array<number>(map.chunkSize * map.chunkSize).fill(50_000);
     return { ...save, state: { ...state, ecology: map.chunks.map(() => [...levels]) } };
   },
+  // A job is paid when it is ordered. Those that waited for their price become a plan, which is
+  // free until the player starts it. What a bot was working on is paid already.
+  9: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['jobs'], isObject)) throw new SaveError(DAMAGED);
+    return { ...save, state: { ...state, jobs: state['jobs'].map((j) => ({ ...j, staged: true })) } };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -283,8 +291,8 @@ export function deserialize(json: string): SaveFile {
   assertSave(save);
   // Before version 8 a corridor could run through a building (D24).
   if ((raw['version'] as number) >= 8) return save;
-  const { state: clear, spliced, cut } = resolveCrossings(save.state);
-  return spliced + cut > 0 ? { ...save, state: pruneJobs(clear) } : save;
+  const { state: clear, cut } = resolveCrossings(save.state);
+  return cut > 0 ? { ...save, state: pruneJobs(clear) } : save;
 }
 
 /** The last two arguments exist so tests can exercise migrations before one ships. */

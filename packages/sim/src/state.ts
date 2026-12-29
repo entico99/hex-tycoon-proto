@@ -87,11 +87,11 @@ export type JobType = Job['type'];
  */
 export type Job = {
   readonly id: number;
-  /** Planned, but not to be started yet. */
+  /** Only planned: free, and not to be started yet. */
   readonly staged: boolean;
-  /** Micro-units paid when it started. Empty while it waits. */
+  /** Micro-units paid when it was ordered (D18). Empty while it is only planned. */
   readonly paid: Amounts;
-  /** Micro-EU paid from the bank when it started. */
+  /** Micro-EU paid from the bank when it was ordered. */
   readonly paidEu: number;
   /** Work left, set when it starts. Zero while it waits. */
   readonly remainingTicks: number;
