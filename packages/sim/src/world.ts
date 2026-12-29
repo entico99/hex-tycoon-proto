@@ -6,6 +6,7 @@ import { mix32 } from './prng.ts';
 import { UNIT, type Amounts } from './resources.ts';
 import type { Bot, GameMap, MapChunk, SimState, Structure } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
+import { reconTier, scoutRange, SIGNAL_TIER } from './recon.ts';
 import type { TechId } from './techs.ts';
 import { terrainByCode, TERRAINS, type TerrainId } from './terrain.ts';
 
@@ -17,9 +18,8 @@ export interface MapConfig {
 
 export const DEFAULT_MAP: MapConfig = { chunkSize: 8, chunkRadius: 1 };
 
-/** Seen around the bot as it walks, and around land when it is claimed. */
-export const BOT_SIGHT = 1;
-export const CLAIM_SIGHT = 2;
+/** Seen around land when it is claimed: just its border. */
+export const CLAIM_SIGHT = 1;
 
 /** The middle of the first land. Distance for the cost of expansion counts from here. */
 export const ORIGIN: Axial = { q: 0, r: 0 };
@@ -27,7 +27,7 @@ export const ORIGIN: Axial = { q: 0, r: 0 };
 /** The same opening on every seed, so every region can be played. */
 const START = {
   claimRadius: 1,
-  sight: 3,
+  sight: 2,
   scrapFields: [{ q: 1, r: 0 }, { q: 0, r: 1 }],
   structures: [
     { kind: 'yard', hex: { q: 0, r: -1 }, units: { scrap: 60 } },
@@ -62,7 +62,7 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
 }
 
 export const newBot = (hex: Axial): Bot => ({
-  hex, next: null, stepTicks: 0, spareMs: 0, job: null,
+  hex, next: null, stepTicks: 0, maxStepTicks: null, spareMs: 0, job: null,
 });
 
 export function newStructure(
@@ -170,12 +170,20 @@ export const reveal = (
   center: Axial,
   radius: number,
   techs: readonly TechId[],
+  signalTier: number = SIGNAL_TIER,
 ): GameMap =>
   setWithin(map, center, radius, (m, hex) => {
     if (isSeen(m, hex)) return m;
     const deposit = depositAt(m, hex);
-    return setAt(m, hex, 'seen', deposit && !techs.includes(deposit.tech) ? UNREADABLE : SEEN);
+    if (!deposit || techs.includes(deposit.tech)) return setAt(m, hex, 'seen', SEEN);
+    return reconTier(techs) < signalTier ? m : setAt(m, hex, 'seen', UNREADABLE);
   });
+
+/** What a bot sees from a hex. Its sensors only work as far from claimed land as it may scout. */
+export const revealAround = ({ map, techs }: SimState, center: Axial): GameMap =>
+  [center, ...neighbors(center)].reduce(
+    (m, hex) => (isNearClaim(m, hex, scoutRange({ techs })) ? reveal(m, hex, 0, techs) : m), map,
+  );
 
 /** Makes a signal readable. The deposit is the one the seed put there. */
 export const readSignal = (map: GameMap, hex: Axial): GameMap => setAt(map, hex, 'seen', SEEN);
@@ -191,6 +199,16 @@ export const inMap = (map: GameMap, hex: Axial): boolean => chunkAt(map, hex) !=
 export const isSeen = (map: GameMap, hex: Axial): boolean =>
   (layerAt(map, hex, 'seen') ?? FOG) !== FOG;
 export const isClaimed = (map: GameMap, hex: Axial): boolean => layerAt(map, hex, 'claimed') === '1';
+
+/** Whether any claimed hex lies within this distance. */
+export function isNearClaim(map: GameMap, center: Axial, range: number): boolean {
+  for (let dq = -range; dq <= range; dq++) {
+    for (let dr = Math.max(-range, -dq - range); dr <= Math.min(range, -dq + range); dr++) {
+      if (isClaimed(map, add(center, { q: dq, r: dr }))) return true;
+    }
+  }
+  return false;
+}
 
 /** Terrain of a hex, or undefined outside the map. */
 export const terrainAt = (map: GameMap, hex: Axial) =>

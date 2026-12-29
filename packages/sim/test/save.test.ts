@@ -25,7 +25,7 @@ const busy = () =>
         ),
       ),
       { type: 'build', kind: 'smelter', hex: { q: -1, r: 0 } },
-      { type: 'scout', hex: { q: 5, r: 5 } },
+      { type: 'scout', hex: { q: 3, r: 0 } },
       { type: 'link', from: 1, to: 4, staged: true },
       { type: 'upgrade', corridor: 3, staged: true },
       { type: 'relocate', structure: 2, hex: { q: 0, r: 1 }, staged: true },
@@ -76,6 +76,7 @@ test.each([
   ['a planned corridor to nowhere', broken((s) => (s.jobs[1].to = 99))],
   ['an upgrade of nothing', broken((s) => (s.jobs[2].corridor = 1))],
   ['a bot off the map', broken((s) => (s.bots[0].hex = null))],
+  ['a pace of zero', broken((s) => (s.bots[0].maxStepTicks = 0))],
   ['no bots', broken((s) => (s.bots = []))],
   ['more bots than the fleet allows', broken((s) => (s.bots = Array(9).fill(s.bots[0])))],
   ['unknown tools', broken((s) => (s.tooling = 9))],
@@ -130,10 +131,10 @@ test('a version 3 save turns its tasks into unpaid jobs and returns the money', 
   const { state } = deserialize(json);
   expect(state.map).toEqual(old.map);
   expect(state.bots).toEqual([
-    { hex: { q: 2, r: 0 }, next: { q: 2, r: -1 }, stepTicks: 0, spareMs: 0, job: null },
+    { hex: { q: 2, r: 0 }, next: { q: 2, r: -1 }, stepTicks: 0, maxStepTicks: null, spareMs: 0, job: null },
   ]);
   expect(state.jobs.map((j) => [j.id, j.type])).toEqual([
-    [10, 'claim'], [11, 'scout'], [12, 'build'],
+    [10, 'claim'], [12, 'build'],
   ]);
   expect(state.structures[0]!.stock.metal).toBe(old.structures[1].stock.metal + 15 * UNIT);
   expect(state.corridors.map((c) => c.paid)).toEqual([
@@ -156,7 +157,19 @@ test('a version 4 save loses its beacons and gets back what they cost', () => {
   expect(JSON.stringify(state)).not.toContain('beacon');
 });
 
-test.each([2, 3, 4])('a version %s save plays on, and saves again', (version) => {
+test('a version 5 save drops scouts, which now have a range, and keeps the rest', () => {
+  const { json, old } = fixture(5);
+  expect(old.jobs.map((j: { type: string }) => j.type)).toEqual(['scout', 'claim']);
+  const { state } = deserialize(json);
+  expect(state).toEqual({
+    ...old, jobs: [old.jobs[1]], bots: [{ ...old.bots[0], maxStepTicks: null }],
+  });
+  const scouting = JSON.parse(json);
+  scouting.state.bots[0].job = { ...old.jobs[0], remainingTicks: 5 };
+  expect(deserialize(JSON.stringify(scouting)).state.bots[0]!.job).toBeNull();
+});
+
+test.each([2, 3, 4, 5])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
   const later = settle(state, seed);
   expect(later.jobs).toEqual([]);
@@ -168,6 +181,7 @@ test.each([
   ['Phase 0', '{"format":"hex-tycoon-save","version":1,"seed":7,"state":null}'],
   ['version 2', '{"format":"hex-tycoon-save","version":2,"seed":7,"state":{"map":{}}}'],
   ['version 3', '{"format":"hex-tycoon-save","version":3,"seed":7,"state":{"bot":{}}}'],
+  ['version 5', '{"format":"hex-tycoon-save","version":5,"seed":7,"state":{"bots":[]}}'],
   ['version 4', '{"format":"hex-tycoon-save","version":4,"seed":7,"state":{"bots":[]}}'],
 ])('a damaged %s save is refused, not migrated', (_name, json) => {
   expect(() => deserialize(json)).toThrow(SaveError);

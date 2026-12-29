@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D19 on 2026-12-29. D1, D2, D4 to D7 and D10 to D18 are built; D19 is configuration only. D12 was replaced the same day: beacons are retired. Ecology (D3, D8, D9) comes later.
+Marcin decided D1 to D21 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 and D21 are built; D19 is configuration only. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units. Two details are open, see "Open decisions". Ecology (D3, D8, D9) comes later.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -82,8 +82,8 @@ Marcin decided D1 to D19 on 2026-12-29. D1, D2, D4 to D7 and D10 to D18 are buil
 
 ### D12. Claiming: no beacon, only touching land
 
-- A hex can be claimed if it is explored and touches the player's land. Claiming costs Metal and bot time.
-- What holds expansion back is the price (D15) and technology (D15, D16), not a radius.
+- A hex can be claimed if it is explored and touches the player's land. Claiming costs Exploration Units (D15) and bot time.
+- What holds expansion back is the price (D15) and unreadable signals (D16), not a radius. There are no rules against long, thin claims.
 - Claim Beacons were retired. An older save loses them and gets back what was paid for them.
 
 ### D13. Basic Waste Processor: in Phase 1
@@ -102,41 +102,40 @@ Marcin decided D1 to D19 on 2026-12-29. D1, D2, D4 to D7 and D10 to D18 are buil
 - A misplaced building can be undone for a full refund as long as it has made or received no waste.
 - Why: waste stays a real constraint, and rebuilding does not dodge the stall (D2).
 
-### D15. Expansion cost: volume and complexity are separate
+### D15. Expansion cost: a budget in Exploration Units
 
-The cost of a claim is worked out for each hex from three layers. There are no price tiers: every layer changes smoothly.
+Every claim has a budget in Exploration Units (EU). Any mix of goods can fill it. Each good has an EU value, and goods that took more work are worth more. Three layers multiply:
 
-| Layer | Decides | Effect |
-|---|---|---|
-| 1. Distance from the start | **Complexity**, and the main ramp | Which materials and technologies are needed, and how fast amounts rise |
-| 2. Hexes claimed (D17) | **Volume only** | A small multiplier with a cap. It never adds a material or a technology |
-| 3. Land and deposit | Volume, and a gate | A multiplier per terrain and deposit. A deposit can also need a technology (D16) |
+| Layer | Effect |
+|---|---|
+| 1. Distance from the start | The main ramp |
+| 2. Hexes claimed so far (D17) | Keeps rising, but ever more slowly, so a very large base never goes flat |
+| 3. Land and deposit | A multiplier per terrain and deposit. A deposit can also need a technology (D16) |
 
-- Amount of each material = distance curve x volume factor x land factor, rounded once to whole units.
-- Each material has its own curve and its own starting distance. A later material starts at zero and phases in.
-- Near land needs basic materials and no technology. Outer land will need research, manufactured products and long production or delivery goals. Never a wall-clock timer.
-- The volume factor stays small and capped.
-- Prices cannot be lowered by dismantling. See D17.
-- A removed structure returns what was paid for it, not today's price.
-- Everything is data: `EXPANSION` in `expansion.ts`, `claimPercent` in `terrain.ts` and `deposits.ts`.
-- **Stub until Phase 3:** the distance technology gate is in the data but not enforced, because nothing can unlock a technology yet. Metal is the only material.
+- Nothing demands a certain good or technology. Far land simply has a large budget, which is easier to fill with better goods. The earlier technology gate by distance is gone.
+- The budget is settled in one go when the bot starts the claim. The most valuable goods go first, and cheaper ones fill the rest. If the last bit does not fit exactly, one more unit is taken, of the least value possible. **TBD 1 and 2** below.
+- A claim always leaves 30 Scrap in storage, enough for any first building. Without that a player could spend the last Scrap and never build again.
+- Cancelling returns exactly the goods that were taken.
+- The inspector shows the budget, what each good in storage contributes, and the EU that remain.
+- Everything is data: `EXPANSION` in `expansion.ts`, `claimPercent` in `terrain.ts` and `deposits.ts`. A new product needs one line with its EU value.
 
 ### D16. Deposits and "Unreadable Signal"
 
 - Every deposit is placed when the region is made, from the seed alone, and saved with the map.
 - Seen without its technology, a deposit hex shows only "Unreadable Signal". The game never says what it is or what would read it. It has no price and cannot be claimed.
-- After the technology is unlocked, the bot can study the signal. This is a job (D18), and the slowest one. When it is done the hex becomes readable. The deposit is the one that was always there.
+- After the technology is unlocked, the signal turns white on the map and its panel offers "Re-scan the signal". This is a job (D18), and the slowest one. When it is done the hex becomes readable. The deposit is the one that was always there.
+- `SIGNAL_TIER` in `recon.ts` can hide signals until the sensors reach a tier (D20). A hidden signal stays in the fog, and scouting it again later finds it. It is 0, so signals always show.
 - Rules that keep a region readable: no deposit within 4 hexes of the start, at most 10% of the hexes at any distance, and never two side by side. Gated land can therefore never wall off other land.
 - Uranium, read with Electricity, is the first deposit. No building uses it yet.
 
 ### D17. Scouting is free: volume counts claimed hexes
 
-- Exploring never changes a price.
+- Exploring costs no EU and never changes a price.
 - The volume factor grows only with the number of hexes claimed since the start. The save stores that count (`expansion.claims`). It goes up when a claim is done and never goes down, so nothing the player builds or removes changes a price.
 
 ### D18. Bot jobs: a queue with timers
 
-- Scouting, studying a signal, claiming, building, moving, linking, upgrading and improving tools are jobs. The bot walks to the place, then works for a number of ticks.
+- Scouting, re-scanning a signal, claiming, building, moving, linking, upgrading and improving tools are jobs. The bot walks to the place, then works for a number of ticks.
 - A job tick is 0.1 seconds of game time. Jobs run only on the game's own ticks, so they are deterministic and never use a clock.
 - Ticks = base ticks x job type x tools, rounded up, at least 1.
 - Rearranging is cheap and pushing outward is not: see the job table below.
@@ -145,7 +144,7 @@ The cost of a claim is worked out for each hex from three layers. There are no p
 - "Copy this block" repeats a building, its neighbours and the corridors between them somewhere else, as a plan.
 - The bot takes the first job that can start. A job that waits for land or materials is passed over and never holds up the others.
 - A job is paid when the bot starts it, so a base can be planned before the materials exist. Cancelling a started job refunds it in full, and a job that has not started has cost nothing.
-- Every waiting job says what it waits for, for example "waiting for Metal (3 / 15)", an earlier job, or waste to clear. Each one can be moved to the front or cancelled.
+- Every waiting job says what it waits for, for example "waiting for Metal (3 / 15)", "waiting for goods (30 / 75 EU)", an earlier job, or waste to clear. Each one can be moved to the front or cancelled.
 - A job that can no longer happen is dropped and refunded.
 
 ### D19. More bots: one more job at a time, nothing else
@@ -155,9 +154,24 @@ The cost of a claim is worked out for each hex from three layers. There are no p
 - An extra slot is permanent, never rented or timed. The limit is the same whether a slot was earned or bought, and the save does not record which it was.
 - Skins and other cosmetics never change the sim. Store and billing are in the Parking Lot.
 
+### D20. Scouting range: counted from claimed land
+
+- A bot can scout a hex if claimed land lies within the range: 2 hexes at first. Two technologies raise it to 3 and then 4 (`RECON_TIERS` in `recon.ts`). The sim enforces this, not only the UI.
+- Structures never extend the range. A claim in the queue counts for planning, and the scout then waits for it.
+- A claim shows its hex and the hexes next to it. A bot sees one hex around it, but never beyond the range.
+- The walk of a scout has a longest time, so a trip across a large base never locks up the bot. It can be cancelled on the way.
+
+### D21. Prices on the map, by zoom
+
+- Only land that can be claimed next shows a price. Claimed land stays clear.
+- Zoomed out, chevrons show a band: one is easy, two is a heavy drain on Metal, three is more than the player has. Colour says the same.
+- Zoomed in, or in claim mode at any zoom, the exact EU show. Muted is easy, amber takes at least half of the Metal in storage, red is not affordable yet.
+- Claim mode stays on until it is switched off. A tap on a priced hex claims it.
+- Prices are worked out again when land or orders change, and at most once a second when only the stock changes. The map redraws only if a price or band changed.
+
 ## Phase 1 rules and numbers
 
-All numbers are placeholders for balancing. They live in `structures.ts`, `corridors.ts`, `fleet.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
+All numbers are placeholders for balancing. They live in `structures.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
 
 | Structure | Cost | Does |
 |---|---|---|
@@ -180,7 +194,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 | Scout | 5 | 100% |
 | Improve tools | 30 | 100% |
 | Claim | 20 | 150% |
-| Study a signal | 40 | 200% |
+| Re-scan a signal | 40 | 200% |
 
 | Tools | Ticks | Cost |
 |---|---|---|
@@ -188,12 +202,14 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 | Reforged | 50% | 40 Metal |
 | Powered | 10%, so 10 ticks become 1 | 120 Metal, and Electricity |
 
+- The walk to a scout or re-scan job takes at most 60 ticks in total.
 - Walking one hex takes 4 ticks on Ash Flat, 6 on Scrap Field and 9 on Basalt Rock. Tools shorten this too.
 
 - The trickle (D11) removes 0.1 Waste per second from every building that holds waste. A full smelter therefore runs at 20% speed, or 50% with one processor linked.
 - Terrain sets the walking time and scales the claim price: Ash Flat 100%, Scrap Field 150%, Basalt Rock 80%.
-- Distance curve, where x is the distance beyond 2: a claim is 10 + 0.5x + 0.09x² Metal.
-- Volume factor: +1% for each hex claimed, up to +25%.
+- EU of one unit: Scrap 1, Metal 5.
+- Distance curve, where x is the distance beyond 2: 50 + 2.5x + 0.45x² EU.
+- Volume factor: +300% x claims / (claims + 200). That is +33% after 25 claims, +100% after 100 and +214% after 500.
 - A Uranium deposit doubles the price of its hex. It covers up to 4% of the region.
 - Every region starts the same way: 7 claimed hexes, a yard with 60 Scrap, and at least two Scrap Fields.
 - The bot walks a shortest path, and the seeded generator picks between equal ones.
@@ -201,7 +217,17 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 
 ## Open decisions
 
-None. New ones go here, marked TBD, with two options and a recommendation.
+New ones go here, marked TBD, with two options and a recommendation. The option that is built stays until Marcin decides.
+
+### TBD 1. Which goods fill a claim's budget first (D15)
+
+- **A. The most valuable first** (built, recommended). Fewest goods leave storage, and better products pay off at once. Metal needed for upgrades can be spent on a claim.
+- **B. The cheapest first.** Scrap goes first, down to the 30 that always stay, and Metal is spared for upgrades. Better products then only matter for large budgets.
+
+### TBD 2. How a claim is paid (D15)
+
+- **A. In one go when the bot starts it** (built, recommended). Same rule as every other job. A very large budget needs enough storage.
+- **B. Bit by bit.** Goods flow into an open claim until its budget is full. Storage no longer limits a claim, but open claims compete with building for every delivery.
 
 ## Technical defaults (easy to change, no decision needed now)
 
@@ -216,4 +242,4 @@ None. New ones go here, marked TBD, with two options and a recommendation.
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. A Phase 0 save keeps its clock and gets a new region from its seed.

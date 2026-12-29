@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, buildingAt, claimCost, clearances, createInitialState, DIRECTIONS, distance, equals,
-  funds, isClaimed, isSeen, reveal, structureById, terrainAt, UNIT,
+  applyCommand, buildingAt, claimEu, clearances, createInitialState, DIRECTIONS, distance, equals,
+  funds, isClaimed, isSeen, reveal, settle, structureById, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { base, link, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { base, link, play, reasonFor, run, SEED, settle as finish, units } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -28,16 +28,13 @@ test('the whole loop, ordered in one go: extract, smelt, store, spend to claim',
   );
   s = run(s, 150);
   expect(s.corridors).toHaveLength(2);
-  expect(s.jobs.map((j) => j.type)).toEqual(['claim']); // waits for metal
-  const cost = claimCost(s, NEXT_DOOR).metal!;
-  while (s.jobs.length > 0) {
-    expect(funds(s).metal).toBeLessThan((cost + 1) * UNIT);
-    s = run(s, 1);
-  }
+  expect(s.jobs.map((j) => j.type)).toEqual(['claim']); // waits for goods
+  expect(settle(claimEu(s, NEXT_DOOR), funds(s)).short).toBeGreaterThan(0);
+  while (s.jobs.length > 0) s = run(s, 1);
   expect(isClaimed(s.map, NEXT_DOOR)).toBe(false);
-  s = settle(s);
+  s = finish(s);
   expect(isClaimed(s.map, NEXT_DOOR)).toBe(true);
-  expect(isSeen(s.map, { q: 4, r: 0 })).toBe(true);
+  expect(isSeen(s.map, { q: 3, r: 0 })).toBe(true);
   expect(s.expansion).toEqual({ claims: 1 });
 });
 
@@ -59,12 +56,12 @@ test('claim: must be explored and touch your land, however far from the start', 
   expect(reasonFor(s, claim({ q: 6, r: 0 }))).toBe('Not explored yet');
   const path = [2, 3, 4, 5, 6, 7].map((q) => ({ q, r: 0 }));
   let far = s;
-  for (const hex of path) far = settle(play(far, claim(hex)));
+  for (const hex of path) far = finish(play(far, claim(hex)));
   expect(path.every((hex) => isClaimed(far.map, hex))).toBe(true);
 });
 
 test('a hex holds one building', () => {
-  const s = settle(play(rich(), build('yard', HOME)));
+  const s = finish(play(rich(), build('yard', HOME)));
   expect(reasonFor(s, build('processor', HOME))).toBe('This hex is taken');
 });
 
@@ -75,7 +72,7 @@ test('link: one channel, no duplicates, cost grows with length', () => {
   const ordered = play(s, { type: 'link', from: 2, to: 1 });
   expect(reasonFor(ordered, { type: 'link', from: 1, to: 2 })).toMatch(/takes nothing/);
   expect(reasonFor(ordered, { type: 'link', from: 2, to: 1 })).toBe('Already linked');
-  const linked = settle(ordered);
+  const linked = finish(ordered);
   expect(linked.corridors[0]).toMatchObject({
     channel: 'solids', tier: 0, paid: { scrap: distance(SCRAP, YARD) * UNIT },
   });
@@ -91,12 +88,12 @@ test('undoing returns everything that was paid', () => {
   const job = started.bots[0]!.job!.id;
   expect(funds(play(started, { type: 'cancel', job }))).toEqual(funds(rich()));
 
-  const built = settle(started);
+  const built = finish(started);
   const smelter = buildingAt(built, FREE)!.id;
-  let s = settle(play(built, { type: 'link', from: smelter, to: 1 }));
+  let s = finish(play(built, { type: 'link', from: smelter, to: 1 }));
   const corridor = s.corridors[0]!.id;
-  s = settle(play(s, { type: 'upgrade', corridor }));
-  s = settle(play(s, { type: 'upgrade', corridor }));
+  s = finish(play(s, { type: 'upgrade', corridor }));
+  s = finish(play(s, { type: 'upgrade', corridor }));
   expect(s.corridors[0]!.tier).toBe(2);
   expect(reasonFor(s, { type: 'upgrade', corridor })).toBe('Already the best tier');
   expect(funds(play(s, { type: 'unlink', corridor }))).toEqual(funds(built));
@@ -145,19 +142,19 @@ test('a processor in use is blocked too, a building that made no waste is not', 
 });
 
 test('building and removing never changes what a claim costs, and refunds what was paid', () => {
-  let s: SimState = settle(play(rich(), claim(NEXT_DOOR)));
-  const [before, price] = [funds(s), claimCost(s, { q: 3, r: 0 })];
+  let s: SimState = finish(play(rich(), claim(NEXT_DOOR)));
+  const [before, price] = [funds(s), claimEu(s, { q: 3, r: 0 })];
   for (let i = 0; i < 4; i++) {
-    s = settle(play(s, build('smelter', FREE)));
+    s = finish(play(s, build('smelter', FREE)));
     s = play(s, { type: 'remove', structure: s.structures.at(-1)!.id });
     expect(s.expansion).toEqual({ claims: 1 });
-    expect(claimCost(s, { q: 3, r: 0 })).toEqual(price);
+    expect(claimEu(s, { q: 3, r: 0 })).toEqual(price);
     expect(funds(s)).toEqual(before);
   }
 });
 
 test('what came free with the region refunds only what it holds', () => {
-  const s = settle(play(createInitialState(SEED), build('yard', FREE)));
+  const s = finish(play(createInitialState(SEED), build('yard', FREE)));
   expect(funds(play(s, { type: 'remove', structure: 1 }))).toEqual(funds(s));
 });
 

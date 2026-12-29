@@ -29,6 +29,15 @@ export const JOB_BASE_TICKS = {
   corridorPerHex: 4,
 } as const;
 
+/**
+ * The most ticks the walk to a job may take. The bot hurries if the way is long, so a scout at the
+ * far end of a large base never locks it up. Other jobs take as long as the ground makes them.
+ */
+export const MAX_WALK_TICKS: Readonly<Partial<Record<keyof typeof JOB_PERCENT, number>>> = {
+  scout: 60,
+  signal: 60,
+};
+
 export interface ToolTier {
   readonly id: string;
   readonly label: string;

@@ -149,6 +149,19 @@
 }
 
 @media (max-width: 420px) {
+  .hud-top {
+    gap: 6px;
+  }
+
+  .hud-top .hud-stock {
+    padding: 8px;
+    column-gap: 10px;
+  }
+
+  .hud-top button {
+    padding: 0 9px;
+  }
+
   .hud-tools {
     gap: 6px;
   }

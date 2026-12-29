@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
 import {
-  applyCommand, createInitialState, FIXED_STEP_MS, newStructure, tick, UNIT,
+  applyCommand, createInitialState, FIXED_STEP_MS, newStructure, ORIGIN, reveal, tick, UNIT,
 } from '../src/index.ts';
 import type { Amounts, Axial, Command, SimState, StructureKind } from '../src/index.ts';
 
@@ -27,14 +27,22 @@ export function reasonFor(state: SimState, command: Command): string {
   return result.reason;
 }
 
-/** A state with exactly these structures, ids 1 and up, holding the given whole units. */
+/** Exactly these structures, ids 1 and up, holding the given whole units. Seen up to 3 hexes out. */
 export function base(...list: [StructureKind, Axial, Amounts?][]): SimState {
+  const start = createInitialState(SEED);
   return {
-    ...createInitialState(SEED),
+    ...start,
+    map: reveal(start.map, ORIGIN, 3, []),
     nextId: list.length + 1,
     structures: list.map(([kind, hex, units], i) => newStructure(i + 1, kind, hex, units)),
   };
 }
+
+/** The same region with every hex claimed, so that bots may go anywhere. */
+export const ownAll = (state: SimState): SimState => ({
+  ...state,
+  map: { ...state.map, chunks: state.map.chunks.map((c) => ({ ...c, claimed: '1'.repeat(64) })) },
+});
 
 export const units = (state: SimState, id: number, resource: 'scrap' | 'metal' | 'slag'): number =>
   (state.structures.find((s) => s.id === id)?.stock[resource] ?? 0) / UNIT;

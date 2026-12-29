@@ -1,22 +1,27 @@
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, corridorCost, sharedResources } from './corridors.ts';
 import { credit, funds, pay } from './economy.ts';
-import { claimCost, distanceTechs } from './expansion.ts';
+import { claimEu, settle, strainOf, type Strain } from './expansion.ts';
 import { JOB_BASE_TICKS, JOB_PERCENT, TOOL_TIERS, toolTicks } from './fleet.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
 import {
   entries, resourceDef, scaleAmounts, sumAmounts, UNIT, type Amounts, type ResourceId,
 } from './resources.ts';
+import { scoutRange } from './recon.ts';
 import type { Corridor, Job, JobType, SimState, Structure } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
 import { techLabel, type TechId } from './techs.ts';
 import {
-  allowsTerrain, BOT_SIGHT, buildingAt, claimHex, depositAt, inMap, isClaimed, newStructure, ORIGIN,
-  readSignal, reveal, structureById, survey, terrainAt,
+  allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isNearClaim,
+  newStructure, ORIGIN, readSignal, revealAround, structureById, survey, terrainAt,
 } from './world.ts';
 
 /** All a player is told about a gated deposit: neither what it is, nor what would read it (D16). */
 export const UNREADABLE_SIGNAL = 'Unreadable Signal';
+
+/** Whether the technology for a signal is there, so that scanning it again would read it. */
+export const canReadSignal = ({ map, techs }: SimState, hex: Axial): boolean =>
+  survey(map, hex).kind === 'unreadable' && techs.includes(depositAt(map, hex)!.tech);
 
 type JobOf<T extends JobType> = Extract<Job, { type: T }>;
 
@@ -29,8 +34,8 @@ interface JobRule<J extends Job> {
   check(state: SimState, job: J, others: readonly Job[]): string | undefined;
   /** Where the bot has to stand. */
   site(state: SimState, job: J, others: readonly Job[]): Axial;
-  /** Whole units, at today's prices. Paid when the job starts. */
-  cost(state: SimState, job: J, others: readonly Job[]): Amounts;
+  /** At today's prices, paid when the job starts: whole units, or EU that any goods can fill. */
+  cost(state: SimState, job: J, others: readonly Job[]): Amounts | number;
   /** Base ticks, before job type and tools. */
   ticks(state: SimState, job: J, others: readonly Job[]): number;
   finish(state: SimState, job: J): SimState;
@@ -115,21 +120,30 @@ function relocationParts(state: SimState, { structure: id, hex }: JobOf<'relocat
 const corridorById = (state: SimState, id: number): Corridor =>
   state.corridors.find((c) => c.id === id)!;
 
+/** Bots work within reach of claimed land. Land that will be claimed counts for plans (D20). */
+function checkReach(state: SimState, hex: Axial, others: readonly Job[]): string | undefined {
+  const range = scoutRange(state);
+  const near =
+    isNearClaim(state.map, hex, range) ||
+    others.some((j) => j.type === 'claim' && distance(j.hex, hex) <= range);
+  return near ? undefined : `Too far: bots scout up to ${range} hexes from your land`;
+}
+
 const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
   scout: {
-    check: (state, { hex }) => (inMap(state.map, hex) ? undefined : 'Outside the region'),
+    check: (state, { hex }, others) =>
+      inMap(state.map, hex) ? checkReach(state, hex, others) : 'Outside the region',
     site: (_, { hex }) => hex,
     cost: () => FREE,
     ticks: () => JOB_BASE_TICKS.scout,
-    finish: (state, { hex }) => ({
-      ...state, map: reveal(state.map, hex, BOT_SIGHT, state.techs),
-    }),
+    finish: (state, { hex }) => ({ ...state, map: revealAround(state, hex) }),
   },
 
   signal: {
-    check(state, { hex }) {
+    check(state, { hex }, others) {
       if (survey(state.map, hex).kind !== 'unreadable') return 'There is no signal here';
-      return state.techs.includes(depositAt(state.map, hex)!.tech) ? undefined : UNREADABLE_SIGNAL;
+      if (!canReadSignal(state, hex)) return UNREADABLE_SIGNAL;
+      return checkReach(state, hex, others);
     },
     site: (_, { hex }) => hex,
     cost: () => FREE,
@@ -145,14 +159,11 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       if (kind === 'fog') return 'Not explored yet';
       if (kind === 'unreadable') return UNREADABLE_SIGNAL;
       if (willBeClaimed(state, hex, others)) return 'Already being claimed';
-      if (!neighbors(hex).some((n) => willBeClaimed(state, n, others))) return 'Must touch your land';
-      return distanceTechs(hex)
-        .filter((gate) => gate.enforced)
-        .map((gate) => missingTech(state, gate.tech))
-        .find((reason) => reason !== undefined);
+      const touches = neighbors(hex).some((n) => willBeClaimed(state, n, others));
+      return touches ? undefined : 'Must touch your land';
     },
     site: (_, { hex }) => hex,
-    cost: (state, { hex }) => claimCost(state, hex),
+    cost: (state, { hex }) => claimEu(state, hex),
     ticks: () => JOB_BASE_TICKS.claim,
     finish: (state, { hex }) => ({
       ...state,
@@ -291,9 +302,28 @@ export const checkJob = (state: SimState, job: Job, others: readonly Job[]): str
 export const jobSite = (state: SimState, job: Job, others = openJobs(state)): Axial =>
   ruleFor(job).site(state, job, others);
 
-/** Whole units the job would cost if it started now. */
-export const jobCost = (state: SimState, job: Job, others = openJobs(state)): Amounts =>
-  ruleFor(job).cost(state, job, others);
+/** What a job would take from storage if it started now. */
+export interface Quote {
+  /** The budget in EU, or null for a job with a fixed price. */
+  readonly eu: number | null;
+  /** Whole units it takes. If EU are missing, all that storage can give. */
+  readonly pays: Amounts;
+  /** Whole units that are missing from a fixed price. */
+  readonly short: Amounts;
+  readonly shortEu: number;
+}
+
+export function quoteJob(state: SimState, job: Job, others = openJobs(state)): Quote {
+  const cost = ruleFor(job).cost(state, job, others);
+  if (typeof cost !== 'number') {
+    return { eu: null, pays: cost, short: shortfall(state, cost), shortEu: 0 };
+  }
+  const { pays, short } = settle(cost, funds(state));
+  return { eu: cost, pays, short: {}, shortEu: short };
+}
+
+const isCovered = ({ short, shortEu }: Quote): boolean =>
+  shortEu === 0 && entries(short).length === 0;
 
 /** Ticks of work once the bot is there, with today's tools. */
 export const jobTicks = (state: SimState, job: Job, others = openJobs(state)): number =>
@@ -302,7 +332,7 @@ export const jobTicks = (state: SimState, job: Job, others = openJobs(state)): n
 export const finishJob = (state: SimState, job: Job): SimState => ruleFor(job).finish(state, job);
 
 /** Whole units of a cost that storage cannot cover right now. */
-export function shortfall(state: SimState, cost: Amounts): Amounts {
+function shortfall(state: SimState, cost: Amounts): Amounts {
   const held = funds(state);
   const missing: Partial<Record<ResourceId, number>> = {};
   for (const [id, n] of entries(cost)) {
@@ -333,8 +363,8 @@ const isBusy = (state: SimState, job: Job): boolean =>
 /** Why a job in the queue has not started. */
 export type Wait =
   | { readonly type: 'planned' | 'next' | 'earlier-job' | 'other-bot' }
-  /** Storage does not hold the price yet. `short` has what is missing, in whole units. */
-  | { readonly type: 'materials'; readonly cost: Amounts; readonly short: Amounts }
+  /** Storage does not hold the price yet. */
+  | { readonly type: 'materials'; readonly quote: Quote }
   | { readonly type: 'blocked'; readonly reason: string };
 
 /** The same questions startNextJob asks, answered for the player. */
@@ -347,9 +377,8 @@ export function waitOf(state: SimState, job: Job): Wait {
     return checkJob(state, job, others) ? { type: 'blocked', reason } : { type: 'earlier-job' };
   }
   if (isBusy(state, job)) return { type: 'other-bot' };
-  const cost = jobCost(state, job, []);
-  const short = shortfall(state, cost);
-  return entries(short).length > 0 ? { type: 'materials', cost, short } : { type: 'next' };
+  const quote = quoteJob(state, job, []);
+  return isCovered(quote) ? { type: 'next' } : { type: 'materials', quote };
 }
 
 /**
@@ -359,9 +388,10 @@ export function waitOf(state: SimState, job: Job): Wait {
 export function startNextJob(state: SimState): { state: SimState; job: Job } | undefined {
   for (const job of state.jobs) {
     if (job.staged || checkJob(state, job, []) !== undefined || isBusy(state, job)) continue;
-    const paid = scaleAmounts(jobCost(state, job, []), UNIT);
-    const after = pay(state, paid);
-    if (!after) continue;
+    const quote = quoteJob(state, job, []);
+    if (!isCovered(quote)) continue;
+    const paid = scaleAmounts(quote.pays, UNIT);
+    const after = pay(state, paid)!;
     const started = { ...job, paid, remainingTicks: jobTicks(state, job, []) };
     return { state: { ...after, jobs: state.jobs.filter((j) => j !== job) }, job: started };
   }
@@ -395,4 +425,23 @@ export function pruneJobs(state: SimState): SimState {
     },
     sumAmounts(...open.map((j) => j.paid)),
   );
+}
+
+/** A hex the player could claim next, and how its price sits with the stock. */
+export interface FrontierHex {
+  readonly hex: Axial;
+  readonly eu: number;
+  readonly strain: Strain;
+}
+
+/** Everything that can be claimed now, or once claims in the queue are done. */
+export function claimFrontier(state: SimState): FrontierHex[] {
+  const others = openJobs(state);
+  const held = funds(state);
+  const job = { id: 0, type: 'claim', staged: false, paid: FREE, remainingTicks: 0 } as const;
+  return hexesOf(state.map).flatMap((hex) => {
+    if (checkJob(state, { ...job, hex }, others) !== undefined) return [];
+    const eu = claimEu(state, hex);
+    return [{ hex, eu, strain: strainOf(settle(eu, held), held) }];
+  });
 }

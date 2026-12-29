@@ -1,12 +1,14 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, claimCost, createInitialState, DEPOSIT_LIMITS, DEPOSITS, depositAt,
-  distance, distanceTechs, equals, EXPANSION, expansionCost, hexesOf, isClaimed, isSeen,
-  landFactor, neighbors, ORIGIN, reveal, structureDef, survey,
-  terrainAt, TERRAINS, UNREADABLE_SIGNAL, volumeFactor,
+  applyCommand, claimEu, claimFrontier, createInitialState, DEPOSIT_LIMITS, DEPOSITS, depositAt,
+  distance, distanceBudget, equals, euOf, EXPANSION, funds, hexesOf, isClaimed, isSeen,
+  landFactor, neighbors, ORIGIN, quoteJob, reveal, structureDef, settle as settleEu, strainOf, survey,
+  terrainAt, TERRAINS, UNIT, UNREADABLE_SIGNAL, volumeFactor,
 } from '../src/index.ts';
-import type { Axial, ExpansionConfig, GameMap, Material, SimState, TerrainId } from '../src/index.ts';
-import { base, play, reasonFor, settle } from './helpers.ts';
+import type {
+  Amounts, Axial, ExpansionConfig, GameMap, SimState, TerrainId,
+} from '../src/index.ts';
+import { base, ownAll, play, reasonFor, run, settle } from './helpers.ts';
 
 const SEEDS = [0, 1, 7, 42, 12345, 0xffffffff];
 const start = (seed = 7) => createInitialState(seed).map;
@@ -28,94 +30,143 @@ const flat = (id: TerrainId = 'ash', claims = 0): SimState => ({
   ...createInitialState(7), map: flatMap(id), expansion: { claims },
 });
 
+/** Prices without a reserve, so that every unit counts. */
+const PLAIN: ExpansionConfig = {
+  ...EXPANSION, values: EXPANSION.values.map(({ keep: _, ...value }) => value),
+};
+const fill = (eu: number, held: Amounts, config = PLAIN) => settleEu(eu, held, config);
+const UNITS = (scrap: number, metal: number) => ({ scrap: scrap * UNIT, metal: metal * UNIT });
+
 // Layer 1: distance
 
 test('distance: the first ring costs the base price, and it rises smoothly from there', () => {
-  const prices = Array.from({ length: 14 }, (_, i) => claimCost(flat(), east(i + 2)).metal!);
-  expect(prices[0]).toBe(10);
-  const steps = prices.slice(1).map((p, i) => p - prices[i]!);
-  for (const step of steps) expect(step).toBeGreaterThanOrEqual(0);
-  expect(prices.at(-1)).toBeGreaterThan(2 * prices[0]!);
-  // Smooth, not buckets: each step is about as large as the one before it.
-  steps.slice(1).forEach((step, i) => expect(Math.abs(step - steps[i]!)).toBeLessThanOrEqual(1));
+  const budgets = Array.from({ length: 14 }, (_, i) => claimEu(flat(), east(i + 2)));
+  expect(budgets[0]).toBe(50);
+  const steps = budgets.slice(1).map((p, i) => p - budgets[i]!);
+  // Smooth, not buckets: every step is a little larger than the one before it.
+  steps.forEach((step, i) => {
+    expect(step).toBeGreaterThan(0);
+    if (i > 0) expect(Math.abs(step - steps[i - 1]!)).toBeLessThanOrEqual(2);
+  });
+  expect(distanceBudget(0)).toBe(distanceBudget(2));
 });
 
 test('distance: the direction does not matter', () => {
   const ring = hexesOf(flat().map).filter((h) => distance(ORIGIN, h) === 6);
-  expect(new Set(ring.map((h) => claimCost(flat(), h).metal)).size).toBe(1);
-});
-
-/** Stand-in for Phase 3: a second material that fades in, and a technology that is real. */
-const LATE: ExpansionConfig = {
-  ...EXPANSION,
-  claim: [...EXPANSION.claim, { resource: 'scrap', from: 6, base: 0, linear: 100, quadratic: 0 }],
-  techGates: [{ tech: 'electricity', from: 10, enforced: true }],
-};
-
-test('distance: a late material is absent nearby and phases in without a jump', () => {
-  const scrap = [2, 6, 7, 8, 9].map((q) => claimCost(flat(), east(q), LATE).scrap ?? 0);
-  expect(scrap).toEqual([0, 0, 1, 2, 3]);
-  const late: Material = { resource: 'scrap', from: 6, base: 500, linear: 0, quadratic: 0 };
-  expect(expansionCost(flat(), east(3), [late])).toEqual({});
-});
-
-test('distance: technology gates start at their distance, and the shipped one is only a stub', () => {
-  expect(distanceTechs(east(9), LATE)).toEqual([]);
-  expect(distanceTechs(east(10), LATE).map((g) => g.tech)).toEqual(['electricity']);
-  // Nothing can unlock a technology yet, so an enforced gate would close off land for good.
-  expect(EXPANSION.techGates.every((g) => !g.enforced)).toBe(true);
+  expect(new Set(ring.map((h) => claimEu(flat(), h))).size).toBe(1);
 });
 
 // Layer 2: volume
 
-test('volume: a small factor per claimed hex, up to a cap', () => {
-  const { each, max } = EXPANSION.volume;
-  expect(volumeFactor(flat())).toBe(1000);
-  expect(volumeFactor(flat('ash', 3))).toBe(1000 + 3 * each);
-  expect(volumeFactor(flat('ash', 9999))).toBe(1000 + max);
-});
-
-test('volume: scales the amount only, never what is needed', () => {
-  const [before, after] = [flat(), flat('ash', 9999)];
-  for (const hex of hexesOf(before.map)) {
-    const [few, many] = [claimCost(before, hex, LATE), claimCost(after, hex, LATE)];
-    expect(Object.keys(many)).toEqual(Object.keys(few));
-    expect(many.metal!).toBeGreaterThanOrEqual(few.metal!);
-    expect(many.metal!).toBeLessThanOrEqual(Math.ceil(few.metal! * 1.25) + 1); // rounding
+test('volume: rises with every claim, ever more slowly, and never goes flat in a region', () => {
+  const at = (claims: number) => volumeFactor(flat('ash', claims));
+  const { max, half } = EXPANSION.volume;
+  expect(at(0)).toBe(1000);
+  expect(at(half)).toBe(1000 + max / 2);
+  expect(at(25)).toBeGreaterThan(1250); // steeper than the old cap, and no end at 25
+  for (let claims = 1; claims <= 569; claims++) {
+    const step = at(claims) - at(claims - 1);
+    expect(step).toBeGreaterThan(0);
+    expect(step).toBeLessThanOrEqual(15);
   }
+  expect(at(1e6)).toBeLessThan(1000 + max);
 });
 
-test('scouting never changes a price', () => {
+test('scouting costs no EU and never changes a price', () => {
   const before = flat();
   const after = { ...before, map: reveal(before.map, ORIGIN, 40, []) };
   expect(hexesOf(after.map).every((h) => isSeen(after.map, h))).toBe(true);
-  for (const hex of hexesOf(before.map)) {
-    expect(claimCost(after, hex)).toEqual(claimCost(before, hex));
-  }
+  for (const hex of hexesOf(before.map)) expect(claimEu(after, hex)).toBe(claimEu(before, hex));
+  const scout = play(before, { type: 'scout', hex: east(3) });
+  expect(quoteJob(scout, scout.jobs[0]!)).toMatchObject({ eu: null, pays: {} });
+  expect(settle(scout).expansion).toEqual(before.expansion);
 });
 
 // Layer 3: land
 
-test('land: the terrain scales the price', () => {
+test('land: the terrain scales the price, and a deposit scales it on top', () => {
   for (const { id, claimPercent } of TERRAINS) {
-    expect(claimCost(flat(id), east(2))).toEqual({ metal: claimPercent / 10 });
+    expect(claimEu(flat(id), east(2))).toBe(claimPercent / 2);
   }
-});
-
-test('land: a deposit scales the price on top of the terrain', () => {
   const { hex, map } = gated();
   const plain = terrainAt(map, hex)!.claimPercent;
   expect(landFactor({ ...createInitialState(7), map }, hex)).toBe((plain * DEPOSITS[0].claimPercent) / 100);
 });
 
-test('even the dearest claim fits in one yard', () => {
-  const room = structureDef('yard').slots.find((s) => s.resource === 'metal')!.capacity;
-  for (const seed of SEEDS) {
-    const state = { ...createInitialState(seed), expansion: { claims: 9999 } };
-    const open = hexesOf(state.map).filter((h) => !depositAt(state.map, h));
-    const dearest = Math.max(...open.map((h) => claimCost(state, h).metal!));
-    expect(dearest).toBeLessThanOrEqual(room);
+// Settlement
+
+test('settlement: the most valuable goods go first, cheaper ones fill the rest', () => {
+  expect(fill(52, UNITS(100, 100))).toEqual({ pays: { metal: 10, scrap: 2 }, short: 0 });
+  expect(fill(52, UNITS(100, 4))).toEqual({ pays: { metal: 4, scrap: 32 }, short: 0 });
+  expect(fill(52, UNITS(100, 0))).toEqual({ pays: { scrap: 52 }, short: 0 });
+});
+
+test('settlement: without small change one more unit is taken, and what is missing is reported', () => {
+  expect(fill(52, UNITS(1, 100))).toEqual({ pays: { metal: 11, scrap: 1 }, short: 0 });
+  expect(fill(52, UNITS(10, 4))).toEqual({ pays: { metal: 4, scrap: 10 }, short: 22 });
+  expect(fill(52, { scrap: 51.9 * UNIT })).toEqual({ pays: { scrap: 51 }, short: 1 }); // whole units only
+});
+
+test('settlement: always covers a budget that the stock is worth, and wastes less than one unit', () => {
+  for (let eu = 1; eu < 60; eu++) {
+    for (let scrap = 0; scrap < 8; scrap++) {
+      for (let metal = 0; metal < 14; metal++) {
+        const { pays, short } = fill(eu, UNITS(scrap, metal));
+        const worth = scrap + 5 * metal;
+        expect(short).toBe(Math.max(0, eu - worth));
+        expect(euOf(pays)).toBeLessThan(eu - short + 5);
+        expect(euOf(pays)).toBeGreaterThanOrEqual(eu - short);
+      }
+    }
   }
+});
+
+test('settlement: a claim leaves enough scrap to build with, so nobody gets stuck', () => {
+  const kept = structureDef('smelter').cost.scrap!;
+  expect(settleEu(50, UNITS(60, 0))).toEqual({ pays: { scrap: 60 - kept }, short: 50 - (60 - kept) });
+  expect(settleEu(50, UNITS(50 + kept, 0))).toEqual({ pays: { scrap: 50 }, short: 0 });
+  expect(settleEu(50, UNITS(10, 10))).toEqual({ pays: { metal: 10 }, short: 0 });
+});
+
+test('settlement: a later product only needs a value', () => {
+  // Waste stands in for a manufactured good.
+  const config: ExpansionConfig = {
+    ...PLAIN, values: [...PLAIN.values, { resource: 'slag', eu: 40 }],
+  };
+  expect(fill(207, { ...UNITS(50, 50), slag: 4 * UNIT }, config)).toEqual({
+    pays: { slag: 4, metal: 9, scrap: 2 }, short: 0,
+  });
+});
+
+test('strain: a claim that takes half of the metal is heavy, a drain on scrap is not', () => {
+  const strain = (eu: number, held: Amounts) => strainOf(fill(eu, held), held);
+  expect(strain(50, UNITS(0, 21))).toBe('easy');
+  expect(strain(50, UNITS(0, 20))).toBe('heavy');
+  expect(strain(50, UNITS(50, 0))).toBe('easy');
+  expect(strain(50, UNITS(49, 0))).toBe('short');
+});
+
+test('a claim takes a mix of goods when it starts, and gives the same back when cancelled', () => {
+  const owner = base(['yard', ORIGIN, { scrap: 200, metal: 6 }]);
+  const hex = east(2);
+  const eu = claimEu(owner, hex);
+  const started = run(play(owner, { type: 'claim', hex }), 1);
+  const job = started.bots[0]!.job!;
+  expect(job.paid).toEqual(UNITS(eu - 30, 6));
+  expect(funds(started)).toEqual(UNITS(200 - (eu - 30), 0));
+  expect(funds(play(started, { type: 'cancel', job: job.id }))).toEqual(funds(owner));
+});
+
+test('the frontier is only land that can be claimed next', () => {
+  const state = base(['yard', ORIGIN, { metal: 100 }]);
+  const frontier = claimFrontier(state);
+  expect(frontier).toHaveLength(12); // the ring around the first 7 hexes
+  expect(frontier.every(({ hex }) => distance(ORIGIN, hex) === 2)).toBe(true);
+  expect(frontier.every(({ hex, eu }) => eu === claimEu(state, hex))).toBe(true);
+  // A claim in the queue leaves the frontier and opens what lies behind it.
+  const next = claimFrontier(play(state, { type: 'claim', hex: east(2) })).map(({ hex }) => hex);
+  expect(next).not.toContainEqual(east(2));
+  expect(next).toContainEqual(east(3));
 });
 
 // Deposits and Unreadable Signal
@@ -170,7 +221,7 @@ test('an unreadable signal gives nothing away and cannot be claimed', () => {
 
 test('a technology resolves signals only through a signal job, to what was always there', () => {
   const { map, hex } = gated();
-  const before: SimState = { ...createInitialState(7), map: reveal(map, hex, 1, []) };
+  const before: SimState = ownAll({ ...createInitialState(7), map: reveal(map, hex, 1, []) });
   const signal = { type: 'signal', hex } as const;
   // The refusal says no more than the panel does.
   expect(reasonFor(before, signal)).toBe(UNREADABLE_SIGNAL);
@@ -190,6 +241,14 @@ test('a technology resolves signals only through a signal job, to what was alway
   const early = reveal(map, hex, 1, ['electricity']);
   expect(survey(early, hex)).toEqual(survey(read.map, hex));
   expect(survey(reveal(early, hex, 1, []), hex).kind).toBe('known');
+});
+
+test('config can hide signals until better sensors scout the hex again', () => {
+  const { map, hex } = gated();
+  const hidden = reveal(map, hex, 1, [], 1);
+  expect(survey(hidden, hex)).toEqual({ kind: 'fog' });
+  for (const n of neighbors(hex)) if (terrainAt(map, n)) expect(survey(hidden, n).kind).toBe('known');
+  expect(survey(reveal(hidden, hex, 0, ['improved-sensors'], 1), hex)).toEqual({ kind: 'unreadable' });
 });
 
 test('a readable deposit can be claimed', () => {

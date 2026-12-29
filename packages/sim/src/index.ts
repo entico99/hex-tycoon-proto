@@ -6,6 +6,7 @@ export * from './resources.ts';
 export * from './terrain.ts';
 export * from './techs.ts';
 export * from './deposits.ts';
+export * from './recon.ts';
 export * from './structures.ts';
 export * from './corridors.ts';
 export * from './state.ts';
