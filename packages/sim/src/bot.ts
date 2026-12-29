@@ -27,6 +27,23 @@ function nextStep(state: SimState, from: Axial, to: Axial, rng: Rng): Axial {
   return closer[rng.nextUint32() % closer.length]!;
 }
 
+/**
+ * About how many ticks a bot still needs for its job, walk included. The walk is a guess: which of
+ * several equal ways it takes is only decided on the way.
+ */
+export function ticksLeft(state: SimState, bot: Bot): number {
+  if (!bot.job) return 0;
+  const site = jobSite(state, bot.job, []);
+  let ticks = bot.next ? botStepTicks(state, bot) - bot.stepTicks : 0;
+  let at = bot.next ?? bot.hex;
+  while (!equals(at, site)) {
+    const left = distance(at, site);
+    at = neighbors(at).find((n) => distance(n, site) < left && inMap(state.map, n))!;
+    ticks += botStepTicks(state, { ...bot, next: at });
+  }
+  return ticks + bot.job.remainingTicks;
+}
+
 /** Runs one bot: walk to its job, work on it, take the next one. Left-over ticks carry on. */
 function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState {
   const update = (from: SimState, change: Partial<Bot>): SimState => ({

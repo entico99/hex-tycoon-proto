@@ -1,8 +1,8 @@
 import {
   absorptionAt, applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
-  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobTicks, joinsAt, openJobs, powerGrids, quoteJob,
+  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, joinsAt, openJobs, powerGrids, quoteJob,
   powerRange, refusedGoods, reportPower, resourceDef, RESOURCES, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
-  survey, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
+  survey, ticksLeft, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type Job, type JobOrder, type Quote, type ResourceId, type SimState, type Structure,
   type StructureKind, type StructureStatus,
@@ -237,17 +237,40 @@ function describeBudget(state: SimState, hex: Axial): string[] {
   ];
 }
 
+/** How far a bot is with its job: the share of the work, and the time with the walk included. */
+function progress(state: SimState, job: Job): string | undefined {
+  const bot = state.bots.find((b) => b.job === job);
+  if (!bot) return undefined;
+  const percent = Math.floor(100 * (1 - job.remainingTicks / jobTicks(state, job, [])));
+  const walking = bot.next !== null || !equals(bot.hex, jobSite(state, job, []));
+  return `${Math.max(0, percent)}% done, ${walking ? 'bot on its way, ' : ''}about ${seconds(ticksLeft(state, bot))} left`;
+}
+
 function jobStatus(state: SimState, job: Job): string {
-  if (state.bots.some((b) => b.job === job)) return `in progress, ${seconds(job.remainingTicks)} of work left`;
+  const active = progress(state, job);
+  if (active) return active;
   const wait = waitOf(state, job);
   switch (wait.type) {
-    case 'planned': return 'planned, not started';
+    case 'planned': return 'planned, not started. Start the plan under Jobs';
     case 'next': return 'ready, waiting for the bot';
     case 'earlier-job': return 'waiting for an earlier job';
     case 'other-bot': return 'waiting for another bot to finish here';
     case 'materials': return `waiting for ${missingText(state, wait.quote)}`;
     case 'blocked': return wait.reason;
   }
+}
+
+/** Goods a waiting job lacks that no yard would take in, so waiting alone never brings them. */
+function unstoredGoods(state: SimState, job: Job): string[] {
+  const wait = waitOf(state, job);
+  if (wait.type !== 'materials') return [];
+  return entries(wait.quote.short).flatMap(([good]) => {
+    const isTaken = state.structures.some(
+      (s) => storesOneGood(s) && (s.stores === null || s.stores === good),
+    );
+    const { label } = resourceDef(good);
+    return isTaken ? [] : [`⚠ No Storage Yard stores ${label}. Link what makes ${label} to a yard of its own.`];
+  });
 }
 
 /** Why a bot stands still: the first job in the queue that only lacks materials decides. */
@@ -274,7 +297,7 @@ function describeJobs(state: SimState, actions: Actions): string[] {
   for (const { job } of state.bots) {
     lines.push(
       job
-        ? `Now: ${jobLabel(state, job)}, ${seconds(job.remainingTicks)} of work left`
+        ? `Now: ${jobLabel(state, job)}: ${jobStatus(state, job)}`
         : idleReason(state),
     );
     if (job) offerCancel(state, job, actions);
@@ -286,7 +309,9 @@ function describeJobs(state: SimState, actions: Actions): string[] {
     actions.command('Discard the plan', { type: 'discard' });
   }
   const next = TOOL_TIERS[state.tooling + 1];
-  if (next) actions.order(next.label, { type: 'retool' });
+  const retool = openJobs(state).find((j) => j.type === 'retool');
+  if (next && retool) actions.add(next.label, { type: 'retool' }, false, `Ordered: ${jobStatus(state, retool)}`);
+  else if (next) actions.order(next.label, { type: 'retool' });
   state.jobs.slice(0, JOBS_SHOWN).forEach((job, i) => {
     const label = jobLabel(state, job);
     lines.push(`${i + 1}. ${label}: ${jobStatus(state, job)}`);
@@ -373,7 +398,11 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   if (def.slots.some((s) => s.offers)) {
     actions.add('Link to…', { type: 'mode', mode: { type: 'link', from: id } }, true, 'New corridor');
   }
+  /** The upgrade of a corridor that is ordered, planned or under way. */
+  const upgradeOf = ({ id: corridor }: Corridor) =>
+    openJobs(state).find((j) => j.type === 'upgrade' && j.corridor === corridor);
   const describeCorridor = (corridor: Corridor, other: string) => {
+    const job = upgradeOf(corridor);
     const tier = CORRIDOR_TIERS[corridor.tier]!;
     const target = structureById(state, corridor.to)!;
     const refused = refusedGoods(state, corridor).map((r) => resourceDef(r).label).join(' and ');
@@ -382,19 +411,31 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
       : `the depot blocks ${refused}`;
     lines.push(
       `${other}: ${tier.label} ${rate(corridor.flow)} / ${rate(tier.capacity)} per s, ` +
-        CORRIDOR_STATUS[corridor.status] + (refused ? `, ${why}` : ''),
+        (job && corridor.status === 'limited' ? 'bottleneck' : CORRIDOR_STATUS[corridor.status]) +
+        (refused ? `, ${why}` : ''),
     );
+    if (job) {
+      const next = CORRIDOR_TIERS[corridor.tier + 1]!.label;
+      lines.push(`Upgrade to ${next}: ${jobStatus(state, job)}`, ...unstoredGoods(state, job));
+    }
   };
   for (const corridor of state.corridors.filter((c) => c.from === id)) {
     const name = structureName(state, corridor.to);
     describeCorridor(corridor, `→ ${name}`);
     const next = CORRIDOR_TIERS[corridor.tier + 1];
-    if (next) actions.order(`${next.label} → ${name}`, { type: 'upgrade', corridor: corridor.id });
+    const job = upgradeOf(corridor);
+    const upgrade = { type: 'upgrade', corridor: corridor.id } as const;
+    if (job) {
+      actions.add(`${next!.label} → ${name}`, upgrade, false, `Upgrade ordered: ${jobStatus(state, job)}`);
+      offerCancel(state, job, actions);
+    } else if (next) actions.order(`${next.label} → ${name}`, upgrade);
     actions.command(`Unlink → ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
   }
   for (const corridor of state.corridors.filter((c) => c.to === id)) {
     const name = structureName(state, corridor.from);
     describeCorridor(corridor, `← ${name}`);
+    const job = upgradeOf(corridor);
+    if (job) offerCancel(state, job, actions);
     actions.command(`Unlink ← ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
   }
   const incoming = state.corridors.some((c) => c.to === id);

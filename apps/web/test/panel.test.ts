@@ -65,8 +65,8 @@ test('the job list shows work, tools and the plan', () => {
   state = result.ok ? result.state : expect.unreachable();
   const { lines, actions } = describePanel(state, { ...NO_FOCUS, jobs: true }).view!;
   expect(lines).toEqual([
-    'Tools: Salvaged tools', 'Now: Build Salvage Extractor (1,0), 2.0 s of work left',
-    'Waiting: 0. Planned: 1.', '1. Claim (2,0): planned, not started',
+    'Tools: Salvaged tools', 'Now: Build Salvage Extractor (1,0): 0% done, bot on its way, about 2.5 s left',
+    'Waiting: 0. Planned: 1.', '1. Claim (2,0): planned, not started. Start the plan under Jobs',
   ]);
   expect(actions.map((a) => a.label)).toEqual([
     'Cancel: Build Salvage Extractor (1,0)', 'Start the plan', 'Discard the plan',
@@ -214,6 +214,47 @@ test('a yard shows the one good it stores, and can change once it is empty', () 
   const metal = press(state, at(0, 0), 'Store Metal');
   expect(describePanel(metal, at(0, 0)).view!.lines).toEqual(['Stores only Metal.', 'Metal: 0.0 / 200']);
   expect(press(metal, at(0, 0), 'Clear the choice')).toEqual(state);
+});
+
+test('an ordered upgrade shows its blocker, then its progress, and can be cancelled with a refund', () => {
+  // The only yard stores scrap, so no metal for the belt ever arrives.
+  const start = factory([['smelter', 0, 0]], [[1, 2]]);
+  const name = '→ Basic Smelter (0,0)';
+  const button = (s: SimState) => describePanel(s, at(0, -1)).view!.actions.find((a) => a.label === `Belt ${name}`)!;
+  const lines = (s: SimState, q = 0, r = -1) => describePanel(s, at(q, r)).view!.lines;
+  const cancel = `Cancel: Belt Storage Yard (0,-1) ${name}`;
+
+  let state = press(start, at(0, -1), `Belt ${name}`);
+  for (let i = 0; i < 100; i++) state = tick(state, 100, SEED);
+  expect(button(state)).toMatchObject({ enabled: false, detail: 'Upgrade ordered: waiting for Metal (0 / 1)' });
+  for (const [q, r] of [[0, -1], [0, 0]] as const) {
+    expect(lines(state, q, r)).toEqual(expect.arrayContaining([
+      'Upgrade to Belt: waiting for Metal (0 / 1)',
+      '⚠ No Storage Yard stores Metal. Link what makes Metal to a yard of its own.',
+    ]));
+    expect(press(state, at(q, r), cancel).jobs).toEqual([]);
+  }
+  // The corridor works on in the meantime.
+  expect(state.corridors[0]!.flow).toBeGreaterThan(0);
+
+  // Metal arrives: the bot pays, walks and works.
+  const withMetal = (s: SimState, metal: number): SimState => ({
+    ...s, structures: s.structures.map((x) => (x.id === 1 ? { ...x, stock: { ...x.stock, metal } } : x)),
+  });
+  state = tick(withMetal(state, UNIT), 100, SEED);
+  expect(state.jobs).toEqual([]);
+  expect(button(state).detail).toMatch(/^Upgrade ordered: 0% done, bot on its way, about \d\.\d s left$/);
+  const refunded = press(state, at(0, -1), cancel);
+  expect(refunded.structures[0]!.stock.metal).toBe(UNIT);
+  expect(refunded.bots[0]!.job).toBeNull();
+  const seen = new Set<string>();
+  while (state.bots[0]!.job) {
+    seen.add(button(state).detail!);
+    state = tick(state, 100, SEED);
+  }
+  expect([...seen].at(-1)).toBe('Upgrade ordered: 50% done, about 0.1 s left');
+  expect(state.corridors[0]!.tier).toBe(1);
+  expect(lines(state).join()).not.toContain('Upgrade to');
 });
 
 test('building on a corridor says beforehand what happens to it', () => {

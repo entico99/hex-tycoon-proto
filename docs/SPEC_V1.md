@@ -144,6 +144,8 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - The bot takes the first job that can start. A job that waits for land or materials is passed over and never holds up the others.
 - A job is paid when the bot starts it, so a base can be planned before the materials exist. Cancelling a started job refunds it in full, and a job that has not started has cost nothing.
 - Every waiting job says what it waits for, for example "waiting for Metal (3 / 15)", "waiting for EU (40 / 75)", an earlier job, or waste to clear. Each one can be moved to the front or cancelled.
+- An upgrade shows its blocker, or its progress and time left, on the corridor and on its button, with Cancel beside it. The corridor keeps working until the upgrade is done.
+- If no yard stores a good that a corridor upgrade waits for, the panel says so, because waiting alone would never bring it.
 - A job that can no longer happen is dropped and refunded.
 
 ### D19. More bots: one more job at a time, nothing else

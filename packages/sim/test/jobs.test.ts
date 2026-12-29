@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import {
   buildingAt, captureBlueprint, createInitialState, distance, equals, FLEET, funds, isSeen,
   JOB_PERCENT, JOB_TICK_MS, jobTicks, neighbors, newBot, openJobs, quoteJob, structureById,
-  structureDef, tick, TOOL_TIERS, toolTicks, UNIT, waitOf,
+  structureDef, tick, ticksLeft, TOOL_TIERS, toolTicks, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, Job, SimState, StructureKind } from '../src/index.ts';
 import { banked, base, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
@@ -320,4 +320,17 @@ test('a yard that waits to be moved keeps working, so it can earn what the move 
   // Longer corridors cost Scrap, and only this yard can take any in.
   const far = run(play({ ...start, map: ownAll(start).map }, { type: 'relocate', structure: 1, hex: { q: 1, r: -3 } }), 300);
   expect(far.structures[0]!.hex).toEqual({ q: 1, r: -3 });
+});
+
+test('the time a bot still needs counts down to zero, walk included', () => {
+  const start = ownAll(base(['yard', { q: 0, r: 0 }, { scrap: 60 }]));
+  let s = run(play(start, { type: 'build', kind: 'pylon', hex: { q: 3, r: 0 } }), 1);
+  // On a straight line there is only one way, so the guess is exact.
+  let left = ticksLeft(s, s.bots[0]!);
+  expect(left).toBeGreaterThan(20);
+  while (s.bots[0]!.job) {
+    s = run(s, 1);
+    expect(ticksLeft(s, s.bots[0]!)).toBe(--left);
+  }
+  expect(left).toBe(0);
 });
