@@ -1,10 +1,11 @@
+import { blockedByGoods, storesOneGood } from './accepts.ts';
 import type { Blueprint } from './blueprint.ts';
 import { sharedResources } from './corridors.ts';
 import { credit, isBank, refund } from './economy.ts';
 import { add, type Axial } from './hex.ts';
-import { blockedByWaste, checkJob, openJobs, pruneJobs, siteById } from './jobs.ts';
+import { blockedByWaste, checkJob, checkOrder, openJobs, pruneJobs, siteById } from './jobs.ts';
 import { resourceDef, sumAmounts, type ResourceId } from './resources.ts';
-import type { Job, SimState } from './state.ts';
+import type { Job, SimState, Structure } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
 import { structureById } from './world.ts';
 
@@ -39,7 +40,11 @@ export type Command =
       readonly structure: number;
       readonly resource: ResourceId;
       readonly allow: boolean;
-    };
+    }
+  /** Sets the one good a yard stores, or null for the first that arrives. It must hold no other. */
+  | { readonly type: 'assign'; readonly structure: number; readonly resource: ResourceId | null }
+  /** The player has seen that a corridor was cut here. */
+  | { readonly type: 'dismiss'; readonly structure: number };
 
 /** On refusal the state is unchanged and `reason` can be shown to the player. */
 export type CommandResult =
@@ -48,6 +53,10 @@ export type CommandResult =
 
 const ok = (state: SimState): CommandResult => ({ ok: true, state });
 const refuse = (reason: string): CommandResult => ({ ok: false, reason });
+
+const change = (state: SimState, structure: Structure, by: Partial<Structure>): SimState => ({
+  ...state, structures: state.structures.map((s) => (s === structure ? { ...s, ...by } : s)),
+});
 
 /** Adds a job to the queue. It is checked against the plan, and paid for when it starts. */
 function order(state: SimState, { staged = false, ...request }: JobOrder): CommandResult {
@@ -62,7 +71,7 @@ function order(state: SimState, { staged = false, ...request }: JobOrder): Comma
   } else {
     job = { ...base, ...request };
   }
-  const reason = checkJob(state, job, others);
+  const reason = checkJob(state, job, others) ?? checkOrder(state, job, others);
   if (reason !== undefined) return refuse(reason);
   return ok({ ...state, nextId: state.nextId + 1, jobs: [...state.jobs, job] });
 }
@@ -146,10 +155,24 @@ const HANDLERS: Handlers = {
       return refuse('It has no filter for that');
     }
     const others = structure.refuses.filter((r) => r !== resource);
-    const changed = { ...structure, refuses: allow ? others : [...others, resource].sort() };
-    return ok({
-      ...state, structures: state.structures.map((s) => (s === structure ? changed : s)),
-    });
+    return ok(change(state, structure, { refuses: allow ? others : [...others, resource].sort() }));
+  },
+
+  assign(state, { structure: id, resource }) {
+    const structure = structureById(state, id);
+    if (!structure) return refuse('That structure is gone');
+    const { slots } = structureDef(structure.kind);
+    const fits = resource === null || slots.some((s) => s.accepts && s.resource === resource);
+    if (!storesOneGood(structure) || !fits) return refuse('It cannot store that');
+    if (structure.stores === resource) return refuse('It does that already');
+    const goods = blockedByGoods(structure, resource);
+    return goods ? refuse(goods) : ok(change(state, structure, { stores: resource }));
+  },
+
+  dismiss(state, { structure: id }) {
+    const structure = structureById(state, id);
+    if (!structure?.cutOff) return refuse('Nothing was cut here');
+    return ok(change(state, structure, { cutOff: false }));
   },
 
   remove(state, { structure: id }) {

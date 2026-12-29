@@ -35,6 +35,13 @@ export interface Structure {
   readonly paid: Amounts;
   /** Goods it could take but should not. Only a depot has a filter (D22). */
   readonly refuses: readonly ResourceId[];
+  /**
+   * The one good that corridors may bring (D23). Null until the first arrives, and always null for
+   * structures that are not limited to one. Refunds may still leave other goods here.
+   */
+  readonly stores: ResourceId | null;
+  /** A corridor of it ran through a building in an older save and was cut (D24). Until it is linked again or the player saw it. */
+  readonly cutOff: boolean;
   /** Telemetry from the last tick. Nothing in the sim reads it. */
   readonly status: StructureStatus;
   /** Share of full speed in the last tick, 0 to 1000. */
@@ -45,7 +52,7 @@ export interface Structure {
 
 /**
  * `limited`: the corridor is the bottleneck. `blocked`: the far end has no room.
- * `filtered`: the far end refuses what there is.
+ * `filtered`: the far end refuses what there is, by its filter or because it stores another good.
  */
 export type CorridorStatus = 'idle' | 'flowing' | 'limited' | 'blocked' | 'filtered';
 

@@ -10,8 +10,6 @@ export interface EuValue {
    * even a corridor could be built, and the game could get stuck for good.
    */
   readonly keep?: number;
-  /** A new depot refuses it until the player allows it, so that it is never lost by accident. */
-  readonly startsBlocked?: boolean;
   /** A claim that takes at least this share of the stock, in percent, is marked as heavy. */
   readonly heavyPercent?: number;
 }
@@ -22,7 +20,7 @@ export interface EuValue {
  */
 export const EU_VALUES: readonly EuValue[] = [
   { resource: 'scrap', eu: 1, keep: 30 }, // enough for any first building
-  { resource: 'metal', eu: 5, startsBlocked: true, heavyPercent: 50 },
+  { resource: 'metal', eu: 5, heavyPercent: 50 },
 ];
 
 /** Whole units a Storage Yard keeps back from depots and claims. */

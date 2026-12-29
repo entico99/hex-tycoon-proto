@@ -10,6 +10,8 @@ export * from './recon.ts';
 export * from './eu.ts';
 export * from './structures.ts';
 export * from './corridors.ts';
+export * from './accepts.ts';
+export * from './crossings.ts';
 export * from './state.ts';
 export * from './world.ts';
 export * from './expansion.ts';

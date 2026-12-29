@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  claimEu, createInitialState, deserialize, EU_VALUES, funds, reserveOf, resourceDef, serialize,
+  claimEu, createInitialState, deserialize, EU_VALUES, funds, refusedGoods, reserveOf, resourceDef, serialize,
   structureById, structureDef, UNIT,
 } from '../src/index.ts';
 import type { Command, SimState } from '../src/index.ts';
@@ -28,7 +28,7 @@ test('a depot turns whatever a corridor brings into EU at once, and holds nothin
 
 test('every good is worth its own EU', () => {
   const start = empty(base(['yard', YARD, { metal: 20 }], ['depot', HOME]));
-  const s = run(play(link(start, 1, 2, 2), allow(2)), 5 * SECOND);
+  const s = run(link(start, 1, 2, 2), 5 * SECOND);
   expect(eu(s)).toBe(20 * 5);
   expect(funds(s).metal).toBe(0);
 });
@@ -55,7 +55,7 @@ test('removing or moving a depot never costs EU, even with none left', () => {
   const order = play(s, allow(2, 'scrap', false), { type: 'relocate', structure: 2, hex: WEST });
   const moved = settle(order);
   expect(moved.expansion).toEqual(before);
-  expect(structureById(moved, 2)).toMatchObject({ hex: WEST, refuses: ['metal', 'scrap'] });
+  expect(structureById(moved, 2)).toMatchObject({ hex: WEST, refuses: ['scrap'] });
 });
 
 test('conversion cannot be undone: no refund ever returns the goods', () => {
@@ -74,7 +74,7 @@ test('waste has no EU value and cannot reach a depot', () => {
   expect(slots).toEqual(EU_VALUES.map((v) => v.resource));
 
   const start = empty(base(['smelter', WEST, { slag: 20 }], ['depot', HOME], ['yard', YARD], ['processor', NEAR]));
-  const s = run(play(link(start, 1, 2), allow(2)), 10 * SECOND);
+  const s = run(link(start, 1, 2), 10 * SECOND);
   expect(eu(s)).toBe(0);
   expect(units(s, 1, 'slag')).toBe(19); // only the trickle
   expect(reasonFor(s, { type: 'remove', structure: 1 })).toBe('Must be empty of Waste first');
@@ -82,13 +82,15 @@ test('waste has no EU value and cannot reach a depot', () => {
   expect(reasonFor(s, { type: 'filter', structure: 2, resource: 'slag', allow: true })).toMatch(/no filter/);
 });
 
-test('a new depot refuses metal until the player allows it, and can refuse scrap too', () => {
+test('a new depot takes everything but waste, and the player can block a good', () => {
   const built = settle(play(createInitialState(SEED), { type: 'build', kind: 'depot', hex: HOME }));
-  expect(built.structures[1]!.refuses).toEqual(['metal']);
+  expect(built.structures[1]!.refuses).toEqual([]);
 
   const start = empty(link(base(['yard', YARD, { metal: 50 }], ['depot', HOME]), 1, 2));
-  const blocked = run(start, 5 * SECOND);
+  expect(eu(run(start, 2 * SECOND))).toBe(15);
+  const blocked = run(play(start, allow(2, 'metal', false)), 5 * SECOND);
   expect(eu(blocked)).toBe(0);
+  expect(refusedGoods(blocked, blocked.corridors[0]!)).toEqual(['metal']);
   expect(blocked.corridors[0]).toMatchObject({ status: 'filtered', flow: 0 });
 
   const open = run(play(blocked, allow(2)), 2 * SECOND);
@@ -113,7 +115,7 @@ test('a yard keeps its 30 scrap from any number of depots, but not from other bu
 
 test('the bank and the filters survive a save, and the game goes on the same', () => {
   const s = run(play(
-    link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['depot', HOME]), 1, 2), allow(2),
+    link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['depot', HOME]), 1, 2), allow(2, 'metal', false),
     { type: 'claim', hex: { q: 2, r: 0 } },
   ), 7);
   expect(s.bots[0]!.job!.paidEu).toBeGreaterThan(0);

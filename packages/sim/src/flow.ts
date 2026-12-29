@@ -1,3 +1,4 @@
+import { takes } from './accepts.ts';
 import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
 import { reserveOf } from './eu.ts';
 import { UNIT, type ResourceId } from './resources.ts';
@@ -48,6 +49,31 @@ const groupBy = (lanes: readonly Lane[], key: 'source' | 'target') => {
 };
 
 /**
+ * A yard with no good of its own settles on the first one that a corridor can bring: from the
+ * oldest corridor, and in RESOURCES order if that one has several (D23).
+ */
+function settleStores(
+  structures: readonly Structure[],
+  corridors: readonly Corridor[],
+  packed: ReadonlySet<number>,
+): readonly Structure[] {
+  const isOpen = (s: Structure) =>
+    s.stores === null && structureDef(s.kind).singleItem === true && !packed.has(s.id);
+  if (!structures.some(isOpen)) return structures;
+  const byId = new Map(structures.map((s) => [s.id, s]));
+  return structures.map((s) => {
+    if (!isOpen(s)) return s;
+    for (const c of corridors) {
+      if (c.to !== s.id) continue;
+      const source = byId.get(c.from)!;
+      const first = sharedResources(source.kind, s.kind, c.channel).find((r) => source.stock[r]! > 0);
+      if (first) return { ...s, stores: first };
+    }
+    return s;
+  });
+}
+
+/**
  * Moves cargo along every corridor at once. All corridors see the stock from before the move,
  * so nothing crosses two corridors in one tick and the order of corridors gives no advantage.
  * Splits are even at the source, merges are even at the target.
@@ -60,6 +86,7 @@ export function runCorridors(
   packed: ReadonlySet<number> = new Set(),
 ): { structures: readonly Structure[]; corridors: readonly Corridor[] } {
   if (corridors.length === 0) return { structures, corridors };
+  structures = settleStores(structures, corridors, packed);
 
   const byId = new Map(structures.map((s) => [s.id, s]));
   const key = (id: number, resource: ResourceId) => `${id}:${resource}`;
@@ -81,7 +108,7 @@ export function runCorridors(
       return {
         corridor, source: key(c.from, resource), target: key(c.to, resource),
         reserve: guarded ? reserveOf(resource) * UNIT : 0,
-        refused: to.refuses.includes(resource),
+        refused: !takes(to, resource),
       };
     }),
   );

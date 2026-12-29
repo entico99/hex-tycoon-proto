@@ -1,6 +1,6 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, neighbors,
-  structureDef, survey,
+  resourceDef, structureDef, survey,
   jobSite, openJobs, siteById,
   type Axial, type Bot, type CorridorStatus, type SimState, type Strain, type StructureKind,
   type StructureStatus,
@@ -85,6 +85,9 @@ const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
   packed: '↷',
 };
 
+/** A corridor was cut here. */
+const CUT_BADGE = '×';
+
 /** Below this zoom the map is an overview of flows. Above it, structures and bot get detail. */
 export const DETAIL_ZOOM = 0.7;
 const MAX_PIXEL_RATIO = 2;
@@ -142,8 +145,8 @@ const buildCells = (state: SimState): Cell[] => {
 /** Everything drawn that is not the map. Stock levels are not drawn, so they are left out. */
 const picture = ({ structures, corridors, bots, jobs }: SimState): string =>
   JSON.stringify([
-    structures.map((s) => [s.id, s.hex, s.status, s.venting]),
-    corridors.map((c) => [c.id, c.tier, c.status, c.flow]),
+    structures.map((s) => [s.id, s.hex, s.status, s.venting, s.stores, s.cutOff]),
+    corridors.map((c) => [c.id, c.from, c.to, c.tier, c.status, c.flow]),
     bots.map((b) => [b.hex, b.next, b.stepTicks, b.job?.id]),
     jobs.map((j) => [j.id, j.staged]),
   ]);
@@ -380,16 +383,18 @@ export function createRenderer(
   }
 
   function drawStructures({ structures }: SimState, detail: boolean) {
-    for (const { hex, kind, status, venting } of structures) {
+    for (const { hex, kind, status, venting, stores, cutOff } of structures) {
       const center = hexToWorld(hex);
       drawStructure(kind, center, detail);
       if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
-      const badge = venting ? BADGES['waste-full'] : BADGES[status];
+      // What a yard stores, so that a route can be read off the map.
+      if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8);
+      const badge = venting ? BADGES['waste-full'] : cutOff ? CUT_BADGE : BADGES[status];
       if (!badge) continue;
       const at = { x: center.x + HEX_SIZE * 0.5, y: center.y - HEX_SIZE * 0.4 };
       ctx.beginPath();
       ctx.arc(at.x, at.y, detail ? 7 : 12, 0, 2 * Math.PI);
-      ctx.fillStyle = venting ? theme.warning : theme.structure;
+      ctx.fillStyle = venting || cutOff ? theme.warning : theme.structure;
       ctx.strokeStyle = theme.structureOutline;
       ctx.lineWidth = 1.5;
       ctx.fill();

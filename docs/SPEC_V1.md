@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D22 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 to D22 are built; D19 is configuration only. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units. Two details are open, see "Open decisions". Ecology (D3, D8, D9) comes later.
+Marcin decided D1 to D24 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 to D24 are built; D19 is configuration only. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units. No detail is open. Ecology (D3, D8, D9) comes later.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -96,7 +96,7 @@ Marcin decided D1 to D22 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 to D22
 - A building can only be removed once its waste is gone. The panel shows how much is left and about how long it will take.
 - The player can unlink incoming corridors from the same panel, so that no new waste is made.
 - Moving a building follows the same rule. The move cannot be ordered while the building holds waste.
-- A building that is ordered to move stops working and takes no more deliveries, so it cannot fill up with waste again. A move that is only planned changes nothing.
+- Once a move can start, the building stops working and takes no more deliveries, so it cannot fill up with waste again. While the move still waits for land or materials, the building works on, because it may be what brings them. A move that is only planned changes nothing.
 - A moved building keeps its goods and its corridors. The player pays only what longer corridors add.
 - Removing and unlinking are instant and need no bot, so a stuck factory can always be freed.
 - A misplaced building can be undone for a full refund as long as it has made or received no waste.
@@ -113,7 +113,8 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 | 3. Land and deposit | A multiplier per terrain and deposit. A deposit can also need a technology (D16) |
 
 - Nothing demands a certain good or technology. Far land simply has a large budget, which is easier to fill with better goods. The earlier technology gate by distance is gone.
-- The budget is taken from the bank in one go when the bot starts the claim. Until then the claim waits, for example "waiting for EU (40 / 75)". Cancelling a started claim puts its EU back. **TBD 1** below.
+- The budget is taken from the bank in one go when the bot starts the claim. Until then the claim waits, for example "waiting for EU (40 / 75)". Cancelling a started claim puts its EU back.
+- Only the bank pays. Goods in storage are never spent on land.
 - The inspector shows the budget, what the bank gives and the EU that remain.
 - Everything is data: `EXPANSION` in `expansion.ts`, `EU_VALUES` in `eu.ts`, `claimPercent` in `terrain.ts` and `deposits.ts`.
 
@@ -173,9 +174,29 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - A depot holds nothing. It can be removed or moved at any time without losing EU, and the bank stays usable with no depot at all.
 - Conversion is final. EU never turn back into goods.
 - Waste has no EU value, so a depot is no way around the trickle (D10, D11) or the removal rule (D14).
-- Each depot can allow or block each good. A new depot starts with Metal blocked, so that Metal for upgrades is never sunk by accident. **TBD 2** below.
-- A Storage Yard never gives its last 30 Scrap to depots, so there is always enough for a first building. Other buildings may still use it.
+- A new depot takes every good that has an EU value. The player can block and allow each good per depot. A corridor that brings a blocked good says so at both ends.
+- A Storage Yard never gives its last 30 Scrap to depots, so there is always enough for a first building. The reserve applies to depots only: building, linking and other buildings may still use it, so it never holds up clearing waste or restarting a stalled base.
 - Several depots work side by side. Only corridors limit how fast goods arrive.
+
+### D23. Storage Yard: one kind of goods
+
+- A Storage Yard stores one good. A new yard settles on the first good that arrives, from its oldest corridor. The first yard of a region stores Scrap.
+- It keeps that choice when it runs empty. The player can set another good, or clear the choice, once the yard holds nothing else. So a yard never mixes goods by choice.
+- A corridor that could carry nothing because of this is refused, with the reason. An existing one stops and says why.
+- Refunds go to the yard for that good, then to a yard that is still free, then to the oldest yard. So a yard can hold a little of another good. It can be spent or sent on, and no corridor adds to it.
+- A yard for several goods is a later, higher tier (Parking Lot).
+- Why: a route and its bottleneck can be read off the map.
+
+### D24. No corridor runs through a building
+
+- A corridor is a straight line. It crosses the hexes whose inside it runs through. A line that only follows an edge crosses neither hex.
+- A building placed or moved onto a corridor joins it if goods can pass: `A -> B` becomes `A -> C` and `C -> B`. Both halves keep direction and tier. The length stays the same, so nothing is paid or refunded, and what was paid is divided by length.
+- If goods cannot pass there, for example at a depot, the building or the move is refused until the player unlinks the corridor. The button names the corridor. Nothing the player builds ever cuts one.
+- The build button says beforehand how many corridors it joins.
+- If a yard settles on another good while the building goes up, the corridor is still joined, and the half that no longer fits stops and says why.
+- If joining would double a corridor, the better tier stays and the other is refunded.
+- A new corridor, or one that a move would drag along, cannot be ordered across a building that is there or planned.
+- Order is fixed: oldest corridor first, then the nearest building on its way. Older saves are cleared the same way when they load. A corridor there that cannot be joined is cut: its price comes back in full, and both ends show a warning until they are linked again or the player hides it.
 
 ## Phase 1 rules and numbers
 
@@ -185,7 +206,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 |---|---|---|
 | Salvage Extractor | Free | 2 Scrap per second, on Scrap Fields only |
 | Basic Smelter | 30 Scrap | 2 Scrap into 1 Metal and 0.5 Waste per second |
-| Storage Yard | 20 Scrap | Holds 200 of each; what it holds pays for everything |
+| Storage Yard | 20 Scrap | Holds 200 of one good; what it holds pays for everything but land |
 | Basic Waste Processor | Free | Removes 0.05 Waste per second |
 | Exploration Depot | 20 Scrap | Turns goods into EU as fast as corridors bring them |
 
@@ -228,15 +249,23 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 
 New ones go here, marked TBD, with two options and a recommendation. The option that is built stays until Marcin decides.
 
-### TBD 1. What a claim may be paid from (D15, D22)
+None at the moment.
 
-- **A. The EU bank only** (built, recommended). A depot is needed before the first claim. Goods in storage are never spent on land without the player sending them.
-- **B. The bank first, then goods from storage.** The first claims need no depot. A claim can then take Metal that was meant for upgrades, though never the last 30 Scrap. One setting turns this on: `EXPANSION.storagePays`.
+## Parked for v2 and Phases 2 to 3
 
-### TBD 2. What a new depot takes (D22)
+Marcin's direction from 2026-12-29. None of it is built, and none of it changes a Phase 1 rule. Where it differs from D1, D5 or D7, those stay in force until Marcin replaces them.
 
-- **A. Metal starts blocked** (built, recommended). Nothing valuable is lost by accident, but a new corridor from a smelter does nothing until the player allows Metal.
-- **B. Everything starts allowed.** Works at once, but a corridor from a yard drains all its Metal unless the player blocks it.
+- **Hex belts and ports**
+  - Belts that occupy tiles: straight pieces and bends only, one way in and one way out.
+  - Buildings connect explicitly to buildings, through ports on six sides with several inputs and outputs.
+  - Routing parts from research: mergers, splitters, sorters, later logic gates.
+  - Easy rotation, and blueprints to copy and paste.
+- **Smelters with several inputs**: ore plus coal or another fuel.
+- **Connector tiers** told apart by silhouette and colour: Gray, Green, Blue, Purple. Late in the game, shuttles flown by logistics bots.
+- **Separate research branches** for machine speed and efficiency, and for logistic throughput.
+- **Buildings on several hexes**, in the distant future: placed by an anchor hex, with a ghost preview.
+- **Phase 2, the loop of five channels**: power, liquids and gases, physical waste, ecology that spreads, lenses that show each flow, and absorption weighted by ecology with a floor above zero (option B of D11).
+- **Storage for several goods**, as a higher tier of logistics building (D23).
 
 ## Technical defaults (easy to change, no decision needed now)
 
@@ -251,4 +280,4 @@ New ones go here, marked TBD, with two options and a recommendation. The option 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. A Phase 0 save keeps its clock and gets a new region from its seed.
