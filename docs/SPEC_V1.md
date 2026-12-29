@@ -7,12 +7,12 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 - Grounded, near-present post-apocalyptic salvage. No combat.
 - Runs in the browser, as an installable PWA, and on phones and tablets through Capacitor.
 - Low-burn 2D.
-- Five channels: Solids, Liquids/Gases, Power, Waste, Ecology. The first four are transported; Ecology is a field on the map (D3).
+- Five channels: Solids, Liquids/Gases, Power, Waste, Ecology. Solids, liquids and waste travel through corridors, Power spreads through pylons (D25), and Ecology is a field on the map (D3).
 - Builder: a non-human, six-legged salvage and construction bot, inspired by Rocky from *Project Hail Mary*. Its legs align with the six hex edges.
 
 ## Decided
 
-Marcin decided D1 to D24 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 to D24 are built; D19 is configuration only. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units. No detail is open. Ecology (D3, D8, D9) comes later.
+Marcin decided D1 to D25 on 2026-12-29, and the scope of D27. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -32,6 +32,7 @@ Marcin decided D1 to D24 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 to D24
 
 - Ecology is a value on the map that buildings raise or lower. It spreads to neighbours (diffusion).
 - Scrubbers, wetlands and prevailing drift shift it.
+- Buildings change it only while they work. Stored waste does not, so the venting flag stays information only (D2).
 - It never travels through a corridor and is never held in an inventory. Code that moves cargo must select transported channels from channel data, not by checking for the id `ecology`.
 - The value is stored per hex (D8), and drift is fixed per region (D9).
 - Why: it is a condition of a place, and it keeps the other four channels clean.
@@ -73,12 +74,11 @@ Marcin decided D1 to D24 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 to D24
 - The environment also absorbs a trickle of waste. D11 defines it.
 - Both must stay too slow to replace real recycling. The rates are data.
 
-### D11. Environmental absorption: a constant trickle
+### D11. Environmental absorption: a trickle
 
-- Waste held by a building shrinks at the same slow rate everywhere. The rate is data and is never zero.
-- It has no effect on ecology and does not depend on it.
+- Waste held by a building shrinks at a slow rate. The rate is data and is never zero.
+- Phase 1 had the same rate everywhere. Since Phase 2 it depends on ecology (D26). It has no effect on ecology.
 - Why: it guarantees a way out of every waste deadlock.
-- Absorption weighted by ecology, with a floor above zero, is in the Parking Lot for Phase 2 or later.
 
 ### D12. Claiming: no beacon, only touching land
 
@@ -89,7 +89,7 @@ Marcin decided D1 to D24 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 to D24
 ### D13. Basic Waste Processor: in Phase 1
 
 - It is the fifth Phase 1 structure, with a placeholder shape. Waste reaches it through its own corridor (D5).
-- It only removes waste. Recycling waste into something useful, and any effect on ecology, wait for Phase 2.
+- It only removes waste. The Recycler (D27) turns waste into something useful.
 
 ### D14. Removing a building that holds waste: blocked
 
@@ -198,9 +198,33 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - A new corridor, or one that a move would drag along, cannot be ordered across a building that is there or planned.
 - Order is fixed: oldest corridor first, then the nearest building on its way. Older saves are cleared the same way when they load. A corridor there that cannot be joined is cut: its price comes back in full, and both ends show a warning until they are linked again or the player hides it.
 
-## Phase 1 rules and numbers
+### D25. Power: local pylons with a ring
 
-All numbers are placeholders for balancing. They live in `structures.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
+- A Power Pylon serves every building within 2 hexes. The map shows the ring.
+- Pylons whose rings can meet, up to 4 hexes apart, join by overhead wire without an order or a price. Wires are drawn, and an early tangle is accepted. They cross anything.
+- Joined pylons form one grid. No hex is ever in two grids.
+- Power is made and used in the same tick. It is never stored, carried by a corridor or turned into EU.
+- In a shortage every user in the grid slows by the same share. Nothing breaks. With more power than needed, every maker slows by the same share and burns only that.
+- No Phase 1 building needs power, and the Scrap Burner needs none either, so a base can always start again.
+- For power this replaces D1, D3 and D5, which had it travel through corridors.
+- Distributed grids and underground lines are later unlocks (Parking Lot).
+
+### D26. Absorption follows ecology
+
+- Waste held by a building shrinks at 50% of the normal rate on the worst land, 100% on neutral land and 150% on the best. The floor is never zero, so every waste deadlock still clears by itself.
+- That is the only effect of ecology for now. It never damages a building or slows one directly.
+- Land slowly returns to neutral. The drift carries dirt out of the region at its edge.
+
+### D27. Water: minimal, for recycling and restoring land
+
+- Water uses the corridors that already exist (D1, D5). There is no pipe system of its own.
+- Its first uses are the Recycler, which turns waste, water and power into Scrap, and the Wetland, which raises ecology.
+- A Recycler returns less Scrap than its power costs, so no loop makes Scrap from nothing. That Scrap is an ordinary good, and a depot takes it.
+- A pipe network, bypasses, overpasses, freezing and mechanical transport are in the Parking Lot.
+
+## Rules and numbers
+
+All numbers are placeholders for balancing. They live in `structures.ts`, `ecology.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
 
 | Structure | Cost | Does |
 |---|---|---|
@@ -209,6 +233,19 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 | Storage Yard | 20 Scrap | Holds 200 of one good; what it holds pays for everything but land |
 | Basic Waste Processor | Free | Removes 0.05 Waste per second |
 | Exploration Depot | 20 Scrap | Turns goods into EU as fast as corridors bring them |
+| Scrap Burner | 20 Scrap | 1 Scrap into 4 Power and 0.2 Waste per second |
+| Power Pylon | 10 Scrap | Shares power within 2 hexes |
+| Water Pump | 20 Scrap | 1 Power into 2 Water per second, on any land |
+| Recycler | 20 Scrap, 10 Metal | 0.5 Waste, 1 Water and 1 Power into 0.25 Scrap per second |
+| Wetland | 20 Scrap | Uses 1 Water per second |
+
+| Ecology | Value |
+|---|---|
+| Scale | 0 to 100 points per hex, 50 at the start |
+| Smelter, Scrap Burner, Wetland at full speed | -0.6, -1.0 and +1.5 points per second on their own hex |
+| Spreading | 1% of the difference to each neighbour per second |
+| Drift | 0.5% to 1.5% per second to one neighbour, set by the seed |
+| Recovery | 0.2% of the way back to 50 per second |
 
 | Corridor tier | Per second | Cost per hex of length |
 |---|---|---|
@@ -220,7 +257,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 |---|---|---|
 | Link, or upgrade a corridor | 4 per hex of length | 50% |
 | Move a building | Its build time | 50% |
-| Build | Extractor 20, smelter 40, yard 30, processor 30, depot 40 | 100% |
+| Build | Extractor 20, smelter 40, yard 30, processor 30, depot 40, burner 40, pylon 20, pump 30, recycler 40, wetland 40 | 100% |
 | Scout | 5 | 100% |
 | Improve tools | 30 | 100% |
 | Claim | 20 | 150% |
@@ -235,7 +272,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 - The walk to a scout or re-scan job takes at most 60 ticks in total.
 - Walking one hex takes 4 ticks on Ash Flat, 6 on Scrap Field and 9 on Basalt Rock. Tools shorten this too.
 
-- The trickle (D11) removes 0.1 Waste per second from every building that holds waste. A full smelter therefore runs at 20% speed, or 50% with one processor linked.
+- The trickle (D11) removes 0.1 Waste per second on neutral land from every building that holds waste. A full smelter there runs at 20% speed, or 50% with one processor linked.
 - Terrain sets the walking time and scales the claim price: Ash Flat 100%, Scrap Field 150%, Basalt Rock 80%.
 - EU of one unit: Scrap 1, Metal 5.
 - Distance curve, where x is the distance beyond 2: 50 + 2.5x + 0.45x² EU.
@@ -251,7 +288,7 @@ New ones go here, marked TBD, with two options and a recommendation. The option 
 
 None at the moment.
 
-## Parked for v2 and Phases 2 to 3
+## Parked for v2 and Phase 3
 
 Marcin's direction from 2026-12-29. None of it is built, and none of it changes a Phase 1 rule. Where it differs from D1, D5 or D7, those stay in force until Marcin replaces them.
 
@@ -264,7 +301,8 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 - **Connector tiers** told apart by silhouette and colour: Gray, Green, Blue, Purple. Late in the game, shuttles flown by logistics bots.
 - **Separate research branches** for machine speed and efficiency, and for logistic throughput.
 - **Buildings on several hexes**, in the distant future: placed by an anchor hex, with a ghost preview.
-- **Phase 2, the loop of five channels**: power, liquids and gases, physical waste, ecology that spreads, lenses that show each flow, and absorption weighted by ecology with a floor above zero (option B of D11).
+- **Power**: distributed grids and underground lines (D25).
+- **Water**: a pipe network with its own routing, bypasses and overpasses, freezing, mechanical transport (D27).
 - **Storage for several goods**, as a higher tier of logistics building (D23).
 
 ## Technical defaults (easy to change, no decision needed now)
@@ -280,4 +318,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Power grids are not saved, because they follow from where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.
