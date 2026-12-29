@@ -487,9 +487,17 @@ export function createRenderer(
     const isTwoWay = corridors.some((c) => c.from === to && c.to === from);
     const hub = structures.find((s) => (s.id === from || s.id === to) && structureDef(s.kind).storageSlots);
     if (isTwoWay && hub) {
-      const edge = edgeMiddle(portsOf(current, hub.id).byCorridor.get(id)!);
-      const off = edge.y * Math.cos(angle) - edge.x * Math.sin(angle);
-      const step = Math.abs(off) < 1 ? 0 : Math.sign(off) * HEX_SIZE * 0.2;
+      const { byCorridor } = portsOf(current, hub.id);
+      /** Which side of the straight line the hub's side for a corridor is on. */
+      const offLine = (corridor: number): number => {
+        const edge = edgeMiddle(byCorridor.get(corridor)!);
+        const off = edge.y * Math.cos(angle) - edge.x * Math.sin(angle);
+        return Math.abs(off) < 1 ? 0 : Math.sign(off);
+      };
+      const back = corridors.find((c) => c.from === to && c.to === from)!;
+      const isNewer = corridors.some((c) => c.id < id && c.from === from && c.to === to);
+      // A third one, for waste, goes where the way back is not.
+      const step = (offLine(id) || (isNewer ? -offLine(back.id) : 0)) * HEX_SIZE * 0.2;
       return { x: -Math.sin(angle) * step, y: Math.cos(angle) * step };
     }
     const twin = corridors.find((c) => c.id !== id && c.from === from && c.to === to);
@@ -577,8 +585,11 @@ export function createRenderer(
       const [a, b] = [hexToWorld(hexes.get(from)!), hexToWorld(hexes.get(to)!)];
       // Clear of a corridor that runs the other way: its label goes to its own side.
       const side = sideStep(current, corridor, Math.atan2(b.y - a.y, b.x - a.x));
+      // Between neighbours on both sides, the only free place is on the corridor itself.
+      const isMiddle = !side.x && !side.y && corridors.some((c) => c.from === to && c.to === from);
+      const labelStep = side.y ? side.y * 2.2 : isMiddle ? 0 : -13;
       const rate = `${flowPrefix(channel)}${shownFlow(flow)}/${CORRIDOR_TIERS[tier]!.capacity / 1000}`;
-      text(rate, (a.x + b.x) / 2 + side.x * 2, (a.y + b.y) / 2 + (side.y ? side.y * 2.2 : -13), 8, theme.corridor[status]);
+      text(rate, (a.x + b.x) / 2 + side.x * 2, (a.y + b.y) / 2 + labelStep, 8, theme.corridor[status]);
     }
   }
 

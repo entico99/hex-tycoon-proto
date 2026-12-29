@@ -35,7 +35,7 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - What a player may know about a hex comes only from `survey`. Never show the type or the technology of an unreadable deposit (D16).
 - Sim state is plain JSON. If its shape changes, raise `SAVE_VERSION`, add a migration and test it with an old save.
 - If the recorded value in `determinism.test.ts` changes, sim behaviour changed. Update it only on purpose.
-- Ids are older than some names: `smelter` is the Grinder `metal` is Components (D29), `depot` is the Exploration Depot and `hub` is the Supply Depot. Keep the ids, saves use them.
+- Ids are older than some names: `smelter` is the Grinder, `metal` is Components (D29), `depot` is the Exploration Depot and `hub` is the Supply Depot. Keep the ids, saves use them.
 - Gameplay content is data (see `STRUCTURES`, `CORRIDOR_TIERS`, `TERRAINS`, `DEPOSITS`, `EXPANSION`, `EU_VALUES`, `JOB_PERCENT`, `TOOL_TIERS`, `RECON_TIERS`, `ECOLOGY`, `TECHS`, `CORE`), not `if` chains on ids.
 - Do not resolve a TBD yourself. Give Marcin two options worded to paste to Gemini, and wait for the answer.
 - Anything outside the current phase goes in the Parking Lot in `docs/PLAN.md`, not into code.

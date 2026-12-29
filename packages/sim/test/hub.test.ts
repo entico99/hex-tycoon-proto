@@ -108,9 +108,38 @@ test('a link says which channel it is for, and a pair can have one for goods and
   expect(both.corridors.map((c) => c.channel)).toEqual(['waste', 'solids']);
   expect(reasonFor(both, order('waste'))).toBe('Already linked');
   expect(reasonFor(s, { type: 'link', from: 3, to: 1, channel: 'waste' })).toBe('Storage Yard takes nothing from here');
-  expect(reasonFor(both, { type: 'link', from: 3, to: 2 })).toBe('Already linked the other way. Corridors run one way');
   // A copy keeps both channels.
   expect(captureBlueprint(both, HOME, 1).links.map((l) => l.channel)).toEqual(['waste', 'solids']);
+});
+
+test('one depot serves a whole Grinder loop: Scrap out, Components and waste back', () => {
+  const start = base(['yard', NORTH, { scrap: 100 }], ['smelter', WEST], ['hub', HOME, { scrap: 100 }]);
+  const orders: Command[] = [
+    { type: 'link', from: 3, to: 2, channel: 'solids' }, { type: 'link', from: 2, to: 3, channel: 'solids' },
+    { type: 'link', from: 2, to: 3, channel: 'waste' },
+  ];
+  for (const list of [orders, [...orders].reverse()]) {
+    const linked = settle(play(start, ...list));
+    expect(linked.corridors).toHaveLength(3);
+    for (const order of orders) expect(reasonFor(linked, order)).toBe('Already linked');
+    expect(portsOf(linked, 3).sides.filter((s) => s !== null)).toEqual(['out', 'in']);
+    const s = run(linked, 120 * SECOND);
+    expect(units(s, 3, 'scrap')).toBe(0);
+    expect(units(s, 3, 'metal')).toBeCloseTo(50, 3);
+    expect(units(s, 3, 'slag')).toBeGreaterThan(10);
+    // Each one is a corridor of its own.
+    expect(play(linked, { type: 'unlink', corridor: linked.corridors[0]!.id }).corridors).toHaveLength(2);
+    expect(captureBlueprint(linked, HOME, 1).links).toHaveLength(3);
+    expect(deserialize(serialize(linked, SEED)).state).toEqual(linked);
+  }
+});
+
+test('a way back is refused where goods could go in a circle, and between other buildings', () => {
+  const REFUSED = 'Already linked the other way. Corridors run one way';
+  const s = base(['hub', HOME], ['hub', WEST], ['yard', EAST], ['smelter', NORTH_EAST]);
+  expect(reasonFor(link(s, 1, 2), { type: 'link', from: 2, to: 1 })).toBe(REFUSED);
+  expect(reasonFor(link(s, 1, 3), { type: 'link', from: 3, to: 1 })).toBe(REFUSED);
+  expect(reasonFor(link(s, 3, 4), { type: 'link', from: 4, to: 3 })).toBe(REFUSED);
 });
 
 test('sides: what comes in sets the side it arrives at to IN, what goes out sets one to OUT', () => {

@@ -1,4 +1,5 @@
 import { blockedByGoods, linkGoods, type Keeps } from './accepts.ts';
+import type { ChannelId } from './channels.ts';
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, corridorCost, sharedResources } from './corridors.ts';
 import { firstInTheWay, groundInTheWay, resolveCrossings } from './crossings.ts';
@@ -260,6 +261,18 @@ function checkReach(state: SimState, hex: Axial, others: readonly Job[]): string
   return near ? undefined : `Too far: bots scout up to ${range} hexes from your land`;
 }
 
+/**
+ * Whether two buildings may have a corridor each way on one channel (D32): one of them is a hub, and
+ * no good could go in a circle. So a hub can feed a Grinder and take its Components back.
+ */
+function canReturn(a: Keeps, b: Keeps, channel: ChannelId): boolean {
+  const back = sharedResources(b.kind, a.kind, channel);
+  return (
+    [a, b].some(({ kind }) => structureDef(kind).storageSlots !== undefined) &&
+    !sharedResources(a.kind, b.kind, channel).some((r) => back.includes(r))
+  );
+}
+
 const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
   scout: {
     check(state, { hex }, others) {
@@ -357,12 +370,12 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       if (sharedResources(source.kind, target.kind, channel).length === 0) {
         return `${structureDef(target.kind).label} takes nothing from here`;
       }
-      const same = [...state.corridors, ...others.filter((j) => j.type === 'link')].find(
-        (c) => c.channel === channel &&
-          ((c.from === from && c.to === to) || (c.from === to && c.to === from)),
-      );
-      if (!same) return undefined;
-      return same.from === from ? 'Already linked' : 'Already linked the other way. Corridors run one way';
+      const links = [...state.corridors, ...others.filter((j) => j.type === 'link')]
+        .filter((c) => c.channel === channel);
+      if (links.some((c) => c.from === from && c.to === to)) return 'Already linked';
+      const isReturn = links.some((c) => c.from === to && c.to === from);
+      return isReturn && !canReturn(source, target, channel)
+        ? 'Already linked the other way. Corridors run one way' : undefined;
     },
     site: (state, { from }, others) => siteById(state, from, others)!.hex,
     cost(state, job, others) {
