@@ -1,6 +1,6 @@
 # Hex Tycoon (working codename)
 
-Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 is complete. Currently **the Phase 2 follow-ups, PR 1 to PR 5** in `docs/PLAN.md`.
+Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete. The next piece of work starts when Marcin says so.
 
 Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and the Parking Lot. `docs/SPEC_V1.md` holds the design and its open decisions (TBD).
 

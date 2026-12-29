@@ -52,17 +52,17 @@ Exit criteria:
 
 The section "Parked for v2 and Phase 3" in SPEC_V1.md describes the direction after the follow-ups below.
 
-## List 1: Phase 2 follow-ups (current)
+## List 1: Phase 2 follow-ups (complete)
 
-One pull request each, in this order. Only the first open one goes into code.
+One pull request each, in this order.
 
 - [x] PR 1: orders are paid on the click, plans stay free, an empty base can restart, Scrap ends at the Grinder (D18, D24, D28, D29)
 - [x] PR 2: the game saves itself on the device from time to time and goes on from there; plans never block orders
 - [x] PR 3: robot backpack with several trips (D31)
 - [x] PR 4: Crystal Focus, power from the base core, and the Power Network as a discovery (D30). The power chain is back in the build list.
-- [ ] PR 5: visible water tiles for pumps (D34)
+- [x] PR 5: visible water tiles for pumps, open along the shoreline (D34)
 
-After these: the Supply Depot (D32), then the research tree.
+Next, once Marcin says so: the Supply Depot (D32), then the research tree.
 
 ## List 2: Parking Lot (no code)
 
@@ -83,6 +83,7 @@ After these: the Supply Depot (D32), then the research tree.
 - In and out sides that set themselves (D33)
 - Haul and dispatch queues for the robot (D31)
 - Drilling for water
+- Exploring and claiming water off the shore, as a researched unlock (D34)
 - Bridged or floating corridors across water, as a researched unlock (D34)
 - Buildings on several hexes, in the distant future
 - Plain junction nodes: today only structures merge and split

@@ -13,12 +13,17 @@ export interface TerrainDef {
   readonly noBuilding?: true;
   /** No new corridor can cross it (D34). */
   readonly noCorridor?: true;
+  /** Only where it touches land can it be seen and claimed. What lies further out stays in the fog (D34). */
+  readonly shoreOnly?: true;
 }
 
 /** Listed from the lowest to the highest value of the terrain noise. Numbers are placeholders. */
 export const TERRAINS = [
   // Fills the lowest basins of the rock, so it is walked and priced like rock.
-  { id: 'water', label: 'Water', code: 'w', share: 8, stepTicks: 9, claimPercent: 80, noBuilding: true, noCorridor: true },
+  {
+    id: 'water', label: 'Water', code: 'w', share: 8, stepTicks: 9, claimPercent: 80,
+    noBuilding: true, noCorridor: true, shoreOnly: true,
+  },
   { id: 'rock', label: 'Basalt Rock', code: 'r', share: 12, stepTicks: 9, claimPercent: 80 },
   { id: 'ash', label: 'Ash Flat', code: 'a', share: 55, stepTicks: 4, claimPercent: 100 },
   { id: 'scrap', label: 'Scrap Field', code: 's', share: 25, stepTicks: 6, claimPercent: 150 },

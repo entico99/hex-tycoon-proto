@@ -273,7 +273,9 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - Water is a terrain that shows on the map. Nothing can stand on it, and no deposit lies under it.
 - A Water Pump stands on land next to water that the player has seen. This is checked when it is ordered, built, moved or copied. A refusal never gives away water in the fog.
 - Every region opens with two water tiles in sight, beside land that the base core powers (D30). So a first pump always has a place. The first 7 hexes are always dry.
-- The rest of the water, 8% of a region (a placeholder), fills the lowest basins of the Basalt Rock. It is walked and priced like that rock, and can be claimed like any land. So a lake never walls off what lies behind it.
+- The rest of the water, 8% of a region (a placeholder), fills the lowest basins of the Basalt Rock. It is walked and priced like that rock.
+- **Only the shoreline is open (Marcin, 2026-12-29).** Water shows only next to land the player has explored, and can be claimed only next to land the player has claimed. Water next to other water does not count. What lies further out stays in the fog, and a bot is not sent there. Later research may open it (Parking Lot).
+- Claiming water one tile wide shows the land behind it, and that land can be claimed. Where a wider lake would cut land off for good, the region is made with less water, so every hex of land stays within reach of claims.
 - Corridors are physical, so a new one cannot cross water (Marcin, 2026-12-29). The order is refused and names the water tile. The same goes for a move that would drag a corridor over water, whether the corridor stands or is only ordered.
 - A corridor may run along the shore, on the edge between water and land. Between two water tiles it counts as crossing.
 - A corridor cannot cross unexplored land either, whatever lies there. Otherwise it could run over water nobody knew of, or a refusal could give water away. The button says which hex to explore first.

@@ -62,7 +62,7 @@ test('distance: the direction does not matter', () => {
 // Layer 2: volume
 
 test('volume: rises with every claim, ever more slowly, and never goes flat in a region', () => {
-  const at = (claims: number) => volumeFactor(flat('ash', claims));
+  const at = (claims: number) => volumeFactor({ expansion: { claims, bankedEu: 0 } });
   const { max, half } = EXPANSION.volume;
   expect(at(0)).toBe(1000);
   expect(at(half)).toBe(1000 + max / 2);

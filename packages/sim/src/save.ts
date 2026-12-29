@@ -13,7 +13,7 @@ import type {
 import { isStructureKind, structureDef, type StructureKind } from './structures.ts';
 import { isTechId } from './techs.ts';
 import { terrainByCode } from './terrain.ts';
-import { createInitialState, generateTerrain, inMap, ORIGIN } from './world.ts';
+import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
 export const SAVE_VERSION = 13;
@@ -317,14 +317,13 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       throw new SaveError(DAMAGED);
     }
     const { chunkSize, chunks } = map;
-    const deposits = generateDeposits(seed, { chunkSize, chunks }, ORIGIN);
-    const terrain = generateTerrain(seed, chunkSize, chunks, deposits);
+    const fresh = generateMap(seed, chunkSize, chunks).chunks;
     const flood = (chunk: Json, c: number): Json => ({
       ...chunk,
       terrain: [...String(chunk['terrain'])]
         .map((code, i) => {
           const isHidden = String(chunk['seen'])[i] === '0' && String(chunk['claimed'])[i] === '0';
-          return isHidden && terrain[c]![i] === 'w' ? 'w' : code;
+          return isHidden && fresh[c]!.terrain[i] === 'w' ? 'w' : code;
         })
         .join(''),
     });

@@ -15,12 +15,15 @@ import { structureDef } from './structures.ts';
 import { terrainDef } from './terrain.ts';
 import { discover, techDef, type TechId } from './techs.ts';
 import {
-  allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isNearClaim,
+  allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isKnownLand, isNearClaim, isOffshore,
   newStructure, ORIGIN, readSignal, revealAround, structureById, survey, terrainAt, touchesTerrain,
 } from './world.ts';
 
 /** All a player is told about a gated deposit: neither what it is, nor what would read it (D16). */
 export const UNREADABLE_SIGNAL = 'Unreadable Signal';
+
+/** Why bots do not go there yet. It says nothing about what the fog hides. */
+const OFFSHORE = 'Off the shore: bots explore only next to land they know';
 
 /** Whether the technology for a signal is there, so that scanning it again would read it. */
 export const canReadSignal = ({ map, techs }: SimState, hex: Axial): boolean =>
@@ -85,6 +88,7 @@ function groundReason(state: SimState, from: Axial, to: Axial): string | undefin
   const block = groundInTheWay(state.map, from, to);
   if (!block) return undefined;
   const at = `(${block.hex.q},${block.hex.r})`;
+  if (block.ground === 'fog' && isOffshore(state.map, block.hex)) return `Corridors cannot cross ${at}: it lies off the shore`;
   return block.ground === 'fog'
     ? `Explore ${at} first: a corridor would cross it`
     : `Corridors cannot cross ${block.label} ${at}`;
@@ -258,8 +262,10 @@ function checkReach(state: SimState, hex: Axial, others: readonly Job[]): string
 
 const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
   scout: {
-    check: (state, { hex }, others) =>
-      inMap(state.map, hex) ? checkReach(state, hex, others) : 'Outside the region',
+    check(state, { hex }, others) {
+      if (!inMap(state.map, hex)) return 'Outside the region';
+      return checkReach(state, hex, others) ?? (isOffshore(state.map, hex) ? OFFSHORE : undefined);
+    },
     site: (_, { hex }) => hex,
     cost: () => FREE,
     ticks: () => JOB_BASE_TICKS.scout,
@@ -287,7 +293,9 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       if (kind === 'unreadable') return UNREADABLE_SIGNAL;
       if (willBeClaimed(state, hex, others)) return 'Already being claimed';
       const touches = neighbors(hex).some((n) => willBeClaimed(state, n, others));
-      return touches ? undefined : 'Must touch your land';
+      if (!touches) return 'Must touch your land';
+      const isShore = neighbors(hex).some((n) => isKnownLand(state.map, n) && willBeClaimed(state, n, others));
+      return isShore || isKnownLand(state.map, hex) ? undefined : 'Only water along your own shore can be claimed';
     },
     site: (_, { hex }) => hex,
     cost: (state, { hex }, others) => claimEu(state, hex, claimsIn(others)),

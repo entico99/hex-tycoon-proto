@@ -2,7 +2,7 @@ import { assertChunkSize, chunkHexes, chunkOf, localIndex, type ChunkCoord } fro
 import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
 import { neutralEcology } from './ecology.ts';
 import { FLEET } from './fleet.ts';
-import { add, distance, equals, neighbors, type Axial } from './hex.ts';
+import { add, distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
 import { mix32 } from './prng.ts';
 import { entries, UNIT, type Amounts } from './resources.ts';
 import type { Bot, GameMap, MapChunk, SimState, Structure } from './state.ts';
@@ -44,7 +44,7 @@ const START = {
 };
 
 export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP): SimState {
-  let map = generateMap(seed, config);
+  let map = generateMap(seed, config.chunkSize, chunksOf(config));
   map = setWithin(map, ORIGIN, START.claimRadius, (m, h) => setAt(m, h, 'claimed', '1'));
   map = reveal(map, ORIGIN, START.sight, []);
   const structures = START.structures.map(({ kind, hex, units }, i) =>
@@ -89,8 +89,7 @@ export function newStructure(
   };
 }
 
-function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameMap {
-  assertChunkSize(chunkSize);
+function chunksOf({ chunkRadius }: MapConfig): ChunkCoord[] {
   if (!Number.isSafeInteger(chunkRadius) || chunkRadius < 0) {
     throw new RangeError(`Chunk radius must be a non-negative integer, got ${chunkRadius}`);
   }
@@ -98,14 +97,19 @@ function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameM
   for (let cr = -chunkRadius; cr <= chunkRadius; cr++) {
     for (let cq = -chunkRadius; cq <= chunkRadius; cq++) coords.push({ cq, cr });
   }
+  return coords;
+}
 
+/** A region as it is before anyone has seen it. It follows from the seed alone. */
+export function generateMap(seed: number, chunkSize: number, coords: readonly ChunkCoord[]): GameMap {
+  assertChunkSize(chunkSize);
   const deposits = generateDeposits(seed, { chunkSize, chunks: coords }, ORIGIN);
   const terrain = generateTerrain(seed, chunkSize, coords, deposits);
   const blank = '0'.repeat(chunkSize * chunkSize);
   let map: GameMap = {
     chunkSize,
-    chunks: coords.map((coord, c) => ({
-      ...coord, terrain: terrain[c]!, deposits: deposits[c]!, seen: blank, claimed: blank,
+    chunks: coords.map(({ cq, cr }, c) => ({
+      cq, cr, terrain: terrain[c]!, deposits: deposits[c]!, seen: blank, claimed: blank,
     })),
   };
   // The first land is all ground to build on.
@@ -114,11 +118,56 @@ function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameM
   );
   for (const hex of START.scrapFields) map = setAt(map, hex, 'terrain', terrainDef('scrap').code);
   for (const hex of START.water) map = setAt(map, hex, 'terrain', terrainDef('water').code);
-  return map;
+  return joinLand(map);
+}
+
+/**
+ * Only water along the shore can be claimed, so a wide lake could cut land off. Where it would, the
+ * water around that land gives way to rock until claims can reach it.
+ */
+function joinLand(map: GameMap): GameMap {
+  /** What claims meet on each hex. A deposit stops them until its technology is known. */
+  const ground = new Map<string, 'land' | 'water' | 'deposit'>();
+  const land: Axial[] = [];
+  for (const hex of hexesOf(map)) {
+    const isWater = terrainAt(map, hex)!.shoreOnly === true;
+    ground.set(hexKey(hex), isWater ? 'water' : depositAt(map, hex) ? 'deposit' : 'land');
+    if (!isWater) land.push(hex);
+  }
+  for (;;) {
+    const reached = reachableByClaims(ground);
+    const cutOff = land.filter((h) => !reached.has(hexKey(h)) && !neighbors(h).some((n) => reached.has(hexKey(n))));
+    const drained = cutOff.flatMap(neighbors).filter((n) => {
+      if (ground.get(hexKey(n)) !== 'water') return false;
+      ground.set(hexKey(n), 'land');
+      return true;
+    });
+    if (drained.length === 0) return map;
+    map = drained.reduce((m, h) => setAt(m, h, 'terrain', terrainDef('rock').code), map);
+    land.push(...drained);
+  }
+}
+
+/** Everything that claims can reach from the first land without any technology. */
+function reachableByClaims(ground: ReadonlyMap<string, 'land' | 'water' | 'deposit'>): ReadonlySet<string> {
+  const reached = new Set([hexKey(ORIGIN)]);
+  const open = [ORIGIN];
+  for (const hex of open) {
+    const from = ground.get(hexKey(hex));
+    for (const next of neighbors(hex)) {
+      const key = hexKey(next);
+      const to = ground.get(key);
+      if (to === undefined || to === 'deposit' || reached.has(key)) continue;
+      if (from === 'water' && to === 'water') continue; // off the shore
+      reached.add(key);
+      open.push(next);
+    }
+  }
+  return reached;
 }
 
 /** The terrain of a region, one string per chunk, before the opening is laid over it. */
-export function generateTerrain(
+function generateTerrain(
   seed: number, chunkSize: number, coords: readonly ChunkCoord[], deposits: readonly string[],
 ): string[] {
   // Random values averaged over neighbours twice give patches instead of speckle.
@@ -168,47 +217,76 @@ function setAt(map: GameMap, hex: Axial, layer: Layer, char: string): GameMap {
   return { ...map, chunks: map.chunks.map((c) => (c === chunk ? changed : c)) };
 }
 
-function setWithin(
+function hexesWithin(center: Axial, radius: number): Axial[] {
+  const hexes: Axial[] = [];
+  for (let dq = -radius; dq <= radius; dq++) {
+    for (let dr = -radius; dr <= radius; dr++) {
+      const hex = add(center, { q: dq, r: dr });
+      if (distance(center, hex) <= radius) hexes.push(hex);
+    }
+  }
+  return hexes;
+}
+
+const setWithin = (
   map: GameMap,
   center: Axial,
   radius: number,
   change: (map: GameMap, hex: Axial) => GameMap,
-): GameMap {
-  for (let dq = -radius; dq <= radius; dq++) {
-    for (let dr = -radius; dr <= radius; dr++) {
-      const hex = add(center, { q: dq, r: dr });
-      if (distance(center, hex) <= radius) map = change(map, hex);
-    }
-  }
-  return map;
-}
+): GameMap => hexesWithin(center, radius).reduce(change, map);
 
 const FOG = '0';
 const SEEN = '1';
 const UNREADABLE = '2';
 
+/** Explored ground that is not water. An unreadable signal counts, because water never hides one. */
+export const isKnownLand = (map: GameMap, hex: Axial): boolean => {
+  const known = survey(map, hex);
+  return known.kind === 'unreadable' || (known.kind === 'known' && !terrainDef(known.terrain.id).shoreOnly);
+};
+
 /**
- * Lifts the fog around a point. A deposit whose technology is missing becomes an unreadable
- * signal, and stays one until a signal job reads it. Nothing that was read is ever forgotten.
+ * Whether a hex lies off the shore, as far as the player can tell: it is water or fog, next to
+ * water, and touches no explored land. Later research may open it (D34).
  */
+export const isOffshore = (map: GameMap, hex: Axial): boolean => {
+  const { kind } = survey(map, hex);
+  if (kind === 'outside' || isKnownLand(map, hex)) return false;
+  const around = neighbors(hex);
+  if (around.some((n) => isKnownLand(map, n))) return false;
+  return kind === 'known' || around.some((n) => survey(map, n).kind === 'known');
+};
+
+/**
+ * Lifts the fog from these hexes. A deposit whose technology is missing becomes an unreadable
+ * signal, and stays one until a signal job reads it. Water shows only beside explored land, so land
+ * goes first. Nothing that was read is ever forgotten.
+ */
+function revealHexes(map: GameMap, hexes: readonly Axial[], techs: readonly TechId[], signalTier: number): GameMap {
+  const isShoreOnly = (hex: Axial) => terrainAt(map, hex)?.shoreOnly;
+  const land = hexes.filter((h) => !isShoreOnly(h)).reduce((m, hex) => {
+    if (isSeen(m, hex)) return m;
+    const deposit = depositAt(m, hex);
+    if (!deposit || techs.includes(deposit.tech)) return setAt(m, hex, 'seen', SEEN);
+    return reconTier(techs) < signalTier ? m : setAt(m, hex, 'seen', UNREADABLE);
+  }, map);
+  return hexes.filter((h) => isShoreOnly(h) && neighbors(h).some((n) => isKnownLand(land, n)))
+    .reduce((m, hex) => setAt(m, hex, 'seen', SEEN), land);
+}
+
+/** Lifts the fog around a point. */
 export const reveal = (
   map: GameMap,
   center: Axial,
   radius: number,
   techs: readonly TechId[],
   signalTier: number = SIGNAL_TIER,
-): GameMap =>
-  setWithin(map, center, radius, (m, hex) => {
-    if (isSeen(m, hex)) return m;
-    const deposit = depositAt(m, hex);
-    if (!deposit || techs.includes(deposit.tech)) return setAt(m, hex, 'seen', SEEN);
-    return reconTier(techs) < signalTier ? m : setAt(m, hex, 'seen', UNREADABLE);
-  });
+): GameMap => revealHexes(map, hexesWithin(center, radius), techs, signalTier);
 
 /** What a bot sees from a hex. Its sensors only work as far from claimed land as it may scout. */
 export const revealAround = ({ map, techs }: SimState, center: Axial): GameMap =>
-  [center, ...neighbors(center)].reduce(
-    (m, hex) => (isNearClaim(m, hex, scoutRange({ techs })) ? reveal(m, hex, 0, techs) : m), map,
+  revealHexes(
+    map, hexesWithin(center, 1).filter((hex) => isNearClaim(map, hex, scoutRange({ techs }))), techs, SIGNAL_TIER,
   );
 
 /** Makes a signal readable. The deposit is the one the seed put there. */
