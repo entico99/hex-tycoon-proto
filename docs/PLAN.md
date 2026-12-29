@@ -16,10 +16,10 @@ Exit criteria:
 Exit criteria:
 
 - [x] Finite map with three terrain types and fog of war
-- [x] Extractor, smelter, yard, waste processor and beacon, defined as data
+- [x] Extractor, smelter, yard and waste processor, defined as data
 - [x] Corridors with one channel and three tiers; even split, overflow and even merge at structures
 - [x] Bottleneck, stall and venting telemetry; constant waste absorption
-- [x] Expansion cost from distance, claims and beacons, and land type (D15, D17)
+- [x] Expansion cost from distance, claimed hexes and land type (D15, D17)
 - [x] Deposits from the seed, shown as "Unreadable Signal" until their technology is known (D16)
 - [x] A building with waste cannot be removed; the panel shows what is left and for how long (D14)
 - [x] The loop plays: extract, smelt, store, spend to claim an adjacent hex

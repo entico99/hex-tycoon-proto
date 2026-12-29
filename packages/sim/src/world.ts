@@ -21,7 +21,7 @@ export const DEFAULT_MAP: MapConfig = { chunkSize: 8, chunkRadius: 1 };
 export const BOT_SIGHT = 1;
 export const CLAIM_SIGHT = 2;
 
-/** The first beacon. Distance for the cost of expansion counts from here. */
+/** The middle of the first land. Distance for the cost of expansion counts from here. */
 export const ORIGIN: Axial = { q: 0, r: 0 };
 
 /** The same opening on every seed, so every region can be played. */
@@ -30,7 +30,6 @@ const START = {
   sight: 3,
   scrapFields: [{ q: 1, r: 0 }, { q: 0, r: 1 }],
   structures: [
-    { kind: 'beacon', hex: { q: 0, r: 0 }, units: {} },
     { kind: 'yard', hex: { q: 0, r: -1 }, units: { scrap: 60 } },
   ],
 } as const satisfies {
@@ -39,9 +38,6 @@ const START = {
   scrapFields: readonly Axial[];
   structures: readonly { kind: StructureKind; hex: Axial; units: Amounts }[];
 };
-
-/** Hexes within START.sight, which every region begins with. */
-export const START_SEEN = 1 + 3 * START.sight * (START.sight + 1);
 
 export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP): SimState {
   let map = generateMap(seed, config);
@@ -60,7 +56,7 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
     bots: Array.from({ length: FLEET.startingBots }, () => newBot(ORIGIN)),
     jobs: [],
     tooling: 0,
-    expansion: { claims: 0, beacons: 0 },
+    expansion: { claims: 0 },
     techs: [],
   };
 }
@@ -191,10 +187,6 @@ export const claimHex = (map: GameMap, hex: Axial, techs: readonly TechId[]): Ga
 export const hexesOf = (map: GameMap): Axial[] =>
   map.chunks.flatMap((chunk) => chunkHexes(chunk, map.chunkSize));
 
-/** Hexes out of the fog, readable or not. */
-export const countSeen = (map: GameMap): number =>
-  map.chunks.reduce((sum, c) => sum + c.seen.length - (c.seen.split(FOG).length - 1), 0);
-
 export const inMap = (map: GameMap, hex: Axial): boolean => chunkAt(map, hex) !== undefined;
 export const isSeen = (map: GameMap, hex: Axial): boolean =>
   (layerAt(map, hex, 'seen') ?? FOG) !== FOG;
@@ -231,16 +223,9 @@ export function survey(map: GameMap, hex: Axial): Survey {
 export const allowsTerrain = (kind: StructureKind, terrain: TerrainId): boolean =>
   structureDef(kind).terrain?.includes(terrain) ?? true;
 
-/** All structures on a hex: at most one building, and one that shares the hex. */
-export const structuresAt = (state: SimState, hex: Axial): Structure[] =>
-  state.structures.filter((s) => equals(s.hex, hex));
-
-/** Whether a structure of this kind would share the hex with a building. */
-export const sharesHex = (kind: StructureKind): boolean => structureDef(kind).sharesHex === true;
-
-/** The building that takes up a hex. */
+/** The building on a hex. There is never more than one. */
 export const buildingAt = (state: SimState, hex: Axial): Structure | undefined =>
-  structuresAt(state, hex).find((s) => !sharesHex(s.kind));
+  state.structures.find((s) => equals(s.hex, hex));
 
 export const structureById = (state: SimState, id: number): Structure | undefined =>
   state.structures.find((s) => s.id === id);

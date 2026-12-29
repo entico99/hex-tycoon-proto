@@ -7,11 +7,11 @@ import { play, run } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 336628548;
+const GOLDEN = 4261132652;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {
-  const yard = 2;
+  const yard = 1;
   let s = play(
     createInitialState(seed),
     { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 } },

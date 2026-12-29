@@ -21,14 +21,14 @@ const busy = () =>
         play(
           createInitialState(7),
           { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 } },
-          { type: 'link', from: 3, to: 2 },
+          { type: 'link', from: 2, to: 1 },
         ),
       ),
       { type: 'build', kind: 'smelter', hex: { q: -1, r: 0 } },
       { type: 'scout', hex: { q: 5, r: 5 } },
-      { type: 'link', from: 2, to: 5, staged: true },
-      { type: 'upgrade', corridor: 4, staged: true },
-      { type: 'relocate', structure: 3, hex: { q: 0, r: 1 }, staged: true },
+      { type: 'link', from: 1, to: 4, staged: true },
+      { type: 'upgrade', corridor: 3, staged: true },
+      { type: 'relocate', structure: 2, hex: { q: 0, r: 1 }, staged: true },
       { type: 'retool' },
     ),
     3,
@@ -62,14 +62,14 @@ test.each([
   ['unknown terrain', broken((s) => (s.map.chunks[0].terrain = '?'.repeat(64)))],
   ['short fog data', broken((s) => (s.map.chunks[0].seen = '1'))],
   ['an unknown structure', broken((s) => (s.structures[0].kind = 'turret'))],
-  ['a missing stock entry', broken((s) => delete s.structures[1].stock.scrap)],
-  ['a fractional amount', broken((s) => (s.structures[1].stock.scrap = 0.5))],
+  ['a missing stock entry', broken((s) => delete s.structures[0].stock.scrap)],
+  ['a fractional amount', broken((s) => (s.structures[0].stock.scrap = 0.5))],
   ['a structure off the map', broken((s) => (s.structures[0].hex = { q: 99, r: 0 }))],
   ['a corridor to nowhere', broken((s) => (s.corridors[0].to = 99))],
   ['a bad tier', broken((s) => (s.corridors[0].tier = 9))],
   ['an unknown deposit', broken((s) => (s.map.chunks[0].deposits = '?'.repeat(64)))],
   ['an unknown technology', broken((s) => (s.techs = ['magic']))],
-  ['no purchase price', broken((s) => delete s.structures[2].paid)],
+  ['no purchase price', broken((s) => delete s.structures[1].paid)],
   ['a repeated id', broken((s) => (s.corridors[0].id = 1))],
   ['a job of an unknown type', broken((s) => (s.jobs[0].type = 'raid'))],
   ['a job without its kind', broken((s) => delete s.bots[0].job.kind)],
@@ -114,7 +114,7 @@ test('a version 2 save gets deposits, but never under land that was already seen
   const { json, old } = fixture(2);
   const { state, seed } = deserialize(json);
   expect(state.techs).toEqual([]);
-  expect(state.structures.map((s) => s.paid)).toEqual([{}, {}, {}, { scrap: 30 * UNIT }]);
+  expect(state.structures.map((s) => s.paid)).toEqual([{}, {}, { scrap: 30 * UNIT }]);
   expect(state).toMatchObject({ tick: old.tick, nextId: old.nextId });
   const fresh = createInitialState(seed).map;
   state.map.chunks.forEach((chunk, c) => {
@@ -135,14 +135,28 @@ test('a version 3 save turns its tasks into unpaid jobs and returns the money', 
   expect(state.jobs.map((j) => [j.id, j.type])).toEqual([
     [10, 'claim'], [11, 'scout'], [12, 'build'],
   ]);
-  expect(state.structures[1]!.stock.metal).toBe(old.structures[1].stock.metal + 15 * UNIT);
+  expect(state.structures[0]!.stock.metal).toBe(old.structures[1].stock.metal + 15 * UNIT);
   expect(state.corridors.map((c) => c.paid)).toEqual([
     { scrap: 2 * UNIT, metal: 2 * UNIT }, { scrap: UNIT },
   ]);
-  expect(state.expansion).toEqual({ claims: 1, beacons: 0 });
+  expect(state.expansion).toEqual({ claims: 1 });
 });
 
-test.each([2, 3])('a version %s save plays on, and saves again', (version) => {
+test('a version 4 save loses its beacons and gets back what they cost', () => {
+  const { json, old } = fixture(4);
+  expect(old.expansion).toEqual({ claims: 1, beacons: 1 });
+  const { state } = deserialize(json);
+  expect(state.structures.map((s) => s.kind)).toEqual(['yard', 'extractor']);
+  // 30 for the beacon that stood and 20 for the one being built.
+  expect(state.structures[0]!.stock.metal).toBe(old.structures[1].stock.metal + 50 * UNIT);
+  expect(state.bots[0]!.job).toBeNull();
+  expect(state.jobs).toEqual([old.jobs[0]]); // the claim stays
+  expect(state.expansion).toEqual({ claims: 1 });
+  expect(state.map).toEqual(old.map);
+  expect(JSON.stringify(state)).not.toContain('beacon');
+});
+
+test.each([2, 3, 4])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
   const later = settle(state, seed);
   expect(later.jobs).toEqual([]);
@@ -154,6 +168,7 @@ test.each([
   ['Phase 0', '{"format":"hex-tycoon-save","version":1,"seed":7,"state":null}'],
   ['version 2', '{"format":"hex-tycoon-save","version":2,"seed":7,"state":{"map":{}}}'],
   ['version 3', '{"format":"hex-tycoon-save","version":3,"seed":7,"state":{"bot":{}}}'],
+  ['version 4', '{"format":"hex-tycoon-save","version":4,"seed":7,"state":{"bots":[]}}'],
 ])('a damaged %s save is refused, not migrated', (_name, json) => {
   expect(() => deserialize(json)).toThrow(SaveError);
 });

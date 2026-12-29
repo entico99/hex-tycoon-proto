@@ -117,10 +117,10 @@ export interface SimState {
   /** Index in TOOL_TIERS. */
   readonly tooling: number;
   /**
-   * How often the player has expanded. These only ever go up, so taking something down and
-   * building it again never makes expansion cheaper (D15).
+   * How many hexes the player has claimed since the start. This only ever goes up, so nothing
+   * the player does makes expansion cheaper again (D17).
    */
-  readonly expansion: { readonly claims: number; readonly beacons: number };
+  readonly expansion: { readonly claims: number };
   /** Unlocked technologies. */
   readonly techs: readonly TechId[];
 }

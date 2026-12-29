@@ -19,7 +19,7 @@ export interface Slot {
 export interface StructureDef {
   readonly id: string;
   readonly label: string;
-  /** Whole units, paid from storage when the bot starts. EXPANSION.structures can replace it. */
+  /** Whole units, paid from storage when the bot starts. */
   readonly cost: Amounts;
   /** Job ticks to build it, before tools. */
   readonly buildTicks: number;
@@ -30,10 +30,6 @@ export interface StructureDef {
   readonly recipe?: { readonly consumes: Amounts; readonly produces: Amounts };
   /** What it holds can be spent on building and claiming. */
   readonly bank?: boolean;
-  /** Hexes this close may be claimed. Fog clears this far when it is built. */
-  readonly claimRange?: number;
-  /** Stands beside a building instead of taking up the hex. */
-  readonly sharesHex?: boolean;
 }
 
 /** D11: the same slow trickle everywhere, a fifth of what a busy smelter makes. */
@@ -89,15 +85,6 @@ export const STRUCTURES = [
       },
     ],
     recipe: { consumes: { slag: 50 }, produces: {} },
-  },
-  {
-    id: 'beacon',
-    label: 'Claim Beacon',
-    cost: {}, // priced by place, see EXPANSION.structures
-    buildTicks: 50,
-    slots: [],
-    claimRange: 3,
-    sharesHex: true,
   },
 ] as const satisfies readonly StructureDef[];
 

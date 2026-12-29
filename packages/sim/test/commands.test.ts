@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   applyCommand, buildingAt, claimCost, clearances, createInitialState, DIRECTIONS, distance, equals,
-  funds, isClaimed, isSeen, reveal, structureById, structureCost, terrainAt, UNIT,
+  funds, isClaimed, isSeen, reveal, structureById, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
 import { base, link, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
@@ -12,7 +12,7 @@ const SCRAP = { q: 1, r: 0 };
 const FREE = { q: -1, r: 0 };
 const NEXT_DOOR = { q: 2, r: 0 };
 
-const rich = () => base(['beacon', HOME], ['yard', YARD, { scrap: 200, metal: 200 }]);
+const rich = () => base(['yard', YARD, { scrap: 200, metal: 200 }]);
 const build = (kind: StructureKind, hex: Axial) => ({ type: 'build', kind, hex }) as const;
 const claim = (hex: Axial) => ({ type: 'claim', hex }) as const;
 
@@ -20,10 +20,10 @@ test('the whole loop, ordered in one go: extract, smelt, store, spend to claim',
   // Build jobs pass their ids on, so corridors can be ordered before anything stands.
   let s = play(
     createInitialState(SEED),
-    build('extractor', SCRAP), // 3
-    build('smelter', FREE), // 4
-    { type: 'link', from: 3, to: 4 },
-    { type: 'link', from: 4, to: 2 },
+    build('extractor', SCRAP), // 2
+    build('smelter', FREE), // 3
+    { type: 'link', from: 2, to: 3 },
+    { type: 'link', from: 3, to: 1 },
     claim(NEXT_DOOR),
   );
   s = run(s, 150);
@@ -38,7 +38,7 @@ test('the whole loop, ordered in one go: extract, smelt, store, spend to claim',
   s = settle(s);
   expect(isClaimed(s.map, NEXT_DOOR)).toBe(true);
   expect(isSeen(s.map, { q: 4, r: 0 })).toBe(true);
-  expect(s.expansion).toEqual({ claims: 1, beacons: 0 });
+  expect(s.expansion).toEqual({ claims: 1 });
 });
 
 test('build: refusals', () => {
@@ -52,38 +52,25 @@ test('build: refusals', () => {
   expect(reasonFor(play(s, build('yard', FREE)), build('yard', FREE))).toBe('This hex is taken');
 });
 
-test('claim: must be explored, touch your land and be near a beacon', () => {
+test('claim: must be explored and touch your land, however far from the start', () => {
   const s = rich();
   expect(reasonFor(s, claim(HOME))).toBe('Already yours');
   expect(reasonFor(s, claim({ q: 3, r: 0 }))).toBe('Must touch your land');
   expect(reasonFor(s, claim({ q: 6, r: 0 }))).toBe('Not explored yet');
-  const edge = settle(play(s, claim(NEXT_DOOR), claim({ q: 3, r: 0 })));
-  const beyond = claim({ q: 4, r: 0 });
-  expect(reasonFor(edge, beyond)).toBe('Too far from a Claim Beacon');
-  const extended = settle(play(edge, build('beacon', { q: 3, r: 0 })));
-  expect(applyCommand(extended, beyond).ok).toBe(true);
+  const path = [2, 3, 4, 5, 6, 7].map((q) => ({ q, r: 0 }));
+  let far = s;
+  for (const hex of path) far = settle(play(far, claim(hex)));
+  expect(path.every((hex) => isClaimed(far.map, hex))).toBe(true);
 });
 
-test('a beacon shares its hex with one building, in either order', () => {
-  const s = settle(play(rich(), build('yard', HOME), build('beacon', FREE), build('yard', FREE)));
-  expect(s.structures.map((x) => x.kind).sort()).toEqual(
-    ['beacon', 'beacon', 'yard', 'yard', 'yard'],
-  );
-  expect(buildingAt(s, HOME)?.kind).toBe('yard');
-  for (const kind of ['beacon', 'yard'] as const) {
-    expect(reasonFor(s, build(kind, FREE))).toBe('This hex is taken');
-  }
-});
-
-test('a new beacon clears the fog as far as it reaches', () => {
-  const s = settle(play(rich(), build('beacon', SCRAP)));
-  expect(isSeen(rich().map, { q: 4, r: 0 })).toBe(false);
-  expect(isSeen(s.map, { q: 4, r: 0 })).toBe(true);
+test('a hex holds one building', () => {
+  const s = settle(play(rich(), build('yard', HOME)));
+  expect(reasonFor(s, build('processor', HOME))).toBe('This hex is taken');
 });
 
 test('link: one channel, no duplicates, cost grows with length', () => {
   const s = base(
-    ['yard', YARD, { scrap: 50 }], ['extractor', SCRAP], ['smelter', FREE], ['beacon', HOME],
+    ['yard', YARD, { scrap: 50 }], ['extractor', SCRAP], ['smelter', FREE],
   );
   const ordered = play(s, { type: 'link', from: 2, to: 1 });
   expect(reasonFor(ordered, { type: 'link', from: 1, to: 2 })).toMatch(/takes nothing/);
@@ -93,7 +80,7 @@ test('link: one channel, no duplicates, cost grows with length', () => {
     channel: 'solids', tier: 0, paid: { scrap: distance(SCRAP, YARD) * UNIT },
   });
   expect(reasonFor(linked, { type: 'link', from: 2, to: 1 })).toBe('Already linked');
-  expect(reasonFor(s, { type: 'link', from: 1, to: 4 })).toMatch(/takes nothing/);
+  expect(reasonFor(s, { type: 'link', from: 1, to: 2 })).toMatch(/takes nothing/);
   expect(reasonFor(s, { type: 'link', from: 1, to: 1 })).toBe('Pick another structure');
   expect(reasonFor(s, { type: 'link', from: 1, to: 77 })).toBe('That structure is gone');
 });
@@ -106,7 +93,7 @@ test('undoing returns everything that was paid', () => {
 
   const built = settle(started);
   const smelter = buildingAt(built, FREE)!.id;
-  let s = settle(play(built, { type: 'link', from: smelter, to: 2 }));
+  let s = settle(play(built, { type: 'link', from: smelter, to: 1 }));
   const corridor = s.corridors[0]!.id;
   s = settle(play(s, { type: 'upgrade', corridor }));
   s = settle(play(s, { type: 'upgrade', corridor }));
@@ -119,7 +106,7 @@ test('undoing returns everything that was paid', () => {
 });
 
 test('the last yard stays, and a removed yard hands over what it holds', () => {
-  expect(reasonFor(rich(), { type: 'remove', structure: 2 })).toMatch(/at least one/);
+  expect(reasonFor(rich(), { type: 'remove', structure: 1 })).toMatch(/at least one/);
   const two = base(['yard', YARD, { metal: 200 }], ['yard', FREE, { metal: 50 }]);
   expect(units(play(two, { type: 'remove', structure: 2 }), 1, 'metal')).toBe(250);
 });
@@ -157,37 +144,20 @@ test('a processor in use is blocked too, a building that made no waste is not', 
   expect(applyCommand(s, { type: 'remove', structure: 3 }).ok).toBe(true);
 });
 
-test('rebuilding a beacon never makes expansion cheaper, and refunds only what was paid', () => {
-  const spot = { q: 1, r: -1 };
-  let s: SimState = rich();
-  const prices: number[] = [];
+test('building and removing never changes what a claim costs, and refunds what was paid', () => {
+  let s: SimState = settle(play(rich(), claim(NEXT_DOOR)));
+  const [before, price] = [funds(s), claimCost(s, { q: 3, r: 0 })];
   for (let i = 0; i < 4; i++) {
-    const before = funds(s).metal!;
-    prices.push(structureCost(s, 'beacon', spot).metal!);
-    s = settle(play(s, build('beacon', spot)));
-    expect(s.expansion.beacons).toBe(i + 1);
+    s = settle(play(s, build('smelter', FREE)));
     s = play(s, { type: 'remove', structure: s.structures.at(-1)!.id });
-    expect(funds(s).metal).toBe(before);
-    expect(s.expansion.beacons).toBe(i + 1);
+    expect(s.expansion).toEqual({ claims: 1 });
+    expect(claimCost(s, { q: 3, r: 0 })).toEqual(price);
+    expect(funds(s)).toEqual(before);
   }
-  expect(prices).toEqual([...prices].sort((a, b) => a - b));
-  expect(claimCost(s, { q: 4, r: 0 }).metal!).toBeGreaterThanOrEqual(
-    claimCost(rich(), { q: 4, r: 0 }).metal!,
-  );
 });
 
-test('a refund does not depend on later prices', () => {
-  const placed = settle(play(rich(), build('beacon', SCRAP)));
-  const later: SimState = { ...placed, expansion: { claims: 500, beacons: 500 } };
-  expect(structureCost(later, 'beacon', SCRAP).metal!).toBeGreaterThan(
-    structureCost(rich(), 'beacon', SCRAP).metal!,
-  );
-  const id = placed.structures.at(-1)!.id;
-  expect(funds(play(later, { type: 'remove', structure: id }))).toEqual(funds(rich()));
-});
-
-test('what came free with the region refunds nothing', () => {
-  const s = createInitialState(SEED);
+test('what came free with the region refunds only what it holds', () => {
+  const s = settle(play(createInitialState(SEED), build('yard', FREE)));
   expect(funds(play(s, { type: 'remove', structure: 1 }))).toEqual(funds(s));
 });
 

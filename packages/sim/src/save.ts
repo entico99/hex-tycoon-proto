@@ -13,7 +13,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -120,6 +120,43 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
         tooling: 0,
         // The region opens with 7 hexes and one beacon.
         expansion: { claims: Math.max(0, claimed - 7), beacons: Math.max(0, beacons - 1) },
+      },
+    };
+  },
+  // Claim beacons were retired. What was paid for them comes back, and only claims count.
+  4: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state)) throw new SaveError(DAMAGED);
+    const { structures, bots, jobs, expansion } = state;
+    if (
+      !isListOf(structures, isObject) || !isListOf(bots, isObject) || !isListOf(jobs, isObject) ||
+      !isObject(expansion)
+    ) {
+      throw new SaveError(DAMAGED);
+    }
+    const isBeacon = (s: Json) => s['kind'] === 'beacon';
+    const beacons = structures.filter(isBeacon);
+    const ids = beacons.map((s) => s['id']);
+    // A beacon had no corridors, so only these two kinds of job can be about one.
+    const isRetired = (job: unknown): job is Json =>
+      isObject(job) && (isBeacon(job) || (job['type'] === 'relocate' && ids.includes(job['structure'])));
+    const refund = [...beacons, ...bots.map((b) => b['job']), ...jobs]
+      .flatMap((x) => (isObject(x) && (isBeacon(x) || isRetired(x)) ? [x['paid']] : []))
+      .filter(isAmounts) as Amounts[];
+    const yard = structures.find((s) => s['kind'] === 'yard');
+    return {
+      ...save,
+      state: {
+        ...state,
+        structures: structures.filter((s) => !isBeacon(s)).map((s) =>
+          s === yard && isAmounts(s['stock'])
+            ? { ...s, stock: sumAmounts(s['stock'] as Amounts, ...refund) }
+            : s,
+        ),
+        bots: bots.map((b) => (isRetired(b['job']) ? { ...b, job: null } : b)),
+        jobs: jobs.filter((j) => !isRetired(j)),
+        expansion: { claims: expansion['claims'] },
       },
     };
   },
@@ -268,7 +305,7 @@ function isState(state: unknown): state is SimState {
       );
     }) &&
     isListOf(techs, isTechId) && new Set(techs).size === techs.length &&
-    isObject(expansion) && isCount(expansion['claims']) && isCount(expansion['beacons']) &&
+    isObject(expansion) && isCount(expansion['claims']) &&
     isCount(tooling) && tooling < TOOL_TIERS.length &&
     isListOf(bots, isObject) && bots.length >= 1 && bots.length <= FLEET.maxBots &&
     bots.every(

@@ -19,7 +19,7 @@ test.each([0, 1, 7, 0xffffffff])('seed %s gives a full, playable region', (seed)
     expect(Math.abs(percent - share)).toBeLessThan(2);
   }
   expect(terrainAt(map, { q: 1, r: 0 })?.id).toBe('scrap');
-  expect(structures.map((s) => s.kind)).toEqual(['beacon', 'yard']);
+  expect(structures.map((s) => s.kind)).toEqual(['yard']);
 });
 
 test('the same seed gives the same region, another seed a different one', () => {

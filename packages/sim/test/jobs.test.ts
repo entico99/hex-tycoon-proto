@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import {
   buildingAt, captureBlueprint, createInitialState, distance, equals, FLEET, funds, isSeen,
   JOB_PERCENT, JOB_TICK_MS, jobCost, jobTicks, neighbors, newBot, openJobs, structureById,
-  structureDef, tick, TOOL_TIERS, toolTicks, UNIT,
+  structureDef, tick, TOOL_TIERS, toolTicks, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, Job, SimState, StructureKind } from '../src/index.ts';
 import { base, link, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
@@ -13,7 +13,7 @@ const SCRAP = { q: 1, r: 0 };
 const FREE = { q: -1, r: 0 };
 const NEAR = { q: -1, r: 1 };
 
-const rich = () => base(['beacon', HOME], ['yard', YARD, { scrap: 200, metal: 200 }]);
+const rich = () => base(['yard', YARD, { scrap: 200, metal: 200 }]);
 const build = (kind: StructureKind, hex: Axial, staged = false) =>
   ({ type: 'build', kind, hex, staged }) as const;
 
@@ -116,7 +116,7 @@ test('tools need materials, and the last tier needs a technology', () => {
 test('a job that waits for materials or land does not hold up the others', () => {
   const s = settle(
     play(
-      base(['beacon', HOME], ['yard', YARD, { scrap: 25 }]),
+      base(['yard', YARD, { scrap: 25 }]),
       { type: 'claim', hex: { q: 2, r: 0 } }, // no metal
       build('yard', { q: 2, r: 0 }), // no land
       build('smelter', FREE), // too little scrap
@@ -126,6 +126,31 @@ test('a job that waits for materials or land does not hold up the others', () =>
   expect(buildingAt(s, NEAR)?.kind).toBe('yard');
   expect(s.jobs.map((j) => j.type)).toEqual(['claim', 'build', 'build']);
   expect(s.jobs.every((j) => Object.keys(j.paid).length === 0)).toBe(true);
+});
+
+test('every waiting job says what it waits for', () => {
+  let s = play(
+    base(['yard', YARD, { scrap: 25, metal: 3 }]),
+    build('yard', NEAR),
+    { type: 'claim', hex: { q: 2, r: 0 } },
+    build('extractor', { q: 1, r: 0 }),
+    build('yard', { q: 2, r: 0 }),
+    build('yard', FREE, true),
+  );
+  s = run(s, 1); // the bot starts the first one, and pays for it
+  expect(s.jobs.map((j) => waitOf(s, j))).toEqual([
+    { type: 'materials', cost: { metal: 15 }, short: { metal: 12 } },
+    { type: 'next' },
+    { type: 'earlier-job' },
+    { type: 'planned' },
+  ]);
+
+  const smelting = link(base(['yard', YARD], ['smelter', FREE, { slag: 5 }]), 2, 1);
+  const move = play(base(['yard', YARD], ['smelter', FREE]), { type: 'relocate', structure: 2, hex: NEAR });
+  const stuck = { ...move, structures: smelting.structures };
+  expect(waitOf(stuck, stuck.jobs[0]!)).toEqual({
+    type: 'blocked', reason: 'Must be empty of Waste first',
+  });
 });
 
 test('prioritize puts a job first', () => {
@@ -140,7 +165,7 @@ test('cancelling a job also drops what depended on it', () => {
     { type: 'claim', hex: { q: 2, r: 0 } },
     { type: 'claim', hex: { q: 3, r: 0 } },
     build('smelter', { q: 2, r: 0 }),
-    { type: 'link', from: 5, to: 2 },
+    { type: 'link', from: 4, to: 1 },
     build('yard', FREE),
   );
   const left = play(s, { type: 'cancel', job: s.jobs[0]!.id });
@@ -172,7 +197,7 @@ test('staged jobs wait for release, cost nothing until then, and can be discarde
 });
 
 test('a blueprint repeats a layout with its corridors, or nothing at all', () => {
-  const site = link(base(['yard', HOME, { scrap: 200 }], ['smelter', FREE], ['beacon', HOME]), 2, 1);
+  const site = link(base(['yard', HOME, { scrap: 200 }], ['smelter', FREE]), 2, 1);
   const blueprint = captureBlueprint(site, HOME, 1);
   expect(blueprint).toEqual({
     structures: [{ kind: 'yard', hex: HOME }, { kind: 'smelter', hex: FREE }],
@@ -190,7 +215,7 @@ test('a blueprint repeats a layout with its corridors, or nothing at all', () =>
 });
 
 test('a plan of several hundred jobs stays fast', () => {
-  let s: SimState = { ...rich(), structures: rich().structures.slice(0, 2) };
+  let s: SimState = { ...rich(), structures: rich().structures.slice(0, 1) };
   const claimed = '1'.repeat(64);
   s = { ...s, map: { ...s.map, chunks: s.map.chunks.map((c) => ({ ...c, claimed })) } };
   for (let r = -8; r < 16; r++) {
@@ -208,24 +233,24 @@ test('a plan of several hundred jobs stays fast', () => {
 // Moving a building
 
 test('moving keeps corridors and goods, and charges only for what gets longer', () => {
-  const start = play(rich(), build('yard', FREE), { type: 'link', from: 3, to: 2 });
+  const start = play(rich(), build('yard', FREE), { type: 'link', from: 2, to: 1 });
   let s = settle(start);
-  const [moving, corridor] = [structureById(s, 3)!, s.corridors[0]!];
+  const [moving, corridor] = [structureById(s, 2)!, s.corridors[0]!];
   expect(corridor.paid).toEqual({ scrap: UNIT });
   const held = funds(s).scrap!;
-  const order = { type: 'relocate', structure: 3, hex: NEAR } as const;
+  const order = { type: 'relocate', structure: 2, hex: NEAR } as const;
   expect(jobCost(s, openJobs(play(s, order))[0]!, [])).toEqual({ scrap: 1 });
   s = settle(play(s, order));
-  expect(structureById(s, 3)).toMatchObject({ hex: NEAR, paid: moving.paid });
+  expect(structureById(s, 2)).toMatchObject({ hex: NEAR, paid: moving.paid });
   expect(s.corridors[0]!.paid).toEqual({ scrap: 2 * UNIT });
   expect(funds(s).scrap).toBe(held - UNIT);
   // Nothing was gained or lost on the way.
-  expect(funds(play(s, { type: 'remove', structure: 3 })).scrap).toBe(200 * UNIT);
+  expect(funds(play(s, { type: 'remove', structure: 2 })).scrap).toBe(200 * UNIT);
 });
 
 test('a building about to be moved stops work and deliveries, a planned move changes nothing', () => {
   const s = link(base(
-    ['yard', YARD, { scrap: 100 }], ['smelter', FREE, { scrap: 10 }], ['beacon', HOME],
+    ['yard', YARD, { scrap: 100 }], ['smelter', FREE, { scrap: 10 }],
   ), 1, 2);
   const far = { ...s, bots: [{ ...s.bots[0]!, hex: { q: 12, r: 12 } }] };
   const order = { type: 'relocate', structure: 2, hex: NEAR } as const;
@@ -243,8 +268,8 @@ test('a building about to be moved stops work and deliveries, a planned move cha
 });
 
 test('unlinking while a building is on the move returns what was paid for the longer corridor', () => {
-  let s = settle(play(rich(), build('yard', FREE), { type: 'link', from: 3, to: 2 }));
-  s = run(play(s, { type: 'relocate', structure: 3, hex: NEAR }), 1);
+  let s = settle(play(rich(), build('yard', FREE), { type: 'link', from: 2, to: 1 }));
+  s = run(play(s, { type: 'relocate', structure: 2, hex: NEAR }), 1);
   expect(s.bots[0]!.job).toMatchObject({ type: 'relocate', paid: { scrap: UNIT } });
   s = settle(play(s, { type: 'unlink', corridor: s.corridors[0]!.id }));
   expect(funds(s).scrap).toBe(180 * UNIT);
@@ -273,7 +298,7 @@ test('fleet: two bots never pull at the same corridor and building', () => {
   let s = settle(play(rich(), build('yard', FREE), build('yard', SCRAP)));
   s = { ...s, bots: [...s.bots, newBot(HOME)] };
   s = run(
-    play(s, { type: 'relocate', structure: 3, hex: NEAR }, { type: 'link', from: 3, to: 4 }), 1,
+    play(s, { type: 'relocate', structure: 2, hex: NEAR }, { type: 'link', from: 2, to: 3 }), 1,
   );
   expect(s.bots.map((b) => (b.job as Job | null)?.type)).toEqual(['relocate', undefined]);
   s = settle(s);

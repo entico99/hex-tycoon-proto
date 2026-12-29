@@ -1,6 +1,6 @@
 import {
   chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, neighbors,
-  sharesHex, structureDef, stepTicks, survey,
+  structureDef, stepTicks, survey,
   jobSite, openJobs, siteById,
   type Axial, type Bot, type CorridorStatus, type SimState, type StructureKind, type StructureStatus,
   type TerrainId,
@@ -60,16 +60,10 @@ const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number]
   smelter: [[-0.22, -0.42], [0.22, -0.42], [0.46, 0.36], [-0.46, 0.36]],
   yard: [[-0.4, -0.34], [0.4, -0.34], [0.4, 0.34], [-0.4, 0.34]],
   processor: [[-0.4, 0], [-0.2, -0.38], [0.2, -0.38], [0.4, 0], [0.2, 0.38], [-0.2, 0.38]],
-  beacon: [[0, -0.5], [0.3, 0], [0, 0.5], [-0.3, 0]],
 };
 
-/** Structures that share a hex are drawn small, in its lower left, clear of the building. */
-const glyphPoints = (kind: StructureKind): Point[] => {
-  const [scale, x, y] = sharesHex(kind) ? [0.5, -0.56, 0.3] : [1, 0, 0];
-  return GLYPHS[kind].map(([gx, gy]) => ({
-    x: (gx * scale + x) * HEX_SIZE, y: (gy * scale + y) * HEX_SIZE,
-  }));
-};
+const glyphPoints = (kind: StructureKind): Point[] =>
+  GLYPHS[kind].map(([x, y]) => ({ x: x * HEX_SIZE, y: y * HEX_SIZE }));
 
 /** Marks a structure that is held up. The shape differs too, not only the colour. */
 const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
@@ -323,7 +317,7 @@ export function createRenderer(
 
   function drawStructure(kind: StructureKind, center: Point, detail: boolean) {
     tracePolygon(center, glyphPoints(kind), detail ? 1 : 1.25);
-    ctx.fillStyle = sharesHex(kind) ? theme.border : theme.structure;
+    ctx.fillStyle = theme.structure;
     ctx.strokeStyle = theme.structureOutline;
     ctx.lineWidth = 3;
     ctx.lineJoin = 'round';
@@ -335,7 +329,7 @@ export function createRenderer(
     for (const { hex, kind, status, venting } of structures) {
       const center = hexToWorld(hex);
       drawStructure(kind, center, detail);
-      if (detail && !sharesHex(kind)) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
+      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
       const badge = venting ? BADGES['waste-full'] : BADGES[status];
       if (!badge) continue;
       const at = { x: center.x + HEX_SIZE * 0.5, y: center.y - HEX_SIZE * 0.4 };

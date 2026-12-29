@@ -25,7 +25,6 @@ test('own land offers every structure, with its price, time and what it waits fo
     { label: 'Basic Smelter', enabled: true, detail: '30 Scrap, 4.0 s' },
     { label: 'Storage Yard', enabled: true, detail: '20 Scrap, 3.0 s' },
     { label: 'Basic Waste Processor', enabled: true, detail: 'Free, 3.0 s' },
-    { label: 'Claim Beacon', enabled: true, detail: '30 Metal, 5.0 s, waits for 30 more Metal' },
     { label: 'Send bot here' },
   ]);
 });
@@ -40,7 +39,7 @@ test('neighbouring land offers a claim, and fog hides the terrain', () => {
 test('building from the panel, then linking', () => {
   let state = press(createInitialState(SEED), at(1, 0), 'Salvage Extractor');
   expect(labels(state, at(1, 0))).toEqual([
-    ['Cancel: Build Salvage Extractor (1,0)', true], ['Link to…', true], ['Claim Beacon', true],
+    ['Cancel: Build Salvage Extractor (1,0)', true], ['Link to…', true],
     ['Send bot here', true],
   ]);
   for (let i = 0; i < 40; i++) state = tick(state, 100, SEED);
@@ -58,7 +57,7 @@ test('the job list shows work, tools and the plan', () => {
   const { lines, actions } = describePanel(state, { ...NO_FOCUS, jobs: true }).view!;
   expect(lines).toEqual([
     'Tools: Salvaged tools', 'Now: Build Salvage Extractor (1,0), 2.0 s of work left',
-    'Waiting: 0. Planned: 1.',
+    'Waiting: 0. Planned: 1.', '1. Claim (2,0): planned, not started',
   ]);
   expect(actions.map((a) => a.label)).toEqual([
     'Cancel: Build Salvage Extractor (1,0)', 'Start the plan', 'Discard the plan',
@@ -66,15 +65,33 @@ test('the job list shows work, tools and the plan', () => {
   ]);
 });
 
+test('a job without materials says so, and can be moved up or cancelled', () => {
+  let state = createInitialState(SEED);
+  for (const hex of [{ q: 2, r: 0 }, { q: 2, r: -1 }]) {
+    const result = applyCommand(state, { type: 'claim', hex });
+    state = result.ok ? result.state : expect.unreachable();
+  }
+  for (let i = 0; i < 20; i++) state = tick(state, 100, SEED);
+  const jobs = { ...NO_FOCUS, jobs: true };
+  expect(describePanel(state, jobs).view!.lines).toEqual([
+    'Tools: Salvaged tools', 'The bot is waiting for Metal (0 / 15).', 'Waiting: 2. Planned: 0.',
+    '1. Claim (2,0): waiting for Metal (0 / 15)', '2. Claim (2,-1): waiting for Metal (0 / 15)',
+  ]);
+  expect(describePanel(state, at(2, 0)).view!.lines).toContain('Claim (2,0): waiting for Metal (0 / 15)');
+  const moved = press(state, jobs, 'First: Claim (2,-1)');
+  expect(moved.jobs.map((j) => j.id)).toEqual([...state.jobs.map((j) => j.id)].reverse());
+  expect(press(moved, jobs, 'Cancel: Claim (2,-1)').jobs).toHaveLength(1);
+});
+
 test('a building with waste shows what is left, for how long, and how to stop the supply', () => {
   const start = createInitialState(SEED);
   const hex = { q: -1, r: 0 };
   const state: SimState = {
     ...start,
-    nextId: 5,
-    structures: [...start.structures, newStructure(3, 'smelter', hex, { slag: 9 })],
+    nextId: 4,
+    structures: [...start.structures, newStructure(2, 'smelter', hex, { slag: 9 })],
     corridors: [
-      { id: 4, from: 2, to: 3, channel: 'solids', tier: 0, flow: 0, status: 'idle', paid: {} },
+      { id: 3, from: 1, to: 2, channel: 'solids', tier: 0, flow: 0, status: 'idle', paid: {} },
     ],
   };
   const { lines, actions } = describePanel(state, at(-1, 0)).view!;

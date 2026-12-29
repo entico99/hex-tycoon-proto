@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, claimCost, countSeen, createInitialState, DEPOSIT_LIMITS, DEPOSITS, depositAt,
-  distance, distanceTechs, equals, EXPANSION, expansionCost, hexesOf, isClaimed,
-  landFactor, neighbors, ORIGIN, reveal, structureCost, structureDef, survey,
+  applyCommand, claimCost, createInitialState, DEPOSIT_LIMITS, DEPOSITS, depositAt,
+  distance, distanceTechs, equals, EXPANSION, expansionCost, hexesOf, isClaimed, isSeen,
+  landFactor, neighbors, ORIGIN, reveal, structureDef, survey,
   terrainAt, TERRAINS, UNREADABLE_SIGNAL, volumeFactor,
 } from '../src/index.ts';
 import type { Axial, ExpansionConfig, GameMap, Material, SimState, TerrainId } from '../src/index.ts';
@@ -25,7 +25,7 @@ const flatMap = (id: TerrainId): GameMap => {
 };
 
 const flat = (id: TerrainId = 'ash', claims = 0): SimState => ({
-  ...createInitialState(7), map: flatMap(id), expansion: { claims, beacons: 0 },
+  ...createInitialState(7), map: flatMap(id), expansion: { claims },
 });
 
 // Layer 1: distance
@@ -68,11 +68,10 @@ test('distance: technology gates start at their distance, and the shipped one is
 
 // Layer 2: volume
 
-test('volume: a small factor per claim and beacon, up to a cap', () => {
+test('volume: a small factor per claimed hex, up to a cap', () => {
   const { each, max } = EXPANSION.volume;
   expect(volumeFactor(flat())).toBe(1000);
   expect(volumeFactor(flat('ash', 3))).toBe(1000 + 3 * each);
-  expect(volumeFactor({ ...flat(), expansion: { claims: 3, beacons: 2 } })).toBe(1000 + 5 * each);
   expect(volumeFactor(flat('ash', 9999))).toBe(1000 + max);
 });
 
@@ -89,10 +88,9 @@ test('volume: scales the amount only, never what is needed', () => {
 test('scouting never changes a price', () => {
   const before = flat();
   const after = { ...before, map: reveal(before.map, ORIGIN, 40, []) };
-  expect(countSeen(after.map)).toBe(576);
+  expect(hexesOf(after.map).every((h) => isSeen(after.map, h))).toBe(true);
   for (const hex of hexesOf(before.map)) {
     expect(claimCost(after, hex)).toEqual(claimCost(before, hex));
-    expect(structureCost(after, 'beacon', hex)).toEqual(structureCost(before, 'beacon', hex));
   }
 });
 
@@ -110,18 +108,10 @@ test('land: a deposit scales the price on top of the terrain', () => {
   expect(landFactor({ ...createInitialState(7), map }, hex)).toBe((plain * DEPOSITS[0].claimPercent) / 100);
 });
 
-test('beacons use the same three layers', () => {
-  const near = structureCost(flat(), 'beacon', ORIGIN).metal!;
-  expect(near).toBe(20);
-  expect(structureCost(flat(), 'beacon', east(8)).metal!).toBeGreaterThan(near);
-  expect(structureCost(flat('scrap'), 'beacon', ORIGIN).metal!).toBe(30);
-  expect(structureCost(flat(), 'yard', east(8))).toEqual(structureDef('yard').cost);
-});
-
 test('even the dearest claim fits in one yard', () => {
   const room = structureDef('yard').slots.find((s) => s.resource === 'metal')!.capacity;
   for (const seed of SEEDS) {
-    const state = { ...createInitialState(seed), expansion: { claims: 9999, beacons: 0 } };
+    const state = { ...createInitialState(seed), expansion: { claims: 9999 } };
     const open = hexesOf(state.map).filter((h) => !depositAt(state.map, h));
     const dearest = Math.max(...open.map((h) => claimCost(state, h).metal!));
     expect(dearest).toBeLessThanOrEqual(room);
@@ -173,8 +163,7 @@ test('an unreadable signal gives nothing away and cannot be claimed', () => {
   expect(survey(seen, hex)).toEqual({ kind: 'unreadable' });
   for (const n of neighbors(hex)) if (terrainAt(map, n)) expect(survey(seen, n).kind).toBe('known');
 
-  const beside = neighbors(hex)[0]!;
-  const state = { ...base(['beacon', beside], ['yard', ORIGIN, { metal: 200 }]), map: seen };
+  const state = { ...base(['yard', ORIGIN, { metal: 200 }]), map: seen };
   expect(UNREADABLE_SIGNAL).toBe('Unreadable Signal');
   expect(reasonFor(state, { type: 'claim', hex })).toBe(UNREADABLE_SIGNAL);
 });
@@ -207,7 +196,7 @@ test('a readable deposit can be claimed', () => {
   const { map, hex } = gated();
   const beside = neighbors(hex).find((n) => terrainAt(map, n))!;
   let state: SimState = {
-    ...base(['beacon', beside], ['yard', ORIGIN, { metal: 200 }]),
+    ...base(['yard', ORIGIN, { metal: 200 }]),
     map: claimed(reveal(map, hex, 1, ['electricity']), beside),
     techs: ['electricity'],
   };

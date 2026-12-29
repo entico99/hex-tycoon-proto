@@ -1,7 +1,7 @@
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, corridorCost, sharedResources } from './corridors.ts';
 import { credit, funds, pay } from './economy.ts';
-import { claimCost, distanceTechs, EXPANSION, structureCost } from './expansion.ts';
+import { claimCost, distanceTechs } from './expansion.ts';
 import { JOB_BASE_TICKS, JOB_PERCENT, TOOL_TIERS, toolTicks } from './fleet.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
 import {
@@ -11,8 +11,8 @@ import type { Corridor, Job, JobType, SimState, Structure } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
 import { techLabel, type TechId } from './techs.ts';
 import {
-  allowsTerrain, BOT_SIGHT, claimHex, depositAt, inMap, isClaimed, newStructure, ORIGIN,
-  readSignal, reveal, sharesHex, structureById, structuresAt, survey, terrainAt,
+  allowsTerrain, BOT_SIGHT, buildingAt, claimHex, depositAt, inMap, isClaimed, newStructure, ORIGIN,
+  readSignal, reveal, structureById, survey, terrainAt,
 } from './world.ts';
 
 /** All a player is told about a gated deposit: neither what it is, nor what would read it (D16). */
@@ -64,27 +64,16 @@ export function siteById(
 const willBeClaimed = (state: SimState, hex: Axial, others: readonly Job[]): boolean =>
   isClaimed(state.map, hex) || others.some((j) => j.type === 'claim' && equals(j.hex, hex));
 
-/** Whether a structure of this kind fits, counting what is planned there. */
-export function hasRoomFor(
-  state: SimState,
-  hex: Axial,
-  kind: StructureKind,
-  others: readonly Job[] = openJobs(state),
-): boolean {
-  const planned = others.flatMap((j) => {
-    if (j.type === 'build' && equals(j.hex, hex)) return [j.kind];
-    if (j.type === 'relocate' && equals(j.hex, hex)) return [structureById(state, j.structure)!.kind];
-    return [];
-  });
-  const present = structuresAt(state, hex).map((s) => s.kind);
-  return ![...present, ...planned].some((k) => sharesHex(k) === sharesHex(kind));
-}
+/** Whether nothing stands on a hex, and nothing is planned there. */
+export const hasRoom = (state: SimState, hex: Axial, others: readonly Job[] = openJobs(state)): boolean =>
+  !buildingAt(state, hex) &&
+  !others.some((j) => (j.type === 'build' || j.type === 'relocate') && equals(j.hex, hex));
 
 function checkPlacement(state: SimState, hex: Axial, kind: StructureKind, others: readonly Job[]) {
   const terrain = terrainAt(state.map, hex);
   if (!terrain) return 'Outside the region';
   if (!willBeClaimed(state, hex, others)) return 'Claim this hex first';
-  if (!hasRoomFor(state, hex, kind, others)) return 'This hex is taken';
+  if (!hasRoom(state, hex, others)) return 'This hex is taken';
   if (!allowsTerrain(kind, terrain.id)) return `Cannot stand on ${terrain.label}`;
   return undefined;
 }
@@ -109,10 +98,9 @@ const increase = (before: Amounts, now: Amounts): Amounts =>
     entries(now).flatMap(([id, n]) => (n > (before[id] ?? 0) ? [[id, n - (before[id] ?? 0)]] : [])),
   );
 
-/** Micro-units that moving a structure adds: a dearer place, and longer corridors. */
+/** Micro-units that moving a structure adds to each of its corridors that gets longer. */
 function relocationParts(state: SimState, { structure: id, hex }: JobOf<'relocate'>) {
   const structure = structureById(state, id)!;
-  const place = (at: Axial) => scaleAmounts(structureCost(state, structure.kind, at), UNIT);
   const corridors = new Map<number, Amounts>();
   for (const c of state.corridors) {
     if (c.from !== id && c.to !== id) continue;
@@ -121,7 +109,7 @@ function relocationParts(state: SimState, { structure: id, hex }: JobOf<'relocat
       c.id, increase(corridorValue(structure.hex, far, c.tier), corridorValue(hex, far, c.tier)),
     );
   }
-  return { own: increase(place(structure.hex), place(hex)), corridors };
+  return corridors;
 }
 
 const corridorById = (state: SimState, id: number): Corridor =>
@@ -158,10 +146,6 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       if (kind === 'unreadable') return UNREADABLE_SIGNAL;
       if (willBeClaimed(state, hex, others)) return 'Already being claimed';
       if (!neighbors(hex).some((n) => willBeClaimed(state, n, others))) return 'Must touch your land';
-      const reaches = ({ kind: k, hex: at }: { kind: StructureKind; hex: Axial }) =>
-        distance(at, hex) <= (structureDef(k).claimRange ?? -1);
-      const planned = others.some((j) => j.type === 'build' && reaches(j));
-      if (!planned && !state.structures.some(reaches)) return 'Too far from a Claim Beacon';
       return distanceTechs(hex)
         .filter((gate) => gate.enforced)
         .map((gate) => missingTech(state, gate.tech))
@@ -173,25 +157,19 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     finish: (state, { hex }) => ({
       ...state,
       map: claimHex(state.map, hex, state.techs),
-      expansion: { ...state.expansion, claims: state.expansion.claims + 1 },
+      expansion: { claims: state.expansion.claims + 1 },
     }),
   },
 
   build: {
     check: (state, { hex, kind }, others) => checkPlacement(state, hex, kind, others),
     site: (_, { hex }) => hex,
-    cost: (state, { hex, kind }) => structureCost(state, kind, hex),
+    cost: (_, { kind }) => structureDef(kind).cost,
     ticks: (_, { kind }) => structureDef(kind).buildTicks,
-    finish(state, { id, hex, kind, paid }) {
-      const beacons = state.expansion.beacons + (EXPANSION.structures[kind] ? 1 : 0);
-      const sight = structureDef(kind).claimRange ?? 0;
-      return {
-        ...state,
-        map: reveal(state.map, hex, sight, state.techs),
-        structures: byId([...state.structures, newStructure(id, kind, hex, {}, paid)]),
-        expansion: { ...state.expansion, beacons },
-      };
-    },
+    finish: (state, { id, hex, kind, paid }) => ({
+      ...state,
+      structures: byId([...state.structures, newStructure(id, kind, hex, {}, paid)]),
+    }),
   },
 
   relocate: {
@@ -203,29 +181,23 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     },
     site: (_, { hex }) => hex,
     cost(state, job) {
-      const { own, corridors } = relocationParts(state, job);
-      const micro = sumAmounts(own, ...corridors.values());
+      const micro = sumAmounts(...relocationParts(state, job).values());
       return Object.fromEntries(entries(micro).map(([id, n]) => [id, n / UNIT]));
     },
     ticks: (state, job) => structureDef(structureById(state, job.structure)!.kind).buildTicks,
     finish(state, job) {
       const { structure: id, hex, paid } = job;
-      const { own, corridors } = relocationParts(state, job);
+      const corridors = relocationParts(state, job);
       const moved: SimState = {
         ...state,
-        structures: state.structures.map((s) =>
-          s.id === id ? { ...s, hex, paid: sumAmounts(s.paid, own) } : s,
-        ),
+        structures: state.structures.map((s) => (s.id === id ? { ...s, hex } : s)),
         corridors: state.corridors.map((c) => {
           const extra = corridors.get(c.id);
           return extra ? { ...c, paid: sumAmounts(c.paid, extra) } : c;
         }),
-        map: reveal(
-          state.map, hex, structureDef(structureById(state, id)!.kind).claimRange ?? 0, state.techs,
-        ),
       };
       // A corridor may have been unlinked on the way. What was paid for it comes back.
-      return credit(moved, increase(sumAmounts(own, ...corridors.values()), paid));
+      return credit(moved, increase(sumAmounts(...corridors.values()), paid));
     },
   },
 
@@ -357,6 +329,28 @@ const isBusy = (state: SimState, job: Job): boolean =>
       (active.type === 'relocate' || job.type === 'relocate') &&
       touches(state, active).some((id) => touches(state, job).includes(id)),
   );
+
+/** Why a job in the queue has not started. */
+export type Wait =
+  | { readonly type: 'planned' | 'next' | 'earlier-job' | 'other-bot' }
+  /** Storage does not hold the price yet. `short` has what is missing, in whole units. */
+  | { readonly type: 'materials'; readonly cost: Amounts; readonly short: Amounts }
+  | { readonly type: 'blocked'; readonly reason: string };
+
+/** The same questions startNextJob asks, answered for the player. */
+export function waitOf(state: SimState, job: Job): Wait {
+  if (job.staged) return { type: 'planned' };
+  const reason = checkJob(state, job, []);
+  if (reason !== undefined) {
+    // Fine once the rest of the queue is done, or stuck on something else, such as waste (D14).
+    const others = openJobs(state).filter((j) => j !== job);
+    return checkJob(state, job, others) ? { type: 'blocked', reason } : { type: 'earlier-job' };
+  }
+  if (isBusy(state, job)) return { type: 'other-bot' };
+  const cost = jobCost(state, job, []);
+  const short = shortfall(state, cost);
+  return entries(short).length > 0 ? { type: 'materials', cost, short } : { type: 'next' };
+}
 
 /**
  * Takes the first job that can start now, and pays for it. Jobs that wait for land, structures

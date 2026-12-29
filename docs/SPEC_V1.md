@@ -1,6 +1,6 @@
 # Spec v1 (draft)
 
-Working codename only. Anything marked **TBD** waits for Marcin. Where the current prompt needed an answer to be built at all, the TBD says which option is in place until then.
+Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Fixed
 
@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin. Where the curre
 
 ## Decided
 
-Marcin decided D1 to D19 on 2026-12-29. D1, D2, D4 to D7 and D10 to D18 are built; D19 is configuration only. Two details are still open, see "Open decisions". Ecology (D3, D8, D9) comes later.
+Marcin decided D1 to D19 on 2026-12-29. D1, D2, D4 to D7 and D10 to D18 are built; D19 is configuration only. D12 was replaced the same day: beacons are retired. Ecology (D3, D8, D9) comes later.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -80,13 +80,11 @@ Marcin decided D1 to D19 on 2026-12-29. D1, D2, D4 to D7 and D10 to D18 are buil
 - Why: it guarantees a way out of every waste deadlock.
 - Absorption weighted by ecology, with a floor above zero, is in the Parking Lot for Phase 2 or later.
 
-### D12. Claim Beacon: extends reach, takes no room
+### D12. Claiming: no beacon, only touching land
 
-- A hex can be claimed if it is explored, touches the player's land and is within range of a beacon. Claiming costs Metal and bot time.
-- A beacon needs no upkeep or link of its own: the network of claimed land absorbs it.
-- A beacon is built on the player's land. When it is finished, the fog clears as far as it reaches.
-- A beacon shares its hex with one building, so it never blocks a building site.
-- Why: one beacon opens a whole area, instead of one beacon for every hex.
+- A hex can be claimed if it is explored and touches the player's land. Claiming costs Metal and bot time.
+- What holds expansion back is the price (D15) and technology (D15, D16), not a radius.
+- Claim Beacons were retired. An older save loses them and gets back what was paid for them.
 
 ### D13. Basic Waste Processor: in Phase 1
 
@@ -99,19 +97,19 @@ Marcin decided D1 to D19 on 2026-12-29. D1, D2, D4 to D7 and D10 to D18 are buil
 - The player can unlink incoming corridors from the same panel, so that no new waste is made.
 - Moving a building follows the same rule. The move cannot be ordered while the building holds waste.
 - A building that is ordered to move stops working and takes no more deliveries, so it cannot fill up with waste again. A move that is only planned changes nothing.
-- A moved building keeps its goods and its corridors. The player pays only what longer corridors or dearer land add.
+- A moved building keeps its goods and its corridors. The player pays only what longer corridors add.
 - Removing and unlinking are instant and need no bot, so a stuck factory can always be freed.
 - A misplaced building can be undone for a full refund as long as it has made or received no waste.
 - Why: waste stays a real constraint, and rebuilding does not dodge the stall (D2).
 
 ### D15. Expansion cost: volume and complexity are separate
 
-The cost of a claim, or of a beacon, is worked out for each hex from three layers. There are no price tiers: every layer changes smoothly.
+The cost of a claim is worked out for each hex from three layers. There are no price tiers: every layer changes smoothly.
 
 | Layer | Decides | Effect |
 |---|---|---|
 | 1. Distance from the start | **Complexity**, and the main ramp | Which materials and technologies are needed, and how fast amounts rise |
-| 2. Hexes claimed and beacons built (D17) | **Volume only** | A small multiplier with a cap. It never adds a material or a technology |
+| 2. Hexes claimed (D17) | **Volume only** | A small multiplier with a cap. It never adds a material or a technology |
 | 3. Land and deposit | Volume, and a gate | A multiplier per terrain and deposit. A deposit can also need a technology (D16) |
 
 - Amount of each material = distance curve x volume factor x land factor, rounded once to whole units.
@@ -131,11 +129,10 @@ The cost of a claim, or of a beacon, is worked out for each hex from three layer
 - Rules that keep a region readable: no deposit within 4 hexes of the start, at most 10% of the hexes at any distance, and never two side by side. Gated land can therefore never wall off other land.
 - Uranium, read with Electricity, is the first deposit. No building uses it yet.
 
-### D17. Scouting is free: volume counts claims and beacons
+### D17. Scouting is free: volume counts claimed hexes
 
 - Exploring never changes a price.
-- The volume factor grows with the number of hexes claimed and beacons built since the start. The save stores both counts (`expansion`). They go up when the job is done and never go down, so removing and rebuilding a beacon does not make anything cheaper.
-- What is counted is one setting: `EXPANSION.volume.counter`. The other choice, explored hexes, is still there because the decision has a **TBD** below.
+- The volume factor grows only with the number of hexes claimed since the start. The save stores that count (`expansion.claims`). It goes up when a claim is done and never goes down, so nothing the player builds or removes changes a price.
 
 ### D18. Bot jobs: a queue with timers
 
@@ -147,7 +144,8 @@ The cost of a claim, or of a beacon, is worked out for each hex from three layer
 - The queue has no limit. Jobs can be ordered at once or staged as a plan, shown as ghosts on the map. A plan does nothing until it is started, and can build on itself: a planned corridor can join two planned buildings.
 - "Copy this block" repeats a building, its neighbours and the corridors between them somewhere else, as a plan.
 - The bot takes the first job that can start. A job that waits for land or materials is passed over and never holds up the others.
-- A job is paid when the bot starts it. **TBD** below. Cancelling a started job refunds it in full.
+- A job is paid when the bot starts it, so a base can be planned before the materials exist. Cancelling a started job refunds it in full, and a job that has not started has cost nothing.
+- Every waiting job says what it waits for, for example "waiting for Metal (3 / 15)", an earlier job, or waste to clear. Each one can be moved to the front or cancelled.
 - A job that can no longer happen is dropped and refunded.
 
 ### D19. More bots: one more job at a time, nothing else
@@ -167,7 +165,6 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 | Basic Smelter | 30 Scrap | 2 Scrap into 1 Metal and 0.5 Waste per second |
 | Storage Yard | 20 Scrap | Holds 200 of each; what it holds pays for everything |
 | Basic Waste Processor | Free | Removes 0.05 Waste per second |
-| Claim Beacon | From 20 Metal, see D15 | Lets hexes up to 3 away be claimed |
 
 | Corridor tier | Per second | Cost per hex of length |
 |---|---|---|
@@ -179,7 +176,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 |---|---|---|
 | Link, or upgrade a corridor | 4 per hex of length | 50% |
 | Move a building | Its build time | 50% |
-| Build | Extractor 20, smelter 40, yard 30, processor 30, beacon 50 | 100% |
+| Build | Extractor 20, smelter 40, yard 30, processor 30 | 100% |
 | Scout | 5 | 100% |
 | Improve tools | 30 | 100% |
 | Claim | 20 | 150% |
@@ -195,28 +192,16 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 
 - The trickle (D11) removes 0.1 Waste per second from every building that holds waste. A full smelter therefore runs at 20% speed, or 50% with one processor linked.
 - Terrain sets the walking time and scales the claim price: Ash Flat 100%, Scrap Field 150%, Basalt Rock 80%.
-- Distance curve, where x is the distance beyond 2: a claim is 10 + 0.5x + 0.09x² Metal, and a beacon is 20 + x + 0.1x² Metal.
-- Volume factor: +1% for each hex claimed and each beacon built, up to +25%.
+- Distance curve, where x is the distance beyond 2: a claim is 10 + 0.5x + 0.09x² Metal.
+- Volume factor: +1% for each hex claimed, up to +25%.
 - A Uranium deposit doubles the price of its hex. It covers up to 4% of the region.
-- Every region starts the same way: 7 claimed hexes, a beacon, a yard with 60 Scrap, and at least two Scrap Fields.
+- Every region starts the same way: 7 claimed hexes, a yard with 60 Scrap, and at least two Scrap Fields.
 - The bot walks a shortest path, and the seeded generator picks between equal ones.
 - Removing a structure or corridor, or cancelling a job, refunds everything that was paid (D14 can delay a removal). Extractors are free too. Together these mean that a player cannot run out of moves.
 
 ## Open decisions
 
-New ones go here, marked TBD, with two options and a recommendation.
-
-### TBD 1. What drives the volume layer of the expansion cost (D15, D17)
-
-The prompt of 13:14 asks for claimed hexes in one line and for explored tiles in another.
-
-- **A. Hexes claimed and beacons built** (built, recommended). Scouting is completely free. Prices rise only when the player expands.
-- **B. Explored hexes, with the same small cap.** Prices follow how much of the region is known, so scouting has a small price.
-
-### TBD 2. When a job is paid (D18)
-
-- **A. When the bot starts it** (built, recommended). A whole base can be planned and queued before the materials exist, and jobs start as materials arrive. Two waiting jobs can want the same Metal.
-- **B. When it is ordered.** Materials are reserved at once, so an order always goes through. Orders are limited to what storage holds, and plans have to wait.
+None. New ones go here, marked TBD, with two options and a recommendation.
 
 ## Technical defaults (easy to change, no decision needed now)
 
@@ -231,4 +216,4 @@ The prompt of 13:14 asks for claimed hexes in one line and for explored tiles in
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. A Phase 0 save keeps its clock and gets a new region from its seed.
