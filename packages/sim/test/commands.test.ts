@@ -23,16 +23,13 @@ test('the whole loop, ordered in one go: extract, smelt, convert, spend to claim
     build('extractor', SCRAP), // 2
     build('smelter', FREE), // 3
     { type: 'link', from: 2, to: 3 },
-    build('depot', HOME), // 5
+    build('depot', { q: -1, r: 1 }), // 5
     { type: 'link', from: 3, to: 5 },
     claim(NEXT_DOOR),
   );
   s = run(s, 200);
   expect(s.corridors).toHaveLength(2);
   expect(s.jobs.map((j) => j.type)).toEqual(['claim']); // waits for EU
-  // Metal is blocked at first, so nothing is sunk before the player says so.
-  expect(s.expansion.bankedEu).toBe(0);
-  s = play(s, { type: 'filter', structure: 5, resource: 'metal', allow: true });
   while (s.jobs.length > 0) s = run(s, 1);
   expect(isClaimed(s.map, NEXT_DOOR)).toBe(false);
   s = settle(s);
@@ -87,14 +84,15 @@ test('link: one channel, no duplicates, cost grows with length', () => {
 });
 
 test('undoing returns everything that was paid', () => {
-  const started = run(play(rich(), build('smelter', FREE)), 1);
+  const start = base(['yard', YARD, { scrap: 200 }], ['yard', HOME, { metal: 200 }]);
+  const started = run(play(start, build('smelter', FREE)), 1);
   expect(funds(started).scrap).toBe(170 * UNIT);
   const job = started.bots[0]!.job!.id;
-  expect(funds(play(started, { type: 'cancel', job }))).toEqual(funds(rich()));
+  expect(funds(play(started, { type: 'cancel', job }))).toEqual(funds(start));
 
   const built = settle(started);
   const smelter = buildingAt(built, FREE)!.id;
-  let s = settle(play(built, { type: 'link', from: smelter, to: 1 }));
+  let s = settle(play(built, { type: 'link', from: smelter, to: 2 }));
   const corridor = s.corridors[0]!.id;
   s = settle(play(s, { type: 'upgrade', corridor }));
   s = settle(play(s, { type: 'upgrade', corridor }));
@@ -102,7 +100,7 @@ test('undoing returns everything that was paid', () => {
   expect(reasonFor(s, { type: 'upgrade', corridor })).toBe('Already the best tier');
   expect(funds(play(s, { type: 'unlink', corridor }))).toEqual(funds(built));
   const removed = play(s, { type: 'remove', structure: smelter });
-  expect(funds(removed)).toEqual(funds(rich()));
+  expect(funds(removed)).toEqual(funds(start));
   expect(removed.corridors).toEqual([]);
 });
 

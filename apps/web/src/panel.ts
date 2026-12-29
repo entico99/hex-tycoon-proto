@@ -1,10 +1,11 @@
 import {
-  applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, entries,
+  applyCommand, blockedByWaste, buildEffect, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, entries,
   equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobTicks, openJobs, quoteJob,
-  resourceDef, RESOURCES, siteById, STRUCTURES, structureById, structureDef,
+  refusedGoods, resourceDef, RESOURCES, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   survey, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type Command, type Corridor, type CorridorStatus,
-  type Job, type JobOrder, type Quote, type SimState, type Structure, type StructureStatus,
+  type Job, type JobOrder, type Quote, type ResourceId, type SimState, type Structure,
+  type StructureKind, type StructureStatus,
 } from '@hex/sim';
 import type { PanelAction, PanelView, StockItem } from '@hex/ui';
 
@@ -48,7 +49,7 @@ const CORRIDOR_STATUS: Readonly<Record<CorridorStatus, string>> = {
   flowing: 'flowing',
   limited: 'bottleneck, upgrade it',
   blocked: 'blocked, the far end is full',
-  filtered: 'stopped, the depot does not allow these goods',
+  filtered: 'stopped',
 };
 
 const number = (micro: number) => (micro / UNIT).toFixed(1);
@@ -121,7 +122,7 @@ class Actions {
   }
 
   /** A job, with its price, its time, and what it would have to wait for. */
-  order(label: string, command: JobOrder) {
+  order(label: string, command: JobOrder, effect = '') {
     const result = applyCommand(this.state, command);
     if (!result.ok) return this.add(label, command, false, result.reason);
     const job = result.state.jobs.at(-1)!;
@@ -129,7 +130,7 @@ class Actions {
     const missing = shortEu > 0 ? `${shortEu} more EU` : price(short, ' more');
     const wait = shortEu > 0 || entries(short).length > 0 ? `, waits for ${missing}` : '';
     const cost = eu === null ? price(pays) : `${eu} EU`;
-    this.add(label, command, true, `${cost}, ${seconds(jobTicks(result.state, job))}${wait}`);
+    this.add(label, command, true, `${cost}, ${seconds(jobTicks(result.state, job))}${wait}${effect}`);
   }
 
   add(label: string, intent: Intent, enabled = true, detail?: string) {
@@ -177,6 +178,32 @@ const missingText = (state: SimState, { eu, pays, short, shortEu }: Quote): stri
 
 const KEPT = `Storage Yards always keep ${EU_VALUES
   .flatMap(({ resource, keep }) => (keep ? [`${keep} ${resourceDef(resource).label}`] : [])).join(', ')}.`;
+
+/** What a new building does to a corridor on its hex, in the words of a button. */
+function crossingText(state: SimState, kind: StructureKind, hex: Axial): string {
+  const { spliced, cut } = buildEffect(state, kind, hex);
+  return [
+    ...(spliced > 0 ? [`, joins ${count(spliced, 'corridor')}`] : []),
+    ...(cut > 0 ? [`, cuts ${count(cut, 'corridor')}`] : []),
+  ].join('');
+}
+
+/** What a yard stores, with a button for everything else it could. */
+function describeYard({ id, kind, stores, stock }: Structure, actions: Actions): string[] {
+  for (const { resource, accepts } of structureDef(kind).slots) {
+    if (!accepts || resource === stores) continue;
+    const { label } = resourceDef(resource);
+    actions.command(`Store ${label}`, { type: 'assign', structure: id, resource }, `Only ${label} from now on`);
+  }
+  if (!stores) return ['Stores one kind of goods: the first that arrives.'];
+  actions.command('Clear the choice', { type: 'assign', structure: id, resource: null }, 'Stores what arrives first');
+  const label = (resource: ResourceId) => resourceDef(resource).label;
+  const others = entries(stock).filter(([good, n]) => good !== stores && n > 0);
+  return [
+    `Stores only ${label(stores)}.`,
+    ...others.map(([good]) => `The ${label(good)} here can be spent or sent on. No more comes in.`),
+  ];
+}
 
 /** What a depot takes and gives, with a switch for every good. */
 function describeDepot(state: SimState, { id, refuses }: Structure, actions: Actions): string[] {
@@ -273,9 +300,15 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   const lines: string[] = [];
   if (def.recipe) lines.push(`${STRUCTURE_STATUS[status]} (${Math.round(speed / 10)}% speed)`);
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
+  if (structure.cutOff) {
+    lines.push('⚠ A new building cut a corridor here. Its price came back. Link it again if you need it.');
+    actions.command('Hide the warning', { type: 'dismiss', structure: id });
+  }
+  if (storesOneGood(structure)) lines.push(...describeYard(structure, actions));
   if (def.convertsToEu) lines.push(...describeDepot(state, structure, actions));
   else {
     for (const { resource, capacity } of def.slots) {
+      if (storesOneGood(structure) && structure.stores !== resource && !stock[resource]) continue;
       lines.push(`${resourceDef(resource).label}: ${number(stock[resource]!)} / ${capacity}`);
     }
   }
@@ -285,9 +318,14 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   }
   const describeCorridor = (corridor: Corridor, other: string) => {
     const tier = CORRIDOR_TIERS[corridor.tier]!;
+    const target = structureById(state, corridor.to)!;
+    const refused = refusedGoods(state, corridor).map((r) => resourceDef(r).label).join(' and ');
+    const why = target.stores
+      ? `this yard stores only ${resourceDef(target.stores).label}, not ${refused}`
+      : `the depot blocks ${refused}`;
     lines.push(
       `${other}: ${tier.label} ${rate(corridor.flow)} / ${rate(tier.capacity)} per s, ` +
-        CORRIDOR_STATUS[corridor.status],
+        CORRIDOR_STATUS[corridor.status] + (refused ? `, ${why}` : ''),
     );
   };
   for (const corridor of state.corridors.filter((c) => c.from === id)) {
@@ -354,7 +392,7 @@ export function describePanel(state: SimState, focus: Focus): Panel {
     return `${jobLabel(state, job)}: ${jobStatus(state, job)}`;
   });
   const offerBuildings = () => {
-    for (const { id, label } of STRUCTURES) actions.order(label, { type: 'build', kind: id, hex });
+    for (const { id, label } of STRUCTURES) actions.order(label, { type: 'build', kind: id, hex }, crossingText(state, id, hex));
   };
   const scout = () => actions.order('Send bot here', { type: 'scout', hex });
   const at = `(${hex.q},${hex.r})`;

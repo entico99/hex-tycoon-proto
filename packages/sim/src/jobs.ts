@@ -1,5 +1,7 @@
+import { linkGoods, type Keeps } from './accepts.ts';
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, corridorCost, sharedResources } from './corridors.ts';
+import { firstInTheWay, resolveCrossings } from './crossings.ts';
 import { credit, funds, pay, refund } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { JOB_BASE_TICKS, JOB_PERCENT, TOOL_TIERS, toolTicks } from './fleet.ts';
@@ -60,10 +62,63 @@ export function siteById(
   state: SimState,
   id: number,
   others: readonly Job[],
-): { kind: StructureKind; hex: Axial } | undefined {
+): (Keeps & { readonly id: number; readonly hex: Axial }) | undefined {
   const found = structureById(state, id) ?? plannedBuild(others, id);
   if (!found) return undefined;
-  return { kind: found.kind, hex: plannedMove(others, id)?.hex ?? found.hex };
+  const { kind } = found;
+  const hex = plannedMove(others, id)?.hex ?? found.hex;
+  return 'stock' in found ? { id, kind, hex, stores: found.stores, stock: found.stock } : { id, kind, hex };
+}
+
+/** Every building, where it will stand once these jobs are done. */
+const sitesOf = (state: SimState, others: readonly Job[]) =>
+  [...state.structures, ...others.filter((j) => j.type === 'build')].map((s) => siteById(state, s.id, others)!);
+
+const nameOf = ({ kind }: Keeps): string => structureDef(kind).label;
+
+/**
+ * Reasons to refuse an order that would be fine later on. A job already in the queue is never
+ * dropped for these: its corridor is joined or cut when it is done, and shows what stops it.
+ */
+export function checkOrder(state: SimState, job: Job, others: readonly Job[]): string | undefined {
+  if (job.type === 'link') {
+    const [from, to] = [siteById(state, job.from, others)!, siteById(state, job.to, others)!];
+    if (linkGoods(from, to, job.channel).length === 0) {
+      const [site, good] = to.stores ? [to, to.stores] : [from, from.stores!];
+      return `This ${nameOf(site)} stores only ${resourceDef(good).label}`;
+    }
+    const blocker = firstInTheWay(from.hex, to.hex, sitesOf(state, others));
+    return blocker && `${nameOf(blocker)} is in the way`;
+  }
+  if (job.type !== 'relocate') return undefined;
+  const sites = sitesOf(state, [...others, job]);
+  const at = new Map(sites.map((s) => [s.id, s.hex]));
+  for (const { from, to } of state.corridors) {
+    if (from !== job.structure && to !== job.structure) continue;
+    const blocker = firstInTheWay(at.get(from)!, at.get(to)!, sites);
+    if (blocker) return `${nameOf(blocker)} would be in the way of a corridor`;
+  }
+  return undefined;
+}
+
+/** What a new building would do to corridors across its hex, ordered ones included (D24). */
+export function buildEffect(state: SimState, kind: StructureKind, hex: Axial) {
+  const others = openJobs(state);
+  const sites = sitesOf(state, others);
+  const at = new Map(sites.map((s) => [s.id, s.hex]));
+  const links = others.filter((j) => j.type === 'link').map(({ id, from, to, channel }): Corridor => (
+    { id, from, to, channel, tier: 0, paid: {}, flow: 0, status: 'idle' }
+  ));
+  const corridors = [...state.corridors, ...links].filter(
+    ({ from, to }) => firstInTheWay(at.get(from)!, at.get(to)!, [{ hex }]),
+  );
+  if (corridors.length === 0) return { spliced: 0, cut: 0 };
+  const planned = sites.map((s) => ({
+    ...(structureById(state, s.id) ?? newStructure(s.id, s.kind, s.hex)), hex: s.hex,
+  }));
+  const structures = [...planned, newStructure(state.nextId, kind, hex)];
+  const { spliced, cut } = resolveCrossings({ ...state, nextId: state.nextId + 1, structures, corridors });
+  return { spliced, cut };
 }
 
 const willBeClaimed = (state: SimState, hex: Axial, others: readonly Job[]): boolean =>
@@ -86,9 +141,20 @@ function checkPlacement(state: SimState, hex: Axial, kind: StructureKind, others
 const missingTech = (state: SimState, tech: TechId | undefined): string | undefined =>
   tech && !state.techs.includes(tech) ? `Needs ${techLabel(tech)}` : undefined;
 
-/** Structures ordered to move, not just planned to. They take no deliveries and do no work until then. */
-export const packedStructures = (state: SimState): ReadonlySet<number> =>
-  new Set(openJobs(state).flatMap((j) => (j.type === 'relocate' && !j.staged ? [j.structure] : [])));
+/**
+ * Structures about to move. They take no deliveries and do no work until then, so waste cannot hold
+ * them up (D14). One that still waits for land or materials works on: it may be what brings them.
+ */
+export function packedStructures(state: SimState): ReadonlySet<number> {
+  const moving = state.bots.flatMap(({ job }) => (job?.type === 'relocate' ? [job.structure] : []));
+  const ready = state.jobs.flatMap((job) => {
+    if (job.type !== 'relocate' || job.staged) return [];
+    const { kind } = structureById(state, job.structure)!;
+    const canStand = checkPlacement(state, job.hex, kind, []) === undefined;
+    return canStand && isCovered(quoteJob(state, job, [])) ? [job.structure] : [];
+  });
+  return new Set([...moving, ...ready]);
+}
 
 /** Everything a corridor of this tier costs between two hexes, in micro-units. */
 export const corridorValue = (from: Axial, to: Axial, tier: number): Amounts =>
@@ -238,6 +304,9 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     },
     finish: (state, { id, from, to, channel, paid }) => ({
       ...state,
+      structures: state.structures.map((s) =>
+        s.cutOff && (s.id === from || s.id === to) ? { ...s, cutOff: false } : s,
+      ),
       corridors: byId([
         ...state.corridors, { id, from, to, channel, tier: 0, paid, flow: 0, status: 'idle' },
       ]),
@@ -331,7 +400,13 @@ const isCovered = ({ short, shortEu }: Quote): boolean =>
 export const jobTicks = (state: SimState, job: Job, others = openJobs(state)): number =>
   toolTicks(ruleFor(job).ticks(state, job, others), JOB_PERCENT[job.type], state.tooling);
 
-export const finishJob = (state: SimState, job: Job): SimState => ruleFor(job).finish(state, job);
+export function finishJob(state: SimState, job: Job): SimState {
+  const done = ruleFor(job).finish(state, job);
+  if (done.structures === state.structures && done.corridors === state.corridors) return done;
+  const { state: clear, cut, spliced } = resolveCrossings(done);
+  // A corridor that is gone takes jobs about it along.
+  return cut + spliced > 0 ? pruneJobs(clear) : clear;
+}
 
 /** Whole units of a cost that storage cannot cover right now. */
 function shortfall(state: SimState, cost: Amounts): Amounts {

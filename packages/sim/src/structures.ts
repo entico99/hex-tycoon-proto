@@ -31,6 +31,8 @@ export interface StructureDef {
   readonly recipe?: { readonly consumes: Amounts; readonly produces: Amounts };
   /** What it holds can be spent on building and claiming. */
   readonly bank?: boolean;
+  /** Corridors fill it with one good only: the first to arrive, or the player's choice (D23). */
+  readonly singleItem?: boolean;
   /** Whatever arrives becomes EU in the same tick (D22). It never holds goods. */
   readonly convertsToEu?: boolean;
 }
@@ -74,6 +76,7 @@ export const STRUCTURES = [
       { resource: 'metal', capacity: 200, accepts: true, offers: true },
     ],
     bank: true,
+    singleItem: true,
   },
   {
     // D10: free and needs nothing but waste, so it can always end a deadlock. It must stay slow.

@@ -168,7 +168,7 @@ test('cancelling a job also drops what depended on it', () => {
     { type: 'claim', hex: { q: 2, r: 0 } },
     { type: 'claim', hex: { q: 3, r: 0 } },
     build('smelter', { q: 2, r: 0 }),
-    { type: 'link', from: 4, to: 1 },
+    { type: 'link', from: 1, to: 4 },
     build('yard', FREE),
   );
   const left = play(s, { type: 'cancel', job: s.jobs[0]!.id });
@@ -307,4 +307,17 @@ test('fleet: two bots never pull at the same corridor and building', () => {
   s = settle(s);
   expect(s.corridors[0]!.paid).toEqual({ scrap: distance(NEAR, SCRAP) * UNIT });
   expect(structureDef('yard').cost).toEqual({ scrap: 20 });
+});
+
+test('a yard that waits to be moved keeps working, so it can earn what the move waits for', () => {
+  const start = { ...link(base(['yard', YARD], ['extractor', { q: 1, r: 0 }]), 2, 1), jobs: [] };
+  // The land is not claimed yet, and the claim waits for EU.
+  const s = run(play(
+    { ...start, expansion: { claims: 0, bankedEu: 0 } },
+    { type: 'claim', hex: { q: 2, r: 0 } }, { type: 'relocate', structure: 1, hex: { q: 2, r: 0 } },
+  ), 100);
+  expect(funds(s).scrap).toBeGreaterThan(10 * UNIT);
+  // Longer corridors cost Scrap, and only this yard can take any in.
+  const far = run(play({ ...start, map: ownAll(start).map }, { type: 'relocate', structure: 1, hex: { q: 1, r: -3 } }), 300);
+  expect(far.structures[0]!.hex).toEqual({ q: 1, r: -3 });
 });

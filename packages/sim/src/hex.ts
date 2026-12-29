@@ -31,5 +31,20 @@ export function distance(a: Axial, b: Axial): number {
   return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
 }
 
+/** Corners of a hex around its centre, in thirds of an axial step. */
+const CORNERS = DIRECTIONS.map((d, i) => add(d, DIRECTIONS[(i + 1) % 6]!));
+
+/**
+ * Whether a straight line between two centres runs through the inside of a hex on the way. The
+ * ends do not count, and neither does a line that only follows an edge. Whole numbers only.
+ */
+export function crosses(from: Axial, to: Axial, hex: Axial): boolean {
+  if (equals(hex, from) || equals(hex, to)) return false;
+  if (distance(from, hex) + distance(hex, to) !== distance(from, to)) return false;
+  const [q, r] = [to.q - from.q, to.r - from.r];
+  const sides = CORNERS.map((c) => q * (3 * (hex.r - from.r) + c.r) - r * (3 * (hex.q - from.q) + c.q));
+  return Math.min(...sides) < 0 && Math.max(...sides) > 0;
+}
+
 /** Stable string key for maps and logs. */
 export const hexKey = (hex: Axial): string => `${hex.q},${hex.r}`;

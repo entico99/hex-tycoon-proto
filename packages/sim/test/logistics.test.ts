@@ -76,7 +76,7 @@ test('the waste processor needs nothing but waste, and clears it faster than the
 test('deadlock recovery: a full smelter picks up speed once a processor is linked', () => {
   let s = base(
     ['extractor', B], ['smelter', A, { scrap: 20, slag: 30 }], ['processor', C],
-    ['yard', D, { scrap: 10 }],
+    ['yard', D], ['yard', { q: -1, r: 0 }, { scrap: 10 }],
   );
   s = link(link(s, 1, 2, 1), 2, 4, 1);
   const stuck = run(s, 10 * SECOND);
@@ -141,7 +141,8 @@ test('cargo is conserved: nothing appears or vanishes on the way', () => {
 });
 
 test('a corridor stays within its capacity when it carries two resources', () => {
-  const s = run(link(base(['yard', A, { scrap: 100, metal: 100 }], ['yard', B]), 1, 2), SECOND);
-  expect(units(s, 2, 'scrap') + units(s, 2, 'metal')).toBeCloseTo(1.5, 6);
-  expect(units(s, 2, 'scrap')).toBe(units(s, 2, 'metal'));
+  const s = run(link(base(['yard', A, { scrap: 100, metal: 100 }], ['depot', B]), 1, 2), SECOND);
+  const [scrap, metal] = [100 - units(s, 1, 'scrap'), 100 - units(s, 1, 'metal')];
+  expect(scrap + metal).toBeCloseTo(1.5, 6);
+  expect(scrap).toBe(metal);
 });

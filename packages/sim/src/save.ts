@@ -1,19 +1,21 @@
 import { CHANNELS } from './channels.ts';
 import { CORRIDOR_TIERS } from './corridors.ts';
 import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
+import { resolveCrossings } from './crossings.ts';
 import { FLEET, JOB_TICK_MS, TOOL_TIERS } from './fleet.ts';
 import { distance, type Axial } from './hex.ts';
+import { pruneJobs } from './jobs.ts';
 import { isResourceId, sumAmounts, type Amounts } from './resources.ts';
 import type {
   CorridorStatus, GameMap, JobType, SimState, StructureStatus,
 } from './state.ts';
-import { isStructureKind, structureDef } from './structures.ts';
+import { isStructureKind, structureDef, type StructureKind } from './structures.ts';
 import { isTechId } from './techs.ts';
 import { terrainByCode } from './terrain.ts';
 import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -201,6 +203,24 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // A yard stores one good. Scrap comes first, because it pays for another yard. What else a yard
+  // held stays there to be spent. `deserialize` then clears corridors that cross buildings.
+  7: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['structures'], isObject)) throw new SaveError(DAMAGED);
+    const goodOf = ({ kind, stock }: Json) =>
+      kind === 'yard' && isObject(stock)
+        ? (['scrap', 'metal'].find((r) => Number(stock[r]) > 0) ?? null)
+        : null;
+    return {
+      ...save,
+      state: {
+        ...state,
+        structures: state['structures'].map((s) => ({ ...s, stores: goodOf(s), cutOff: false })),
+      },
+    };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -251,7 +271,10 @@ export function deserialize(json: string): SaveFile {
     save = { ...save, state: { ...createInitialState(seed), tick, elapsedMs } };
   }
   assertSave(save);
-  return save;
+  // Before version 8 a corridor could run through a building (D24).
+  if ((raw['version'] as number) >= 8) return save;
+  const { state: clear, spliced, cut } = resolveCrossings(save.state);
+  return spliced + cut > 0 ? { ...save, state: pruneJobs(clear) } : save;
 }
 
 /** The last two arguments exist so tests can exercise migrations before one ships. */
@@ -297,6 +320,12 @@ const JOB_FIELDS: Readonly<
   retool: () => true,
 };
 
+/** Null, or a good that a structure limited to one good can take. */
+const isGoodFor = (kind: StructureKind, good: unknown): boolean => {
+  const { singleItem, slots } = structureDef(kind);
+  return good === null || (singleItem === true && slots.some((s) => s.accepts && s.resource === good));
+};
+
 const isChannel = (value: unknown): boolean => CHANNELS.some(({ id }) => id === value);
 
 function assertSave(save: Json): asserts save is Json & SaveFile {
@@ -329,10 +358,10 @@ function isState(state: unknown): state is SimState {
       const { stock } = s;
       return (
         isHex(s['hex']) && isAmounts(stock) && isAmounts(s['paid']) &&
-        isListOf(s['refuses'], isResourceId) &&
+        isListOf(s['refuses'], isResourceId) && isGoodFor(s['kind'], s['stores']) &&
         structureDef(s['kind']).slots.every((slot) => stock[slot.resource] !== undefined) &&
         isKey(STRUCTURE_STATUS, s['status']) && isCount(s['speed']) &&
-        typeof s['venting'] === 'boolean'
+        typeof s['venting'] === 'boolean' && typeof s['cutOff'] === 'boolean'
       );
     }) &&
     Array.isArray(corridors) &&

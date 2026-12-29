@@ -21,6 +21,8 @@ Exit criteria:
 - [x] Bottleneck, stall and venting telemetry; constant waste absorption
 - [x] Expansion cost in Exploration Units, from distance, claimed hexes and land type (D15, D17)
 - [x] Exploration Depot and one shared EU bank (D22)
+- [x] Storage Yards for one good each (D23)
+- [x] A building on a corridor joins it or cuts it, never an unclear line (D24)
 - [x] Scouting range counted from claimed land (D20)
 - [x] Prices on land that can be claimed, by zoom level (D21)
 - [x] Deposits from the seed, shown as "Unreadable Signal" until their technology is known (D16)
@@ -34,7 +36,7 @@ Exit criteria:
 - [x] Touch and click controls to inspect, build, link, upgrade and claim
 - [ ] Marcin has played it and approved it
 
-Phase 1 stops here. Phase 2 has not started.
+Phase 1 stops here. Phase 2 has not started. The section "Parked for v2 and Phases 2 to 3" in SPEC_V1.md describes the direction.
 
 ## List 2: Parking Lot (no code)
 
@@ -46,6 +48,12 @@ Phase 1 stops here. Phase 2 has not started.
 - Mining deposits, and more deposit types (D16)
 - Recycling waste into something useful, and other recipes
 - Fluids and power
+- v2 logistics: belts on hexes, ports on six sides, mergers, splitters, sorters and logic gates, rotation, copy and paste
+- Smelters with several inputs (ore plus fuel)
+- Connector tiers with their own silhouette and colour, logistics bot shuttles, separate research for machines and for logistics
+- A storage building for several goods, as a higher tier (D23)
+- Buildings on several hexes, in the distant future
+- Lenses that show the flow of each channel
 - Plain junction nodes: today only structures merge and split
 - Phase 2 or later: absorption weighted by ecology, with a floor above zero (D11)
 - Ecology field, diffusion and drift (D3, D8, D9)

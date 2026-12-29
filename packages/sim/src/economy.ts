@@ -25,18 +25,23 @@ export function pay(state: SimState, cost: Amounts): SimState | undefined {
   return entries(owed).some(([, amount]) => amount > 0) ? undefined : { ...state, structures };
 }
 
-/** Puts goods in the oldest yard. It may go over capacity, so a refund is never lost. */
+/**
+ * Puts each good in the oldest yard that stores it, else in one that is still free, else in the
+ * oldest one. It may go over capacity or mix goods there, so a refund is never lost.
+ */
 export function credit(state: SimState, amounts: Amounts): SimState {
-  const bank = state.structures.find(isBank);
-  if (!bank || entries(amounts).length === 0) return state;
-  const stock = { ...bank.stock };
   for (const [id, amount] of entries(amounts)) {
-    if (stock[id] !== undefined) stock[id] += amount;
+    const banks = state.structures.filter((s) => isBank(s) && s.stock[id] !== undefined);
+    const bank = banks.find((s) => s.stores === id) ?? banks.find((s) => s.stores === null) ?? banks[0];
+    if (!bank || amount === 0) continue;
+    const stock = { ...bank.stock, [id]: bank.stock[id]! + amount };
+    const stores = structureDef(bank.kind).singleItem ? (bank.stores ?? id) : null;
+    state = {
+      ...state,
+      structures: state.structures.map((s) => (s === bank ? { ...bank, stock, stores } : s)),
+    };
   }
-  return {
-    ...state,
-    structures: state.structures.map((s) => (s === bank ? { ...bank, stock } : s)),
-  };
+  return state;
 }
 
 /** Gives back what jobs were paid, goods to storage and EU to the bank. */

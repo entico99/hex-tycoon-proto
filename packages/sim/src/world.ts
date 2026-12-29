@@ -1,10 +1,9 @@
 import { assertChunkSize, chunkHexes, chunkOf, localIndex, type ChunkCoord } from './chunk.ts';
 import { depositByCode, generateDeposits } from './deposits.ts';
-import { EU_VALUES } from './eu.ts';
 import { FLEET } from './fleet.ts';
 import { add, distance, equals, neighbors, type Axial } from './hex.ts';
 import { mix32 } from './prng.ts';
-import { UNIT, type Amounts } from './resources.ts';
+import { entries, UNIT, type Amounts } from './resources.ts';
 import type { Bot, GameMap, MapChunk, SimState, Structure } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
 import { reconTier, scoutRange, SIGNAL_TIER } from './recon.ts';
@@ -76,10 +75,13 @@ export function newStructure(
   const stock = Object.fromEntries(
     structureDef(kind).slots.map((s) => [s.resource, (units[s.resource] ?? 0) * UNIT]),
   );
-  const refuses = structureDef(kind).convertsToEu
-    ? EU_VALUES.filter((v) => v.startsBlocked).map((v) => v.resource)
-    : [];
-  return { id, kind, hex, stock, paid, refuses, status: 'idle', speed: 0, venting: false };
+  const stores = structureDef(kind).singleItem
+    ? (entries(stock).find(([, amount]) => amount > 0)?.[0] ?? null)
+    : null;
+  return {
+    id, kind, hex, stock, paid, refuses: [], stores, cutOff: false,
+    status: 'idle', speed: 0, venting: false,
+  };
 }
 
 function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameMap {

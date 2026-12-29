@@ -165,11 +165,66 @@ test('a depot shows the shared bank and a switch for each good', () => {
   const { lines } = describePanel(state, at(0, 0)).view!;
   expect(lines).toEqual([
     'Turns goods into EU for good. All depots share one bank: 12 EU.',
-    'Scrap: 1 EU each, allowed', 'Metal: 5 EU each, blocked', 'Storage Yards always keep 30 Scrap.',
+    'Scrap: 1 EU each, allowed', 'Metal: 5 EU each, allowed', 'Storage Yards always keep 30 Scrap.',
   ]);
-  const allowed = press(state, at(0, 0), 'Allow Metal');
-  expect(describePanel(allowed, at(0, 0)).view!.lines).toContain('Metal: 5 EU each, allowed');
-  expect(press(allowed, at(0, 0), 'Block Metal')).toEqual(state);
+  const blocked = press(state, at(0, 0), 'Block Metal');
+  expect(describePanel(blocked, at(0, 0)).view!.lines).toContain('Metal: 5 EU each, blocked');
+  expect(press(blocked, at(0, 0), 'Allow Metal')).toEqual(state);
+});
+
+/** Yard 1 with scrap, plus these. Everything is linked with haul corridors. */
+const factory = (
+  list: [Parameters<typeof newStructure>[1], number, number, Parameters<typeof newStructure>[4]?][],
+  links: [number, number][],
+): SimState => {
+  const start = createInitialState(SEED);
+  return {
+    ...start, nextId: 100,
+    structures: [...start.structures, ...list.map(([kind, q, r, units], i) => newStructure(i + 2, kind, { q, r }, units))],
+    corridors: links.map(([from, to], i) => (
+      { id: 50 + i, from, to, channel: 'solids', tier: 0, paid: {}, flow: 0, status: 'idle' } as const
+    )),
+  };
+};
+
+test('a corridor says which good is refused, and why, at both of its ends', () => {
+  let state = factory([['smelter', -1, 0, { metal: 20 }], ['depot', -1, 1]], [[2, 3], [2, 1]]);
+  state = tick(press(state, at(-1, 1), 'Block Metal'), 100, SEED);
+  const smelter = describePanel(state, at(-1, 0)).view!.lines;
+  expect(smelter).toContain('→ Exploration Depot (-1,1): Haul 0.0 / 1.5 per s, stopped, the depot blocks Metal');
+  expect(smelter).toContain('→ Storage Yard (0,-1): Haul 0.0 / 1.5 per s, stopped, this yard stores only Scrap, not Metal');
+  expect(describePanel(state, at(-1, 1)).view!.lines)
+    .toContain('← Basic Smelter (-1,0): Haul 0.0 / 1.5 per s, stopped, the depot blocks Metal');
+});
+
+test('a yard shows the one good it stores, and can change once it is empty', () => {
+  const state = factory([['yard', 0, 0]], []);
+  expect(describePanel(state, at(0, -1)).view).toMatchObject({
+    lines: ['Stores only Scrap.', 'Scrap: 60.0 / 200'],
+    actions: expect.arrayContaining([
+      expect.objectContaining({ label: 'Store Metal', enabled: false, detail: 'Still holds 60 Scrap' }),
+    ]),
+  });
+  expect(describePanel(state, at(0, 0)).view!.lines).toEqual(['Stores one kind of goods: the first that arrives.']);
+  const metal = press(state, at(0, 0), 'Store Metal');
+  expect(describePanel(metal, at(0, 0)).view!.lines).toEqual(['Stores only Metal.', 'Metal: 0.0 / 200']);
+  expect(press(metal, at(0, 0), 'Clear the choice')).toEqual(state);
+});
+
+test('building on a corridor says beforehand what happens to it', () => {
+  const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], [[2, 3]]);
+  const detail = (label: string) =>
+    describePanel(state, at(0, 0)).view!.actions.find((a) => a.label === label)!.detail;
+  expect(detail('Storage Yard')).toBe('20 Scrap, 3.0 s, joins 1 corridor');
+  expect(detail('Exploration Depot')).toBe('20 Scrap, 4.0 s, cuts 1 corridor');
+  expect(describePanel(state, at(0, 1)).view!.actions.find((a) => a.label === 'Storage Yard')!.detail).toBe('20 Scrap, 3.0 s');
+});
+
+test('a cut is shown at both ends until it is dismissed', () => {
+  const state = factory([['extractor', 1, 0]], []);
+  const marked = { ...state, structures: state.structures.map((s) => ({ ...s, cutOff: s.id === 2 })) };
+  expect(describePanel(marked, at(1, 0)).view!.lines.join()).toMatch(/cut a corridor here/);
+  expect(press(marked, at(1, 0), 'Hide the warning')).toEqual(state);
 });
 
 test('claim mode offers the frontier, and a tap there claims', () => {
