@@ -25,6 +25,7 @@ export * from './fleet.ts';
 export * from './economy.ts';
 export * from './jobs.ts';
 export * from './blueprint.ts';
+export * from './backpack.ts';
 export * from './bot.ts';
 export * from './commands.ts';
 export * from './tick.ts';

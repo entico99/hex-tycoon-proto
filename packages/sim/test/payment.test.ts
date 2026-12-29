@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, buildingAt, corridorValue, createInitialState, createRng, deserialize, entries, funds, hexesOf,
+  applyCommand, BACKPACK_UNITS, buildingAt, corridorValue, createInitialState, createRng, deserialize, entries, funds, hexesOf,
   isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
@@ -186,6 +186,9 @@ test.each([1, 2, 3, 4, 5, 6])('random orders, run %s: goods are never made or lo
     expect(wealth(s)).toEqual(start);
     // An auto-save can come at any moment, whatever is ordered or planned.
     if (i % 5 === 0) expect(deserialize(serialize(s, SEED)).state).toEqual(s);
+    for (const { job } of s.bots) {
+      if (job) expect(job.carried).toBeLessThanOrEqual(BACKPACK_UNITS * UNIT);
+    }
     for (const job of openJobs(s)) {
       if (job.staged) expect([job.paid, job.paidEu]).toEqual([{}, 0]);
       else if (job.type === 'claim') expect(job.paidEu).toBeGreaterThan(0);

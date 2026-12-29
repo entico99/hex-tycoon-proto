@@ -628,7 +628,7 @@ export function claimFrontier(state: SimState): FrontierHex[] {
   const others = openJobs(state);
   const ordered = claimsIn(others.filter((j) => !j.staged));
   const purse = purseOf(state);
-  const job = { id: 0, type: 'claim', staged: false, paid: FREE, paidEu: 0, remainingTicks: 0 } as const;
+  const job = { id: 0, type: 'claim', staged: false, paid: FREE, paidEu: 0, carried: 0, delivered: 0, remainingTicks: 0 } as const;
   return hexesOf(state.map).flatMap((hex) => {
     if (checkJob(state, { ...job, hex }, others) !== undefined) return [];
     const eu = claimEu(state, hex, ordered);

@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D33. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and D30 to D33, which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D33. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and D30, D32 and D33, which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -135,7 +135,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 
 ### D18. Bot jobs: a queue with timers
 
-- Scouting, re-scanning a signal, claiming, building, moving, linking, upgrading and improving tools are jobs. The bot walks to the place, then works for a number of ticks.
+- Scouting, re-scanning a signal, claiming, building, moving, linking, upgrading and improving tools are jobs. The bot fetches what the job needs (D31), walks to the place, then works for a number of ticks.
 - A job tick is 0.1 seconds of game time. Jobs run only on the game's own ticks, so they are deterministic and never use a clock.
 - Ticks = base ticks x job type x tools, rounded up, at least 1.
 - Rearranging is cheap and pushing outward is not: see the job table below.
@@ -243,9 +243,15 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - Crystal Focus replaces the Scrap Burner. The Power Network, with its pylons, is a first discovery after a few expansions.
 - Until then the build list leaves out the Power Pylon and everything that depends on it: Scrap Burner, Water Pump, Recycler and Wetland. A base that already has them keeps them running.
 
-### D31. Robot backpack (PR 3)
+### D31. Robot backpack
 
-- The robot carries materials in a limited backpack. A job that needs more takes several trips (P5). There are no haul or dispatch queues.
+- The robot carries the materials of its job: it walks to a yard, loads, brings them to the site, and works once everything is there.
+- The backpack holds 20 units of goods (`BACKPACK_UNITS` in `fleet.ts`, a placeholder). A job that needs more takes several trips, so a large job takes longer and is never impossible (P5).
+- It loads at the yard nearest to the site that keeps those goods, or at the nearest yard if none does.
+- Paying does not change (D18): goods leave storage on the click and are set aside for the job. So a yard never runs short halfway, and cancelling at any moment gives back everything, also what is in the backpack or at the site.
+- Scouting, claims and free buildings need no goods, so the robot goes straight there.
+- The panel shows the stage, the goods and the trip, for example "fetching 20 Scrap, trip 1 of 2". The robot shows a crate while it carries something.
+- The robot carries goods for one job at a time. There are no haul or dispatch queues (Parking Lot).
 
 ### D32. Storage tiers
 
@@ -306,6 +312,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Reforged | 50% | 40 Components |
 | Powered | 10%, so 10 ticks become 1 | 120 Components, and Electricity |
 
+- The backpack holds 20 units of goods, so a Grinder takes 2 trips.
 - The walk to a scout or re-scan job takes at most 60 ticks in total.
 - Walking one hex takes 4 ticks on Ash Flat, 6 on Scrap Field and 9 on Basalt Rock. Tools shorten this too.
 
@@ -364,4 +371,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Power grids are not saved, because they follow from where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Power grids are not saved, because they follow from where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.

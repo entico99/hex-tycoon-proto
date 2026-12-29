@@ -41,6 +41,7 @@ export interface Theme {
   readonly warning: string;
   readonly bot: string;
   readonly botOutline: string;
+  readonly load: string;
   /** Jobs that are ordered, and jobs that are only planned. */
   readonly ordered: string;
   readonly planned: string;
@@ -68,6 +69,7 @@ export const DEFAULT_THEME: Theme = {
   warning: '#f2b84b',
   bot: '#d98a3d',
   botOutline: '#2a1a0c',
+  load: '#f0e2c0',
   ordered: '#d98a3d',
   planned: '#7fb4e6',
   strain: { easy: '#aebbb1', heavy: '#f2b84b', short: '#ef7d6b' },
@@ -177,7 +179,7 @@ const picture = ({ structures, corridors, bots, jobs, ecology }: SimState, lens:
     lens === 'ecology' ? ecology.map((levels) => levels.map(ecologyPoints)) : null,
     structures.map((s) => [s.id, s.hex, s.status, s.venting, s.stores, s.cutOff, s.speed > 0]),
     corridors.map((c) => [c.id, c.from, c.to, c.tier, c.status, shownFlow(c.flow)]),
-    bots.map((b) => [b.hex, b.next, b.stepTicks, b.job?.id]),
+    bots.map((b) => [b.hex, b.next, b.stepTicks, b.job?.id, b.job?.carried]),
     jobs.map((j) => [j.id, j.staged]),
   ]);
 
@@ -571,7 +573,7 @@ export function createRenderer(
     ctx.setLineDash([]);
   }
 
-  function drawBot(at: Point, detail: boolean) {
+  function drawBot(at: Point, detail: boolean, isLoaded: boolean) {
     const scale = detail ? 1 : 1.5;
     for (const [color, width] of [[theme.botOutline, 7], [theme.bot, 3.5]] as const) {
       ctx.strokeStyle = color;
@@ -590,6 +592,11 @@ export function createRenderer(
     ctx.lineWidth = 2 * scale;
     ctx.fill();
     ctx.stroke();
+    if (!isLoaded) return;
+    // A crate on its back while it carries materials (D31).
+    ctx.fillStyle = theme.load;
+    ctx.fillRect(at.x - 4 * scale, at.y - 4 * scale, 8 * scale, 8 * scale);
+    ctx.strokeRect(at.x - 4 * scale, at.y - 4 * scale, 8 * scale, 8 * scale);
   }
 
   function draw() {
@@ -641,7 +648,7 @@ export function createRenderer(
     drawCorridors(state, px);
     drawWires(state, px);
     // Under the structures, so its legs show around the one it stands on.
-    for (const at of botsAt) drawBot(at, detail);
+    botsAt.forEach((at, i) => drawBot(at, detail, (current.bots[i]?.job?.carried ?? 0) > 0));
     drawStructures(state, detail);
     drawJobs(state, px);
     if (detail) drawFlowLabels(state);

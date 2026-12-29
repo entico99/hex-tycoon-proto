@@ -1,8 +1,8 @@
 import {
   absorptionAt, applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
-  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, openJobs, orderedJobs, powerGrids, quoteJob,
-  powerRange, refusedGoods, reportPower, resourceDef, RESOURCES, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
-  survey, ticksLeft, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
+  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, powerGrids, quoteJob,
+  powerRange, refusedGoods, reportPower, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
+  stageOf, survey, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type Job, type JobOrder, type ResourceId, type SimState, type Structure,
   type StructureKind, type StructureStatus,
@@ -160,7 +160,9 @@ class Actions {
     const job = result.state.jobs.find((j) => j.id === this.state.nextId)!;
     const { eu, pays } = quoteJob(this.state, job, this.planning ? openJobs(this.state) : undefined);
     const cost = eu === null ? price(pays) : `${eu} EU`;
-    this.add(label, command, true, `${cost}, ${seconds(jobTicks(result.state, job))}${effect}`);
+    const trips = tripsFor(scaleAmounts(pays, UNIT));
+    const hauling = trips > 1 ? `, ${trips} trips` : '';
+    this.add(label, command, true, `${cost}, ${seconds(jobTicks(result.state, job))}${hauling}${effect}`);
   }
 
   add(label: string, intent: Intent, enabled = true, detail?: string) {
@@ -233,7 +235,7 @@ function describeDepot(state: SimState, { id, refuses }: Structure, actions: Act
 
 /** What a claim takes from the bank and from storage, and what is still missing. */
 function describeBudget(state: SimState, hex: Axial): string[] {
-  const job = { id: 0, type: 'claim', hex, staged: false, paid: {}, paidEu: 0, remainingTicks: 0 } as const;
+  const job = { id: 0, type: 'claim', hex, staged: false, paid: {}, paidEu: 0, carried: 0, delivered: 0, remainingTicks: 0 } as const;
   const { eu, fromBank, pays, shortEu } = quoteJob(state, job);
   const parts = entries(pays).map(([good, n]) => `${n} ${resourceDef(good).label} (${euOf({ [good]: n })} EU)`);
   return [
@@ -245,13 +247,20 @@ function describeBudget(state: SimState, hex: Axial): string[] {
   ];
 }
 
-/** How far a bot is with its job: the share of the work, and the time with the walk included. */
+/** What a bot does for its job: fetch, bring or work, with the time for all of it. */
 function progress(state: SimState, job: Job): string | undefined {
   const bot = state.bots.find((b) => b.job === job);
   if (!bot) return undefined;
+  const left = `about ${seconds(ticksLeft(state, bot))} left`;
+  const load = loadOf(job);
+  if (load) {
+    const goods = entries(load.goods).map(([id, n]) => `${Math.ceil(n / UNIT)} ${resourceDef(id).label}`).join(', ');
+    const trip = load.trips > 1 ? `, trip ${load.trip} of ${load.trips}` : '';
+    return `${stageOf(job) === 'bringing' ? 'bringing' : 'fetching'} ${goods}${trip}, ${left}`;
+  }
   const percent = Math.floor(100 * (1 - job.remainingTicks / jobTicks(state, job, [])));
   const walking = bot.next !== null || !equals(bot.hex, jobSite(state, job, []));
-  return `${Math.max(0, percent)}% done, ${walking ? 'bot on its way, ' : ''}about ${seconds(ticksLeft(state, bot))} left`;
+  return `${Math.max(0, percent)}% done, ${walking ? 'bot on its way, ' : ''}${left}`;
 }
 
 function jobStatus(state: SimState, job: Job): string {
