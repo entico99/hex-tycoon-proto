@@ -6,11 +6,14 @@ import {
   createInitialState,
   deserialize,
   funds,
+  hexesOf,
+  isSeen,
   migrate,
   NO_DEPOSIT,
   SAVE_VERSION,
   SaveError,
   serialize,
+  terrainAt,
   UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
@@ -130,7 +133,14 @@ const withLoad = <T extends object>(job: T, delivered = 0) => ({ ...job, carried
 
 const fixture = (version: number) => {
   const json = readFileSync(join(import.meta.dirname, `fixtures/save-v${version}.json`), 'utf8');
-  return { json, old: JSON.parse(json).state };
+  const { state: old, seed } = JSON.parse(json);
+  // Water came with version 13, and only to land that was still in the fog.
+  const fresh = createInitialState(seed).map.chunks;
+  const flood = (chunk: { terrain: string; seen: string }, c: number) => ({
+    ...chunk,
+    terrain: [...chunk.terrain].map((x, i) => (chunk.seen[i] === '0' && fresh[c]!.terrain[i] === 'w' ? 'w' : x)).join(''),
+  });
+  return { json, old: { ...old, map: { ...old.map, chunks: old.map.chunks.map(flood) } } };
 };
 
 test('a version 2 save gets deposits, but never under land that was already seen', () => {
@@ -299,7 +309,25 @@ test('an older save knows the Power Network after 5 claims, and not before', () 
   expect([withClaims(4), withClaims(5)]).toEqual([[], ['power-network']]);
 });
 
-test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])('a version %s save plays on, and saves again', (version) => {
+test('a version 12 save: water appears only in the fog, pumps run on, and pump orders without water come back', () => {
+  const { json } = fixture(12);
+  const before = JSON.parse(json).state;
+  const { state } = deserialize(json);
+  const water = hexesOf(state.map).filter((h) => terrainAt(state.map, h)!.id === 'water');
+  expect(water.length).toBeGreaterThan(20);
+  expect(water.some((h) => isSeen(state.map, h))).toBe(false);
+  expect(before.map.chunks.map((c: { terrain: string }) => c.terrain).join('')).not.toContain('w');
+  // The pump stands on dry land and keeps the wetland going.
+  const later = run(state, 200);
+  expect(later.structures.map((s) => [s.kind, s.speed > 0])).toEqual([['yard', false], ['pump', true], ['wetland', true], ['recycler', false]]);
+  // One pump was ordered and one was planned. The rest of the queue stays.
+  expect(before.jobs.map((j: { type: string }) => j.type)).toEqual(['build', 'build', 'claim']);
+  expect(state.jobs.map((j) => j.type)).toEqual(['claim']);
+  expect(funds(state).metal! - funds(before).metal!).toBe(10 * UNIT);
+  expect(state.bots).toEqual(before.bots);
+});
+
+test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
   const ready = settle(stocked(banked(state, 1000), 500), seed);
   const later = ready.jobs.length > 0 ? settle(play(ready, { type: 'release' }), seed) : ready;

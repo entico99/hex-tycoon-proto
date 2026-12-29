@@ -268,6 +268,15 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - It keeps them when it is unlinked, and turns by itself when it is moved or linked again.
 - One exception: waste may be the first corridor for a building that does nothing but clear waste, such as the Basic Waste Processor.
 
+### D34. Water tiles
+
+- Water is a terrain that shows on the map. Nothing can stand on it, and no deposit lies under it.
+- A Water Pump stands on land next to water that the player has seen. This is checked when it is ordered, built, moved or copied. A refusal never gives away water in the fog.
+- Every region opens with two water tiles in sight, beside land that the base core powers (D30). So a first pump always has a place. The first 7 hexes are always dry.
+- The rest of the water, 8% of a region (a placeholder), fills the lowest basins of the Basalt Rock. It is walked and priced like that rock, and can be claimed like any land. So a lake never walls off what lies behind it.
+- An older save gets water only where the player has not looked yet. Pumps that already stand run on where they are. A pump that was ordered or planned in a place without water is dropped, and its price comes back.
+- Drilling for water is in the Parking Lot.
+
 ## Rules and numbers
 
 All numbers are placeholders for balancing. They live in `structures.ts`, `ecology.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
@@ -282,7 +291,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Base core | Part of the first land | 2 Power per second within 1 hex |
 | Crystal Focus | 15 Components, and the Power Network | 2 Power per second |
 | Power Pylon | 5 Components, and the Power Network | Shares power within 2 hexes |
-| Water Pump | 10 Components | 1 Power into 2 Water per second, on any land |
+| Water Pump | 10 Components | 1 Power into 2 Water per second, on land next to water |
 | Recycler | 20 Components | 0.5 Waste, 1 Water and 1 Power into 0.25 Scrap per second |
 | Wetland | 10 Components | Uses 1 Water per second |
 
@@ -318,15 +327,15 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 
 - The backpack holds 20 units of goods, so a Grinder takes 2 trips.
 - The walk to a scout or re-scan job takes at most 60 ticks in total.
-- Walking one hex takes 4 ticks on Ash Flat, 6 on Scrap Field and 9 on Basalt Rock. Tools shorten this too.
+- Walking one hex takes 4 ticks on Ash Flat, 6 on Scrap Field and 9 on Basalt Rock and Water. Tools shorten this too.
 
 - The trickle (D11) removes 0.1 Waste per second on neutral land from every building that holds waste. A full Grinder there runs at 20% speed, or 50% with one processor linked.
-- Terrain sets the walking time and scales the claim price: Ash Flat 100%, Scrap Field 150%, Basalt Rock 80%.
+- Terrain sets the walking time and scales the claim price: Ash Flat 100%, Scrap Field 150%, Basalt Rock and Water 80%.
 - EU of one unit: Scrap 1, Components 5.
 - Distance curve, where x is the distance beyond 2: 50 + 2.5x + 0.45x² EU.
 - Volume factor: +300% x claims / (claims + 200). That is +33% after 25 claims, +100% after 100 and +214% after 500.
 - A Uranium deposit doubles the price of its hex. It covers up to 4% of the region.
-- Every region starts the same way: 7 claimed hexes, a yard with 60 Scrap, and at least two Scrap Fields.
+- Every region starts the same way: 7 claimed hexes, a yard with 60 Scrap, at least two Scrap Fields, and two water tiles in sight.
 - The bot walks a shortest path, and the seeded generator picks between equal ones.
 - Removing a structure or corridor, or cancelling a job, refunds everything that was paid (D14 can delay a removal). Extractors and the first corridor from one are free (D28). Together these mean that a player cannot run out of moves.
 
@@ -334,7 +343,10 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 
 New ones go here, marked TBD, with two options and a recommendation. The option that is built stays until Marcin decides.
 
-None at the moment.
+**TBD 1. May corridors cross water?** Waiting for Marcin. Option A is built.
+
+- A (recommended): yes, like any land, at the normal price per hex. Water only limits where buildings stand.
+- B: no. A link across water is refused, and corridors in older saves stay as they are. Corridors are straight lines, so a lake would force detours through yards.
 
 ## Parked for v2 and Phase 3
 
@@ -375,4 +387,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.

@@ -8,8 +8,8 @@ import { networked, ownAll, play, reasonFor, run, SEED, settle } from './helpers
 /** Two scrap fields come with every region. */
 const SITES = {
   extractor: { q: 1, r: 0 }, second: { q: 0, r: 1 }, smelter: { q: 0, r: 0 }, depot: { q: -1, r: 0 },
-  focus: { q: 1, r: 1 }, pylon: { q: -1, r: 2 }, pump: { q: -3, r: 3 }, recycler: { q: -2, r: 2 },
-  wetland: { q: -3, r: 2 },
+  focus: { q: 1, r: 1 }, pylon: { q: 0, r: 2 }, pump: { q: -2, r: 3 }, recycler: { q: -1, r: 2 },
+  wetland: { q: -3, r: 3 },
 } as const;
 type Site = keyof typeof SITES;
 
@@ -56,7 +56,7 @@ test('all five channels run together, and the loop holds for 10,000 ticks', () =
 test('cutting the power brings the waste back, and nothing is lost for good', () => {
   const { state, id } = fiveChannels();
   // Its Components go to a yard that no depot empties, to pay for the next one.
-  const spare = { ...structureById(state, 1)!, id: state.nextId, hex: { q: 0, r: 2 }, stores: 'metal' as const, stock: { scrap: 0, metal: 5 * UNIT } };
+  const spare = { ...structureById(state, 1)!, id: state.nextId, hex: { q: 0, r: 3 }, stores: 'metal' as const, stock: { scrap: 0, metal: 5 * UNIT } };
   const saved = { ...state, nextId: state.nextId + 1, structures: [...state.structures, spare] };
   const dark = run(play(saved, { type: 'remove', structure: id('pylon') }), 6000);
   const smelter = structureById(dark, id('smelter'))!;

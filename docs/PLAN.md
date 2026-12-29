@@ -60,7 +60,7 @@ One pull request each, in this order. Only the first open one goes into code.
 - [x] PR 2: the game saves itself on the device from time to time and goes on from there; plans never block orders
 - [x] PR 3: robot backpack with several trips (D31)
 - [x] PR 4: Crystal Focus, power from the base core, and the Power Network as a discovery (D30). The power chain is back in the build list.
-- [ ] PR 5: visible water tiles for pumps
+- [ ] PR 5: visible water tiles for pumps (D34)
 
 After these: the Supply Depot (D32), then the research tree.
 

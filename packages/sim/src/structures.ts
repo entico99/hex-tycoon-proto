@@ -27,8 +27,10 @@ export interface StructureDef {
   readonly buildTicks: number;
   /** The technology it takes to build one. */
   readonly tech?: TechId;
-  /** Terrain it can stand on. Left out means any. */
+  /** Terrain it can stand on. Left out means any but water. */
   readonly terrain?: readonly TerrainId[];
+  /** Terrain that has to be on a hex beside it, where the player has seen it. */
+  readonly beside?: TerrainId;
   readonly slots: readonly Slot[];
   /** Milli-units per second at full speed. */
   readonly recipe?: { readonly consumes: Amounts; readonly produces: Amounts };
@@ -145,6 +147,7 @@ export const STRUCTURES = [
     label: 'Water Pump',
     cost: { metal: 10 },
     buildTicks: 30,
+    beside: 'water',
     slots: [{ resource: 'water', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { water: 2000 } },
     power: { uses: 1000 },

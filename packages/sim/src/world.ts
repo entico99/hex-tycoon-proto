@@ -1,5 +1,5 @@
 import { assertChunkSize, chunkHexes, chunkOf, localIndex, type ChunkCoord } from './chunk.ts';
-import { depositByCode, generateDeposits } from './deposits.ts';
+import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
 import { neutralEcology } from './ecology.ts';
 import { FLEET } from './fleet.ts';
 import { add, distance, equals, neighbors, type Axial } from './hex.ts';
@@ -9,7 +9,7 @@ import type { Bot, GameMap, MapChunk, SimState, Structure } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
 import { reconTier, scoutRange, SIGNAL_TIER } from './recon.ts';
 import type { TechId } from './techs.ts';
-import { terrainByCode, TERRAINS, type TerrainId } from './terrain.ts';
+import { terrainByCode, terrainDef, TERRAINS, type TerrainId } from './terrain.ts';
 
 export interface MapConfig {
   readonly chunkSize: number;
@@ -30,6 +30,8 @@ const START = {
   claimRadius: 1,
   sight: 2,
   scrapFields: [{ q: 1, r: 0 }, { q: 0, r: 1 }],
+  /** Within sight, and beside land that the core powers, so that a first pump has a place. */
+  water: [{ q: -2, r: 1 }, { q: -2, r: 2 }],
   structures: [
     { kind: 'yard', hex: { q: 0, r: -1 }, units: { scrap: 60 } },
   ],
@@ -37,6 +39,7 @@ const START = {
   claimRadius: number;
   sight: number;
   scrapFields: readonly Axial[];
+  water: readonly Axial[];
   structures: readonly { kind: StructureKind; hex: Axial; units: Amounts }[];
 };
 
@@ -96,6 +99,28 @@ function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameM
     for (let cq = -chunkRadius; cq <= chunkRadius; cq++) coords.push({ cq, cr });
   }
 
+  const deposits = generateDeposits(seed, { chunkSize, chunks: coords }, ORIGIN);
+  const terrain = generateTerrain(seed, chunkSize, coords, deposits);
+  const blank = '0'.repeat(chunkSize * chunkSize);
+  let map: GameMap = {
+    chunkSize,
+    chunks: coords.map((coord, c) => ({
+      ...coord, terrain: terrain[c]!, deposits: deposits[c]!, seen: blank, claimed: blank,
+    })),
+  };
+  // The first land is all ground to build on.
+  map = setWithin(map, ORIGIN, START.claimRadius, (m, h) =>
+    terrainAt(m, h)?.noBuilding ? setAt(m, h, 'terrain', terrainDef('rock').code) : m,
+  );
+  for (const hex of START.scrapFields) map = setAt(map, hex, 'terrain', terrainDef('scrap').code);
+  for (const hex of START.water) map = setAt(map, hex, 'terrain', terrainDef('water').code);
+  return map;
+}
+
+/** The terrain of a region, one string per chunk, before the opening is laid over it. */
+export function generateTerrain(
+  seed: number, chunkSize: number, coords: readonly ChunkCoord[], deposits: readonly string[],
+): string[] {
   // Random values averaged over neighbours twice give patches instead of speckle.
   const raw = ({ q, r }: Axial) => mix32(mix32(mix32(seed) + q) + r) >>> 12;
   const around = (value: (h: Axial) => number) => (h: Axial) =>
@@ -108,26 +133,19 @@ function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameM
   );
   const ranked = [...cells].sort((a, b) => a.value - b.value || a.c - b.c || a.i - b.i);
   const codes = coords.map((): string[] => []);
+  let open = ranked;
   let end = 0;
   let from = 0;
-  for (const { code, share } of TERRAINS) {
+  for (const { id, code, share } of TERRAINS) {
     end += share;
     const to = Math.round((ranked.length * end) / 100);
-    for (const { c, i } of ranked.slice(from, to)) codes[c]![i] = code;
+    const fits = terrainDef(id).noBuilding ? open.filter(({ c, i }) => deposits[c]![i] === NO_DEPOSIT) : open;
+    const taken = new Set(fits.slice(0, to - from));
+    for (const { c, i } of taken) codes[c]![i] = code;
+    open = open.filter((cell) => !taken.has(cell));
     from = to;
   }
-
-  const deposits = generateDeposits(seed, { chunkSize, chunks: coords }, ORIGIN);
-  const blank = '0'.repeat(chunkSize * chunkSize);
-  let map: GameMap = {
-    chunkSize,
-    chunks: coords.map((coord, c) => ({
-      ...coord, terrain: codes[c]!.join(''), deposits: deposits[c]!, seen: blank, claimed: blank,
-    })),
-  };
-  const scrap = TERRAINS.find((t) => t.id === 'scrap')!.code;
-  for (const hex of START.scrapFields) map = setAt(map, hex, 'terrain', scrap);
-  return map;
+  return codes.map((chunk) => chunk.join(''));
 }
 
 type Layer = 'terrain' | 'deposits' | 'seen' | 'claimed';
@@ -247,7 +265,14 @@ export function survey(map: GameMap, hex: Axial): Survey {
 }
 
 export const allowsTerrain = (kind: StructureKind, terrain: TerrainId): boolean =>
-  structureDef(kind).terrain?.includes(terrain) ?? true;
+  structureDef(kind).terrain?.includes(terrain) ?? !terrainDef(terrain).noBuilding;
+
+/** Whether the player knows of a terrain on one of the six hexes around this one. */
+export const touchesTerrain = (map: GameMap, hex: Axial, terrain: TerrainId): boolean =>
+  neighbors(hex).some((n) => {
+    const known = survey(map, n);
+    return known.kind === 'known' && known.terrain.id === terrain;
+  });
 
 /** The building on a hex. There is never more than one. */
 export const buildingAt = (state: SimState, hex: Axial): Structure | undefined =>

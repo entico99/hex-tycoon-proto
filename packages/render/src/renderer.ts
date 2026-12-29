@@ -26,6 +26,7 @@ export interface Theme {
   /** The same, once scanning again would read them. */
   readonly readableMark: string;
   readonly terrain: Readonly<Record<TerrainId, string>>;
+  readonly waves: string;
   readonly grid: string;
   readonly border: string;
   readonly label: string;
@@ -55,7 +56,8 @@ export const DEFAULT_THEME: Theme = {
   unreadable: '#2a2733',
   unreadableMark: '#a493c9',
   readableMark: '#ffffff',
-  terrain: { ash: '#444b47', scrap: '#6b5138', rock: '#2c3438' },
+  terrain: { ash: '#444b47', scrap: '#6b5138', rock: '#2c3438', water: '#1f4a63' },
+  waves: '#5f97b5',
   grid: '#1b2122',
   border: '#6fc3b2',
   label: '#e6ebe4',
@@ -269,6 +271,7 @@ export function createRenderer(
       if (!detail) ctx.strokeStyle = fill;
       ctx.stroke();
     }
+    if (detail) drawWaves(visible);
     drawSignals(visible, 'unreadable', detail, theme.unreadableMark);
     drawSignals(visible, 'readable', detail, theme.readableMark);
 
@@ -281,6 +284,23 @@ export function createRenderer(
     }
     ctx.strokeStyle = theme.border;
     ctx.lineWidth = 2 * px;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  /** Two long waves on water, so that it does not depend on its colour. */
+  function drawWaves(visible: readonly Cell[]) {
+    ctx.beginPath();
+    for (const { center: { x, y }, ground } of visible) {
+      if (ground !== 'water') continue;
+      for (const [dx, dy] of [[-5, -11], [5, 11]] as const) {
+        ctx.moveTo(x + dx - 12, y + dy);
+        ctx.quadraticCurveTo(x + dx - 6, y + dy - 6, x + dx, y + dy);
+        ctx.quadraticCurveTo(x + dx + 6, y + dy + 6, x + dx + 12, y + dy);
+      }
+    }
+    ctx.strokeStyle = theme.waves;
+    ctx.lineWidth = 2;
     ctx.lineCap = 'round';
     ctx.stroke();
   }

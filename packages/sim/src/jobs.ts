@@ -12,10 +12,11 @@ import {
 import { scoutRange } from './recon.ts';
 import type { Corridor, Job, JobType, SimState, Structure } from './state.ts';
 import { structureDef } from './structures.ts';
+import { terrainDef } from './terrain.ts';
 import { discover, techDef, type TechId } from './techs.ts';
 import {
   allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isNearClaim,
-  newStructure, ORIGIN, readSignal, revealAround, structureById, survey, terrainAt,
+  newStructure, ORIGIN, readSignal, revealAround, structureById, survey, terrainAt, touchesTerrain,
 } from './world.ts';
 
 /** All a player is told about a gated deposit: neither what it is, nor what would read it (D16). */
@@ -139,6 +140,8 @@ function checkPlacement(
   if (!willBeClaimed(state, hex, others)) return 'Claim this hex first';
   if (!hasRoom(state, hex, others)) return 'This hex is taken';
   if (!allowsTerrain(kind, terrain.id)) return `Cannot stand on ${terrain.label}`;
+  const { beside } = structureDef(kind);
+  if (beside && !touchesTerrain(state.map, hex, beside)) return `Must stand next to ${terrainDef(beside).label}`;
   return checkCrossings(state, hex, site.id, others);
 }
 
