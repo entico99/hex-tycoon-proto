@@ -10,7 +10,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './autosave.ts';
 import { startLoop } from './loop.ts';
 import {
-  asPlanned, describePanel, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus, type Mode, type Panel,
+  asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
@@ -152,7 +152,10 @@ function refresh() {
 refresh();
 
 startLoop(FIXED_STEP_MS, (steps) => {
+  const before = state;
   for (let i = 0; i < steps; i++) state = tick(state, FIXED_STEP_MS, seed);
+  const note = discoveryNote(before, state);
+  if (note) hud.notify(note);
   refresh();
 });
 

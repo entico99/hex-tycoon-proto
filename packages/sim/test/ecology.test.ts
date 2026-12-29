@@ -36,7 +36,7 @@ test('spreading alone neither creates nor loses ecology', () => {
 test('ecology spreads evenly to all six sides, also across chunks', () => {
   const { map } = createInitialState(SEED);
   const s = { map, ecology: createInitialState(SEED).ecology };
-  for (let i = 0; i < 60; i++) s.ecology = stepEcology(map, s.ecology, [working('burner')], still);
+  for (let i = 0; i < 60; i++) s.ecology = stepEcology(map, s.ecology, [working('smelter')], still);
   const around = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]].map(([q, r]) => ecologyAt(s, { q: q!, r: r! }));
   expect(new Set(around).size).toBe(1);
   expect(around[0]).toBeLessThan(ECOLOGY.neutral);
@@ -53,14 +53,14 @@ test('the drift comes from the seed and carries dirt one way', () => {
   }
   const { map, ecology } = createInitialState(SEED);
   let field = ecology;
-  for (let i = 0; i < 120; i++) field = stepEcology(map, field, [working('burner')], { direction: 0, perMille: 15 });
+  for (let i = 0; i < 120; i++) field = stepEcology(map, field, [working('smelter')], { direction: 0, perMille: 15 });
   expect(ecologyAt({ map, ecology: field }, { q: 1, r: 0 })).toBeLessThan(ecologyAt({ map, ecology: field }, { q: -1, r: 0 }));
 });
 
 test('levels stay between 0 and 100 points, and land recovers', () => {
   const { map, ecology } = createInitialState(SEED);
-  const crowd = (kind: 'burner' | 'wetland') => Array.from({ length: 20 }, () => working(kind));
-  for (const [kind, limit] of [['burner', 0], ['wetland', ECOLOGY.max]] as const) {
+  const crowd = (kind: 'smelter' | 'wetland') => Array.from({ length: 20 }, () => working(kind));
+  for (const [kind, limit] of [['smelter', 0], ['wetland', ECOLOGY.max]] as const) {
     let field = ecology;
     for (let i = 0; i < 300; i++) field = stepEcology(map, field, crowd(kind), driftOf(SEED));
     expect(ecologyAt({ map, ecology: field }, HOME)).toBe(limit);
@@ -71,7 +71,7 @@ test('levels stay between 0 and 100 points, and land recovers', () => {
 });
 
 test('only work changes ecology: stored waste and a stalled building do not', () => {
-  const idle = run(base(['smelter', HOME, { slag: 30 }], ['burner', { q: 1, r: 0 }, { slag: 30, scrap: 20 }]), 60 * SECOND);
+  const idle = run(base(['smelter', HOME, { slag: 30 }], ['wetland', { q: 1, r: 0 }]), 60 * SECOND);
   expect(idle.ecology).toEqual(base().ecology);
   const busy = run(base(['smelter', HOME, { scrap: 20 }]), 5 * SECOND);
   expect(ecologyAt(busy, HOME)).toBeLessThan(ECOLOGY.neutral);

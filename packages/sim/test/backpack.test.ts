@@ -3,7 +3,7 @@ import {
   BACKPACK_UNITS, buildingAt, deserialize, equals, funds, loadOf, openJobs, serialize, stageOf, TOOL_TIERS, tripsFor, UNIT, yardFor,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { base, link, ownAll, play, run, SEED, settle } from './helpers.ts';
+import { base, link, networked, ownAll, play, run, SEED, settle } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -69,9 +69,9 @@ test('jobs without materials go straight to the site', () => {
 });
 
 test('the nearest yard that keeps the goods is used, else the nearest of all', () => {
-  const s = ownAll(base(
+  const s = networked(ownAll(base(
     ['yard', WEST, { scrap: 100 }], ['yard', HOME, { metal: 100 }], ['yard', { q: -3, r: 0 }, { scrap: 100 }],
-  ));
+  )));
   const at = (state: SimState) => yardFor(state, openJobs(state)[0]!);
   expect(at(play(s, build('yard', FAR)))).toEqual(WEST);
   expect(at(play(s, build('pylon', FAR)))).toEqual(HOME);

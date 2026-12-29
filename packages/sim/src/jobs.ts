@@ -12,7 +12,7 @@ import {
 import { scoutRange } from './recon.ts';
 import type { Corridor, Job, JobType, SimState, Structure } from './state.ts';
 import { structureDef } from './structures.ts';
-import { techLabel, type TechId } from './techs.ts';
+import { discover, techDef, type TechId } from './techs.ts';
 import {
   allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isNearClaim,
   newStructure, ORIGIN, readSignal, revealAround, structureById, survey, terrainAt,
@@ -152,8 +152,13 @@ function checkMove(
   return checkPlacement(state, hex, structure, others);
 }
 
-const missingTech = (state: SimState, tech: TechId | undefined): string | undefined =>
-  tech && !state.techs.includes(tech) ? `Needs ${techLabel(tech)}` : undefined;
+function missingTech({ techs, expansion }: SimState, tech: TechId | undefined): string | undefined {
+  if (!tech || techs.includes(tech)) return undefined;
+  const { label, claims } = techDef(tech);
+  if (claims === undefined) return `Needs ${label}`;
+  const left = claims - expansion.claims;
+  return `Needs ${label}: claim ${left} more ${left === 1 ? 'hex' : 'hexes'}`;
+}
 
 /**
  * Structures about to move. They take no deliveries and do no work until then, so waste cannot hold
@@ -271,15 +276,20 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     site: (_, { hex }) => hex,
     cost: (state, { hex }, others) => claimEu(state, hex, claimsIn(others)),
     ticks: () => JOB_BASE_TICKS.claim,
-    finish: (state, { hex }) => ({
-      ...state,
-      map: claimHex(state.map, hex, state.techs),
-      expansion: { ...state.expansion, claims: state.expansion.claims + 1 },
-    }),
+    finish(state, { hex }) {
+      const claims = state.expansion.claims + 1;
+      return {
+        ...state,
+        map: claimHex(state.map, hex, state.techs),
+        expansion: { ...state.expansion, claims },
+        techs: discover(state.techs, claims),
+      };
+    },
   },
 
   build: {
-    check: (state, job, others) => checkPlacement(state, job.hex, job, others),
+    check: (state, job, others) =>
+      missingTech(state, structureDef(job.kind).tech) ?? checkPlacement(state, job.hex, job, others),
     site: (_, { hex }) => hex,
     cost: (_, { kind }) => structureDef(kind).cost,
     ticks: (_, { kind }) => structureDef(kind).buildTicks,

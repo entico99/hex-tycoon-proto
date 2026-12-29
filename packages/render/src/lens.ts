@@ -1,7 +1,7 @@
 import {
-  add, distance, hexKey, isWired, neighbors, powerGrids, powerRange, reportPower, resourceDef,
+  add, distance, equals, hexKey, isWired, neighbors, powerGrids, reportPower, resourceDef,
   RESOURCES, structureDef,
-  type Axial, type ChannelId, type Structure, type StructureKind,
+  type Axial, type ChannelId, type PowerNode, type Structure, type StructureKind,
 } from '@hex/sim';
 
 /** The channel to point out, or null for the normal map. */
@@ -26,27 +26,24 @@ export const shownFlow = (milli: number): string => (milli / 1000).toFixed(1);
 export interface Wire {
   readonly from: Axial;
   readonly to: Axial;
-  /** The grid makes power right now. */
+  /** Power flows in the grid right now. */
   readonly live: boolean;
 }
 
-/** Overhead wires: between joined pylons, and from the nearest pylon to each building it serves. */
+/** Overhead wires: between joined nodes, and from the nearest node to each building it serves. */
 export function powerWires(structures: readonly Structure[]): Wire[] {
   return powerGrids(structures.filter((s) => s.status !== 'packed')).flatMap((grid) => {
-    const { pylons, members } = grid;
-    const live = reportPower(grid).made > 0;
+    const { nodes, members } = grid;
+    const live = reportPower(grid).used > 0;
     return [
-      ...pylons.flatMap((a, i) =>
-        pylons.slice(i + 1).filter((b) => isWired(a, b)).map((b) => ({ from: a.hex, to: b.hex, live })),
+      ...nodes.flatMap((a, i) =>
+        nodes.slice(i + 1).filter((b) => isWired(a, b)).map((b) => ({ from: a.hex, to: b.hex, live })),
       ),
       ...members.map((m) => {
-        const [first, ...rest] = pylons;
-        const nearest = rest.reduce(
-          (best, p) => (distance(p.hex, m.hex) < distance(best.hex, m.hex) ? p : best), first!,
-        );
+        const nearest = nodes.reduce((best, n) => (distance(n.hex, m.hex) < distance(best.hex, m.hex) ? n : best));
         return { from: nearest.hex, to: m.hex, live };
       }),
-    ];
+    ].filter(({ from, to }) => !equals(from, to)); // on the core itself
   });
 }
 
@@ -56,14 +53,13 @@ export interface RingHex {
   readonly edges: readonly number[];
 }
 
-/** The hexes that pylons serve together, with the outline around them. */
-export function powerRing(pylons: readonly Pick<Structure, 'hex' | 'kind'>[]): RingHex[] {
+/** The hexes that these nodes serve together, with the outline around them. */
+export function powerRing(nodes: readonly PowerNode[]): RingHex[] {
   const reached = new Map<string, Axial>();
-  for (const pylon of pylons) {
-    const range = powerRange(pylon);
+  for (const { hex: center, range } of nodes) {
     for (let q = -range; q <= range; q++) {
       for (let r = Math.max(-range, -q - range); r <= Math.min(range, -q + range); r++) {
-        const hex = add(pylon.hex, { q, r });
+        const hex = add(center, { q, r });
         reached.set(hexKey(hex), hex);
       }
     }

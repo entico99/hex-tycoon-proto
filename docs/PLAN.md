@@ -58,8 +58,8 @@ One pull request each, in this order. Only the first open one goes into code.
 
 - [x] PR 1: orders are paid on the click, plans stay free, an empty base can restart, Scrap ends at the Grinder (D18, D24, D28, D29)
 - [x] PR 2: the game saves itself on the device from time to time and goes on from there; plans never block orders
-- [ ] PR 3: robot backpack with several trips (D31)
-- [ ] PR 4: Crystal Focus, power from the base core, and the Power Network as a discovery (D30). It brings the power chain back into the build list (`NOT_OFFERED` in `panel.ts`).
+- [x] PR 3: robot backpack with several trips (D31)
+- [x] PR 4: Crystal Focus, power from the base core, and the Power Network as a discovery (D30). The power chain is back in the build list.
 - [ ] PR 5: visible water tiles for pumps
 
 After these: the Supply Depot (D32), then the research tree.
@@ -73,6 +73,7 @@ After these: the Supply Depot (D32), then the research tree.
 - Long-horizon production and delivery goals for outer land (D15). Never wall-clock timers.
 - Mining deposits, and more deposit types (D16)
 - More recipes and more uses for water
+- Power Pylon as an overlay or layer of its own. It stays a building for now; generators such as the Crystal Focus stay buildings for good.
 - Power: distributed grids and underground lines, as later unlocks (D25); batteries
 - Water: a pipe network with its own routing, bypasses and overpasses, freezing, mechanical transport, tanks (D27)
 - v2 logistics: belts on hexes, ports on six sides, mergers, splitters, sorters and logic gates, rotation, copy and paste

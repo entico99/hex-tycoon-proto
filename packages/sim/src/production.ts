@@ -71,7 +71,7 @@ export function runProduction(
 ): readonly Structure[] {
   const plans = structures.map((s) => planWork(s, dt, packed.has(s.id), ecologyOf(s)));
   const work = new Map(structures.map((s, i) => [s.id, plans[i]!.ms]));
-  const shared = sharePower(structures.filter((s) => !packed.has(s.id)), work);
+  const shared = sharePower(structures.filter((s) => !packed.has(s.id)), work, dt);
 
   return structures.map((s, i) => {
     const plan = plans[i]!;
@@ -79,7 +79,7 @@ export function runProduction(
     let { ms, status } = plan;
     if (power && powerRange(s) === 0 && status !== 'packed') {
       ms = shared.get(s.id) ?? 0;
-      if (!shared.has(s.id)) status = 'off-grid';
+      if (!shared.has(s.id)) status = power.makes ? 'not-connected' : 'off-grid';
       else if (ms < plan.ms) status = power.makes ? 'spare-power' : 'short-power';
     }
     return applyWork(s, plan, ms, status, dt);

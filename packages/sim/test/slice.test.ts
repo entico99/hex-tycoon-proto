@@ -3,19 +3,19 @@ import {
   createInitialState, deserialize, ecologyAt, powerGrids, serialize, structureById, UNIT,
 } from '../src/index.ts';
 import type { SimState, StructureKind } from '../src/index.ts';
-import { ownAll, play, reasonFor, run, SEED, settle } from './helpers.ts';
+import { networked, ownAll, play, reasonFor, run, SEED, settle } from './helpers.ts';
 
 /** Two scrap fields come with every region. */
 const SITES = {
   extractor: { q: 1, r: 0 }, second: { q: 0, r: 1 }, smelter: { q: 0, r: 0 }, depot: { q: -1, r: 0 },
-  burner: { q: 1, r: 1 }, pylon: { q: -1, r: 2 }, pump: { q: -2, r: 2 }, recycler: { q: -1, r: 1 },
-  wetland: { q: -2, r: 1 },
+  focus: { q: 1, r: 1 }, pylon: { q: -1, r: 2 }, pump: { q: -3, r: 3 }, recycler: { q: -2, r: 2 },
+  wetland: { q: -3, r: 2 },
 } as const;
 type Site = keyof typeof SITES;
 
 /** A base with all five channels, built only through commands. */
 function fiveChannels(): { state: SimState; id: (site: Site | 'yard') => number } {
-  const start = ownAll(createInitialState(SEED));
+  const start = networked(ownAll(createInitialState(SEED)));
   const rich = {
     ...start,
     structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, scrap: 200 * UNIT, metal: 60 * UNIT } })),
@@ -28,7 +28,7 @@ function fiveChannels(): { state: SimState; id: (site: Site | 'yard') => number 
   const id = (site: Site | 'yard') =>
     site === 'yard' ? 1 : state.structures.find((s) => s.hex.q === SITES[site].q && s.hex.r === SITES[site].r)!.id;
   const links: [Site | 'yard', Site | 'yard'][] = [
-    ['extractor', 'smelter'], ['second', 'burner'], ['smelter', 'depot'], ['smelter', 'recycler'],
+    ['extractor', 'smelter'], ['second', 'smelter'], ['smelter', 'depot'], ['smelter', 'recycler'],
     ['pump', 'recycler'], ['pump', 'wetland'], ['yard', 'depot'], ['recycler', 'depot'],
   ];
   state = settle(play(state, ...links.map(([from, to]) => ({ type: 'link', from: id(from), to: id(to) } as const))));
@@ -42,14 +42,15 @@ test('all five channels run together, and the loop holds for 10,000 ticks', () =
   expect(new Set(state.corridors.map((c) => c.channel))).toEqual(new Set(['solids', 'waste', 'fluids']));
   const grid = powerGrids(state.structures);
   expect(grid).toHaveLength(1);
+  expect(grid[0]!.hasCore).toBe(true);
   const s = run(state, LONG);
   const at = (site: Site) => structureById(s, id(site))!;
   // The recycler keeps the smelter clear of waste. Without one it would run at 20%.
   expect(at('recycler').speed).toBeGreaterThan(0);
   expect(at('smelter').venting).toBe(false);
-  expect(at('burner').status).toBe('spare-power');
+  expect(at('focus').status).toBe('spare-power');
   expect(ecologyAt(s, SITES.wetland)).toBeGreaterThan(ecologyAt(s, SITES.extractor));
-  expect(ecologyAt(s, SITES.burner)).toBeLessThan(50_000);
+  expect(ecologyAt(s, SITES.smelter)).toBeLessThan(50_000);
 });
 
 test('cutting the power brings the waste back, and nothing is lost for good', () => {
@@ -72,7 +73,7 @@ test('the Phase 1 rules still hold in a base with five channels', () => {
   // Depots leave the last 30 scrap alone, and only solid goods become EU.
   expect(structureById(s, 1)!.stock.scrap).toBe(30 * UNIT);
   expect(s.expansion.bankedEu).toBeGreaterThan(0);
-  for (const from of ['pump', 'burner'] as const) {
+  for (const from of ['pump', 'focus'] as const) {
     expect(reasonFor(s, { type: 'link', from: id(from), to: id('depot') })).toBe('Exploration Depot takes nothing from here');
   }
   const toDepot = s.corridors.filter((c) => c.to === id('depot'));
@@ -80,7 +81,8 @@ test('the Phase 1 rules still hold in a base with five channels', () => {
   // Land is paid from the bank alone, never with goods.
   const broke = { ...createInitialState(SEED), structures: s.structures };
   expect(reasonFor(broke, { type: 'claim', hex: { q: 2, r: -1 } })).toMatch(/^Costs \d+ EU\. Missing: \d+ EU$/);
-  expect(reasonFor(s, { type: 'remove', structure: id('burner') })).toBe('Must be empty of Waste first');
+  const dirty = { ...s, structures: s.structures.map((x) => (x.id === id('smelter') ? { ...x, stock: { ...x.stock, slag: UNIT } } : x)) };
+  expect(reasonFor(dirty, { type: 'remove', structure: id('smelter') })).toBe('Must be empty of Waste first');
 });
 
 test('replaying the same ticks after a load gives the same result, so catch-up can be added later', () => {

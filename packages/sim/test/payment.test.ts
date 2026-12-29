@@ -4,7 +4,7 @@ import {
   isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, play, reasonFor, run, SEED, settle } from './helpers.ts';
+import { banked, base, link, networked, play, reasonFor, run, SEED, settle } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -214,7 +214,8 @@ test('a base with nothing at all recovers with a free extractor and a free link'
   let next = settle(play(later, build('smelter', HOME), build('yard', WEST)));
   next = run(settle(play(run(next, 200), { type: 'link', from: 1, to: 4 }, { type: 'link', from: 4, to: 5 })), 200);
   expect(funds(next).metal).toBeGreaterThan(5 * UNIT);
-  expect(applyCommand(next, build('pylon', NEAR)).ok).toBe(true);
+  expect(applyCommand(next, build('pylon', NEAR))).toMatchObject({ ok: false, reason: 'Needs Power Network: claim 5 more hexes' });
+  expect(applyCommand(networked(next), build('pylon', NEAR)).ok).toBe(true);
 });
 
 test('it recovers even if an extractor feeds something else and the only yard keeps Components', () => {
@@ -252,9 +253,9 @@ test('only the first link from an extractor to storage is free, and only that on
 
 // The Scrap ceiling
 
-test('nothing beyond the Grinder costs Scrap, except the burner until it is replaced', () => {
+test('nothing beyond the Grinder costs Scrap', () => {
   const costsScrap = STRUCTURES.filter((s) => 'scrap' in s.cost).map((s) => s.label);
-  expect(costsScrap).toEqual(['Grinder', 'Storage Yard', 'Exploration Depot', 'Scrap Burner']);
+  expect(costsScrap).toEqual(['Grinder', 'Storage Yard', 'Exploration Depot']);
   expect(structureDef('extractor')).toMatchObject({ cost: {} });
   expect(structureDef('extractor').power).toBeUndefined();
 });

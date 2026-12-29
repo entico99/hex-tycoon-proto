@@ -1,8 +1,8 @@
 import {
-  absorptionAt, applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
+  absorptionAt, applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, powerGrids, quoteJob,
-  powerRange, refusedGoods, reportPower, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
-  stageOf, survey, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
+  powerRange, reaches, refusedGoods, reportPower, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
+  stageOf, survey, techDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type Job, type JobOrder, type ResourceId, type SimState, type Structure,
   type StructureKind, type StructureStatus,
@@ -50,7 +50,7 @@ export const LENSES: readonly { readonly channel: ChannelId | null; readonly lab
   { channel: null, label: 'All', hint: 'All channels' },
   { channel: 'solids', label: 'Solids', hint: 'Solid goods and where they get stuck' },
   { channel: 'fluids', label: 'Water', hint: 'Water: pumps and what they feed' },
-  { channel: 'power', label: 'Power', hint: 'Power: what each pylon reaches' },
+  { channel: 'power', label: 'Power', hint: 'Power: what the base core and pylons reach' },
   { channel: 'waste', label: 'Waste', hint: 'Waste: who makes it and who clears it' },
   { channel: 'ecology', label: 'Ecology', hint: 'Ecology from 0 to 100: green land absorbs waste faster' },
 ];
@@ -62,7 +62,8 @@ const STRUCTURE_STATUS: Readonly<Record<StructureStatus, string>> = {
   'short-input': 'Short of input',
   'output-full': 'Output is full: move goods out faster',
   'waste-full': 'Waste is full',
-  'off-grid': 'No Power Pylon reaches it',
+  'off-grid': 'No power reaches it',
+  'not-connected': 'Ready, but not connected to a grid',
   'short-power': 'Short of power',
   'spare-power': 'Running: makes only what its grid uses',
 };
@@ -133,13 +134,6 @@ export function modeTargets(state: SimState, mode: Mode, planning = false): Axia
 }
 
 const seconds = (ticks: number): string => `${((ticks * JOB_TICK_MS) / 1000).toFixed(1)} s`;
-
-/**
- * Left out of the build list until PR 4 brings the base core and its power ring. The first four only
- * work through a Power Pylon, and the Wetland needs water from a pump. The sim keeps all of them, so
- * bases that have them run on.
- */
-const NOT_OFFERED: ReadonlySet<StructureKind> = new Set(['burner', 'pylon', 'pump', 'recycler', 'wetland']);
 
 /** Collects buttons. Whether one is enabled always comes from the sim, through a dry run. */
 class Actions {
@@ -341,6 +335,13 @@ function missingInput({ kind, stock }: Structure): string {
 
 const RECIPE_VERBS = [['consumes', 'Needs'], ['produces', 'Makes']] as const;
 
+/** What a generator does right now. It gives power, so it is never short of it. */
+function describeMaker({ status, speed }: Structure, makes: number): string {
+  if (status === 'not-connected' || status === 'packed') return `${STRUCTURE_STATUS[status]}.`;
+  if (speed === 0) return 'Ready: nothing on its grid needs its power right now.';
+  return `Gives ${rate((makes * speed) / 1000)} of ${rate(makes)} Power per s, as much as its grid needs.`;
+}
+
 /** Everything a building takes and gives at full speed, power included. */
 function describeRecipe(kind: StructureKind): string[] {
   const { recipe, power } = structureDef(kind);
@@ -357,17 +358,35 @@ function describePower(state: SimState, structure: Structure): string[] {
   const { power } = structureDef(structure.kind);
   if (!power || structure.status === 'packed') return [];
   const grids = powerGrids(state.structures.filter((s) => s.status !== 'packed'));
-  const grid = grids.find((g) => [...g.pylons, ...g.members].includes(structure));
-  if (!grid) return ['Build a Power Pylon within reach of it.'];
-  const { made, canMake, canUse } = reportPower(grid);
+  const grid = grids.find((g) => reaches(g.nodes, structure.hex));
+  if (!grid && power.makes) return ['It has to stand in the ring of the base core or of a Power Pylon.'];
+  if (!grid) return [`The base core powers ${CORE.range} hex around it. Power Pylons carry power further.`];
+  const pylons = count(grid.nodes.length - (grid.hasCore ? 1 : 0), 'pylon');
+  const { used, canMake, canUse } = reportPower(grid);
   const range = powerRange(structure);
   return [
     ...(range > 0 ? [
       `Serves every building within ${range} hexes. Pylons up to ${range * 2} hexes apart join by wire.`,
-      `Its grid: ${count(grid.pylons.length, 'pylon')}, ${count(grid.members.length, 'building')}.`,
+      `Its grid: ${grid.hasCore ? 'base core, ' : ''}${pylons}, ${count(grid.members.length, 'building')}.`,
     ] : []),
-    `Grid power: ${rate(made)} made, up to ${rate(canMake)} possible, ${rate(canUse)} needed at full speed.`,
+    `Grid power: ${rate(used)} used, up to ${rate(canMake)} possible, ${rate(canUse)} needed at full speed.`,
   ];
+}
+
+/** Tells the player about the core, on the hex it lies under. */
+const describeCore = (hex: Axial): string[] =>
+  equals(hex, CORE.hex)
+    ? [`The base core lies here: up to ${rate(CORE.makes)} Power per s for buildings within ${CORE.range} hex.`]
+    : [];
+
+/** What to tell the player when a technology was found, or undefined if none was. */
+export function discoveryNote(before: SimState, after: SimState): string | undefined {
+  const found = after.techs.filter((t) => !before.techs.includes(t));
+  if (found.length === 0) return undefined;
+  const names = found.map((t) => techDef(t).label).join(', ');
+  const unlocked = STRUCTURES.map((s) => structureDef(s.id)).filter((s) => s.tech && found.includes(s.tech));
+  const build = unlocked.length > 0 ? ` You can now build: ${unlocked.map((s) => s.label).join(', ')}.` : '';
+  return `Discovered: ${names}.${build}`;
 }
 
 /** Ecology of a hex, and what it does to waste there. */
@@ -383,7 +402,8 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   const lines: string[] = [];
   if (def.recipe) {
     const now = status === 'short-input' ? missingInput(structure) : STRUCTURE_STATUS[status];
-    lines.push(`${now} (${Math.round(speed / 10)}% speed)`, ...describeRecipe(kind));
+    const makes = def.power?.makes;
+    lines.push(makes ? describeMaker(structure, makes) : `${now} (${Math.round(speed / 10)}% speed)`, ...describeRecipe(kind));
   }
   lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
@@ -515,12 +535,11 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   const offerBuildings = () => {
     const grids = powerGrids(state.structures);
     const isPowered =
-      grids.some((g) => g.pylons.some((p) => distance(p.hex, hex) <= powerRange(p))) ||
+      grids.some((g) => reaches(g.nodes, hex)) ||
       openJobs(state).some((j) => j.type === 'build' && distance(j.hex, hex) <= powerRange(j));
     for (const { id, label } of STRUCTURES) {
-      if (NOT_OFFERED.has(id)) continue;
       const { power } = structureDef(id);
-      const alone = power && !power.range && !isPowered ? ', no pylon in reach yet' : '';
+      const alone = power && !power.range && !isPowered ? ', no power in reach yet' : '';
       actions.order(label, { type: 'build', kind: id, hex }, alone);
     }
   };
@@ -545,6 +564,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   if (isClaimed(state.map, hex)) {
     const building = buildingAt(state, hex);
     const lines = building ? describeStructure(state, building, actions, planning) : [];
+    lines.push(...describeCore(hex));
     lines.push(...cancel());
     const planned = plannedAt(state, hex);
     if (planned) {
@@ -558,7 +578,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
       actions.add('Copy this block', { type: 'mode', mode: { type: 'stamp', blueprint } }, true, size);
     }
     if (!building) scout();
-    return panel(building ? structureDef(building.kind).label : where, lines.length ? lines : ['Your land', describeEcology(state, hex)]);
+    return panel(building ? structureDef(building.kind).label : where, building || jobs.length > 0 ? lines : ['Your land', ...lines, describeEcology(state, hex)]);
   }
   // Land that is about to be claimed can already be planned on.
   if (jobs.some((j) => j.type === 'claim')) {
