@@ -11,7 +11,7 @@ Exit criteria:
 - [x] The PWA builds, works offline, and shows hex chunks, coordinates and the bot polygon with pan and zoom
 - [x] Capacitor config for iOS and Android
 
-Phase 0 stops here. Phase 1 has not started: its scope is Marcin's to set. D1 to D10 in `SPEC_V1.md` are decided. D11 is open and blocks only environmental waste absorption.
+Phase 0 stops here. Marcin approved starting Phase 1 on 2026-12-29. Its design decisions, D1 to D11, are in `SPEC_V1.md`.
 
 ## List 2: Parking Lot (no code)
 
@@ -20,7 +20,8 @@ Phase 0 stops here. Phase 1 has not started: its scope is Marcin's to set. D1 to
 - Research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
 - Waste stalls, the overflow/venting warning flag and the basic waste processor (D2, D10)
-- Environmental waste absorption (D10; needs D11)
+- Environmental waste absorption, constant trickle (D10, D11)
+- Phase 2 or later: absorption weighted by ecology, with a floor above zero (D11)
 - Ecology field, diffusion and drift (D3, D8, D9)
 - Seasonal drift shifts, safe for offline catch-up
 - "Regional Charter" prestige and new-seed runs (after v1)

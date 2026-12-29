@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** must not be implemented.
 
 ## Decided
 
-Marcin decided D1 to D10 on 2026-12-29. None of it is built yet; the scope of Phase 1 comes separately.
+Marcin decided D1 to D11 on 2026-12-29.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -70,19 +70,19 @@ Marcin decided D1 to D10 on 2026-12-29. None of it is built yet; the scope of Ph
 ### D10. Avoiding a waste deadlock: two fallbacks
 
 - A basic waste processor is free to build and needs no power or other input.
-- The environment also absorbs a trickle of waste. What the trickle depends on is open (D11).
+- The environment also absorbs a trickle of waste. D11 defines it.
 - Both must stay too slow to replace real recycling. The rates are data.
+
+### D11. Environmental absorption: a constant trickle
+
+- Waste held by a building shrinks at the same slow rate everywhere. The rate is data and is never zero.
+- It has no effect on ecology and does not depend on it.
+- Why: it guarantees a way out of every waste deadlock.
+- Absorption weighted by ecology, with a floor above zero, is in the Parking Lot for Phase 2 or later.
 
 ## Open decisions
 
-### D11. What environmental absorption depends on: TBD
-
-This blocks only the absorption trickle.
-
-- **A. Constant trickle.** Waste held by a building shrinks at the same slow rate everywhere, with no effect on ecology. It always works, so no base can lock up.
-- **B. Tied to ecology.** Healthy hexes absorb faster, and absorbing lowers their ecology value. Ecology gains a use, but absorption can fall to zero on damaged land.
-
-Recommendation: A for v1, because a fallback should work everywhere. B can be added once ecology exists.
+None. New ones go here, marked TBD, with two options and a recommendation.
 
 ## Technical defaults (easy to change, no decision needed now)
 
