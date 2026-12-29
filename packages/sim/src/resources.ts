@@ -6,10 +6,14 @@ import type { ChannelId } from './channels.ts';
  */
 export const UNIT = 1_000_000;
 
-/** What structures hold and corridors carry. Each resource travels on one channel. */
+/**
+ * What structures hold and corridors carry. Each resource travels on one channel. Power is not
+ * here: it is never held or carried, only shared within a grid (D25).
+ */
 export const RESOURCES = [
   { id: 'scrap', label: 'Scrap', channel: 'solids' },
   { id: 'metal', label: 'Metal', channel: 'solids' },
+  { id: 'water', label: 'Water', channel: 'fluids' },
   { id: 'slag', label: 'Waste', channel: 'waste' },
 ] as const satisfies readonly {
   readonly id: string;

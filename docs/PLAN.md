@@ -11,7 +11,7 @@ Exit criteria:
 - [x] The PWA builds, works offline, and shows hex chunks, coordinates and the bot polygon with pan and zoom
 - [x] Capacitor config for iOS and Android
 
-## List 1: Phase 1, single-channel core (current)
+## List 1: Phase 1, single-channel core (complete)
 
 Exit criteria:
 
@@ -34,9 +34,23 @@ Exit criteria:
 - [x] Headless tests, including 10,000 ticks and a save round trip
 - [x] Map shows terrain, fog, corridors, structures and bot, with less detail when zoomed out
 - [x] Touch and click controls to inspect, build, link, upgrade and claim
+- [x] Marcin has played it and approved it
+
+## List 1: Phase 2, five-channel vertical slice (current)
+
+Exit criteria:
+
+- [x] Power through local pylons with a ring, joined by overhead wire (D25)
+- [x] Water through the existing corridors, kept minimal (D27)
+- [x] Recycler: waste, water and power into Scrap (D27)
+- [x] Ecology per hex: spreading, a fixed drift per region, slow recovery, Wetland (D3, D8, D9, D26)
+- [x] Waste absorption weighted by ecology, with a floor above zero (D26)
+- [x] A lens for each channel, and an inspector that names what is missing
+- [x] Phase 1 rules unchanged: 30 Scrap reserve, EU only from solid goods, no waste in depots, no beacons
+- [x] Headless tests: all channels in one base for 10,000 ticks, save round trip, version 8 save
 - [ ] Marcin has played it and approved it
 
-Phase 1 stops here. Phase 2 has not started. The section "Parked for v2 and Phases 2 to 3" in SPEC_V1.md describes the direction.
+Phase 2 stops here. The section "Parked for v2 and Phase 3" in SPEC_V1.md describes the direction.
 
 ## List 2: Parking Lot (no code)
 
@@ -46,17 +60,16 @@ Phase 1 stops here. Phase 2 has not started. The section "Parked for v2 and Phas
 - Phase 3: unlocking technologies, the late-game technology and item tables, and manufactured products with their EU values (D15)
 - Long-horizon production and delivery goals for outer land (D15). Never wall-clock timers.
 - Mining deposits, and more deposit types (D16)
-- Recycling waste into something useful, and other recipes
-- Fluids and power
+- More recipes and more uses for water
+- Power: distributed grids and underground lines, as later unlocks (D25); batteries
+- Water: a pipe network with its own routing, bypasses and overpasses, freezing, mechanical transport, tanks (D27)
 - v2 logistics: belts on hexes, ports on six sides, mergers, splitters, sorters and logic gates, rotation, copy and paste
 - Smelters with several inputs (ore plus fuel)
 - Connector tiers with their own silhouette and colour, logistics bot shuttles, separate research for machines and for logistics
 - A storage building for several goods, as a higher tier (D23)
 - Buildings on several hexes, in the distant future
-- Lenses that show the flow of each channel
 - Plain junction nodes: today only structures merge and split
-- Phase 2 or later: absorption weighted by ecology, with a floor above zero (D11)
-- Ecology field, diffusion and drift (D3, D8, D9)
+- More effects of ecology, beyond waste absorption
 - Seasonal drift shifts, safe for offline catch-up
 - "Regional Charter" prestige and new-seed runs (after v1)
 - Builder bot salvage and legged animation

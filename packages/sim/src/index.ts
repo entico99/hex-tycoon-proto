@@ -15,6 +15,8 @@ export * from './crossings.ts';
 export * from './state.ts';
 export * from './world.ts';
 export * from './expansion.ts';
+export * from './ecology.ts';
+export * from './power.ts';
 export * from './production.ts';
 export * from './flow.ts';
 export * from './depot.ts';

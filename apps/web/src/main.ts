@@ -3,13 +3,13 @@ import './style.css';
 import { createRenderer } from '@hex/render';
 import {
   applyCommand, createInitialState, deserialize, FIXED_STEP_MS, SaveError, serialize, siteById,
-  openJobs, tick, type Axial, type Command,
+  driftOf, openJobs, tick, type Axial, type Command,
 } from '@hex/sim';
 import { createHud } from '@hex/ui';
 import { registerSW } from 'virtual:pwa-register';
 import { startLoop } from './loop.ts';
 import {
-  describePanel, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus, type Mode, type Panel,
+  describePanel, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
 const SAVE_KEY = 'hex-tycoon.save';
@@ -23,6 +23,8 @@ let focus: Focus = NO_FOCUS;
 let panel: Panel;
 /** While on, new jobs are staged. */
 let planning = false;
+/** Index in LENSES. */
+let lens = 0;
 
 const renderer = createRenderer(canvas, onTap);
 
@@ -61,6 +63,11 @@ const hud = createHud(hudRoot, {
   },
   onToggleClaiming() {
     focus = focus.mode?.type === 'claim' ? NO_FOCUS : { ...NO_FOCUS, mode: { type: 'claim' } };
+    refresh();
+  },
+  onNextLens() {
+    lens = (lens + 1) % LENSES.length;
+    hud.notify(LENSES[lens]!.hint);
     refresh();
   },
   onAction(id) {
@@ -110,6 +117,9 @@ function isAlive(mode: Mode): boolean {
 function refresh() {
   if (focus.mode && !isAlive(focus.mode)) focus = NO_FOCUS;
   panel = describePanel(state, focus);
+  const { channel, label } = LENSES[lens]!;
+  hud.setLens(label, channel !== null);
+  renderer.setLens(channel, driftOf(seed));
   renderer.setState(state);
   const claiming = focus.mode?.type === 'claim';
   renderer.setSelection({

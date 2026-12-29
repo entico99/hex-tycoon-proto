@@ -1,11 +1,11 @@
 import {
-  applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, entries,
-  equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobTicks, joinsAt, openJobs, quoteJob,
-  refusedGoods, resourceDef, RESOURCES, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
-  survey, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
-  type Amounts, type Axial, type Blueprint, type Command, type Corridor, type CorridorStatus,
+  absorptionAt, applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
+  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, joinsAt, openJobs, powerGrids, quoteJob,
+  powerRange, refusedGoods, reportPower, resourceDef, RESOURCES, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
+  survey, ticksLeft, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
+  type Amounts, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type Job, type JobOrder, type Quote, type ResourceId, type SimState, type Structure,
-  type StructureStatus,
+  type StructureKind, type StructureStatus,
 } from '@hex/sim';
 import type { PanelAction, PanelView, StockItem } from '@hex/ui';
 
@@ -35,6 +35,16 @@ export interface Panel {
   readonly intents: ReadonlyMap<string, Intent>;
 }
 
+/** The steps of the lens button: the normal map, then each channel. */
+export const LENSES: readonly { readonly channel: ChannelId | null; readonly label: string; readonly hint: string }[] = [
+  { channel: null, label: 'All', hint: 'All channels' },
+  { channel: 'solids', label: 'Solids', hint: 'Solid goods and where they get stuck' },
+  { channel: 'fluids', label: 'Water', hint: 'Water: pumps and what they feed' },
+  { channel: 'power', label: 'Power', hint: 'Power: what each pylon reaches' },
+  { channel: 'waste', label: 'Waste', hint: 'Waste: who makes it and who clears it' },
+  { channel: 'ecology', label: 'Ecology', hint: 'Ecology from 0 to 100: green land absorbs waste faster' },
+];
+
 const STRUCTURE_STATUS: Readonly<Record<StructureStatus, string>> = {
   idle: 'Idle',
   packed: 'Packed up, waiting to be moved',
@@ -42,6 +52,9 @@ const STRUCTURE_STATUS: Readonly<Record<StructureStatus, string>> = {
   'short-input': 'Short of input',
   'output-full': 'Output is full: move goods out faster',
   'waste-full': 'Waste is full',
+  'off-grid': 'No Power Pylon reaches it',
+  'short-power': 'Short of power',
+  'spare-power': 'Running: makes only what its grid uses',
 };
 
 const CORRIDOR_STATUS: Readonly<Record<CorridorStatus, string>> = {
@@ -224,17 +237,40 @@ function describeBudget(state: SimState, hex: Axial): string[] {
   ];
 }
 
+/** How far a bot is with its job: the share of the work, and the time with the walk included. */
+function progress(state: SimState, job: Job): string | undefined {
+  const bot = state.bots.find((b) => b.job === job);
+  if (!bot) return undefined;
+  const percent = Math.floor(100 * (1 - job.remainingTicks / jobTicks(state, job, [])));
+  const walking = bot.next !== null || !equals(bot.hex, jobSite(state, job, []));
+  return `${Math.max(0, percent)}% done, ${walking ? 'bot on its way, ' : ''}about ${seconds(ticksLeft(state, bot))} left`;
+}
+
 function jobStatus(state: SimState, job: Job): string {
-  if (state.bots.some((b) => b.job === job)) return `in progress, ${seconds(job.remainingTicks)} of work left`;
+  const active = progress(state, job);
+  if (active) return active;
   const wait = waitOf(state, job);
   switch (wait.type) {
-    case 'planned': return 'planned, not started';
+    case 'planned': return 'planned, not started. Start the plan under Jobs';
     case 'next': return 'ready, waiting for the bot';
     case 'earlier-job': return 'waiting for an earlier job';
     case 'other-bot': return 'waiting for another bot to finish here';
     case 'materials': return `waiting for ${missingText(state, wait.quote)}`;
     case 'blocked': return wait.reason;
   }
+}
+
+/** Goods a waiting job lacks that no yard would take in, so waiting alone never brings them. */
+function unstoredGoods(state: SimState, job: Job): string[] {
+  const wait = waitOf(state, job);
+  if (wait.type !== 'materials') return [];
+  return entries(wait.quote.short).flatMap(([good]) => {
+    const isTaken = state.structures.some(
+      (s) => storesOneGood(s) && (s.stores === null || s.stores === good),
+    );
+    const { label } = resourceDef(good);
+    return isTaken ? [] : [`⚠ No Storage Yard stores ${label}. Link what makes ${label} to a yard of its own.`];
+  });
 }
 
 /** Why a bot stands still: the first job in the queue that only lacks materials decides. */
@@ -261,7 +297,7 @@ function describeJobs(state: SimState, actions: Actions): string[] {
   for (const { job } of state.bots) {
     lines.push(
       job
-        ? `Now: ${jobLabel(state, job)}, ${seconds(job.remainingTicks)} of work left`
+        ? `Now: ${jobLabel(state, job)}: ${jobStatus(state, job)}`
         : idleReason(state),
     );
     if (job) offerCancel(state, job, actions);
@@ -273,7 +309,9 @@ function describeJobs(state: SimState, actions: Actions): string[] {
     actions.command('Discard the plan', { type: 'discard' });
   }
   const next = TOOL_TIERS[state.tooling + 1];
-  if (next) actions.order(next.label, { type: 'retool' });
+  const retool = openJobs(state).find((j) => j.type === 'retool');
+  if (next && retool) actions.add(next.label, { type: 'retool' }, false, `Ordered: ${jobStatus(state, retool)}`);
+  else if (next) actions.order(next.label, { type: 'retool' });
   state.jobs.slice(0, JOBS_SHOWN).forEach((job, i) => {
     const label = jobLabel(state, job);
     lines.push(`${i + 1}. ${label}: ${jobStatus(state, job)}`);
@@ -285,11 +323,60 @@ function describeJobs(state: SimState, actions: Actions): string[] {
   return lines;
 }
 
+/** The input that runs out first, for a building that is short of one. */
+function missingInput({ kind, stock }: Structure): string {
+  const inputs = entries(structureDef(kind).recipe?.consumes ?? {});
+  const [first] = inputs.sort(([a, x], [b, y]) => stock[a]! / x - stock[b]! / y);
+  return first ? `Short of ${resourceDef(first[0]).label}` : STRUCTURE_STATUS['short-input'];
+}
+
+const RECIPE_VERBS = [['consumes', 'Needs'], ['produces', 'Makes']] as const;
+
+/** Everything a building takes and gives at full speed, power included. */
+function describeRecipe(kind: StructureKind): string[] {
+  const { recipe, power } = structureDef(kind);
+  const watts = { consumes: power?.uses, produces: power?.makes };
+  return RECIPE_VERBS.flatMap(([side, verb]) => {
+    const parts = entries(recipe?.[side] ?? {}).map(([id, n]) => `${n / 1000} ${resourceDef(id).label}`);
+    if (watts[side]) parts.push(`${watts[side] / 1000} Power`);
+    return parts.length > 0 ? [`${verb} ${parts.join(', ')} per s.`] : [];
+  });
+}
+
+/** The grid of a pylon, or of a building that makes or uses power. */
+function describePower(state: SimState, structure: Structure): string[] {
+  const { power } = structureDef(structure.kind);
+  if (!power || structure.status === 'packed') return [];
+  const grids = powerGrids(state.structures.filter((s) => s.status !== 'packed'));
+  const grid = grids.find((g) => [...g.pylons, ...g.members].includes(structure));
+  if (!grid) return ['Build a Power Pylon within reach of it.'];
+  const { made, canMake, canUse } = reportPower(grid);
+  const range = powerRange(structure);
+  return [
+    ...(range > 0 ? [
+      `Serves every building within ${range} hexes. Pylons up to ${range * 2} hexes apart join by wire.`,
+      `Its grid: ${count(grid.pylons.length, 'pylon')}, ${count(grid.members.length, 'building')}.`,
+    ] : []),
+    `Grid power: ${rate(made)} made, up to ${rate(canMake)} possible, ${rate(canUse)} needed at full speed.`,
+  ];
+}
+
+/** Ecology of a hex, and what it does to waste there. */
+function describeEcology(state: SimState, hex: Axial): string {
+  const level = ecologyAt(state, hex);
+  const percent = absorptionAt(100, level);
+  return `Ecology: ${Math.round((level * 100) / ECOLOGY.max)} of 100. Waste clears at ${percent}% of the normal rate here.`;
+}
+
 function describeStructure(state: SimState, structure: Structure, actions: Actions): string[] {
   const { id, kind, stock, status, speed, venting } = structure;
   const def = structureDef(kind);
   const lines: string[] = [];
-  if (def.recipe) lines.push(`${STRUCTURE_STATUS[status]} (${Math.round(speed / 10)}% speed)`);
+  if (def.recipe) {
+    const now = status === 'short-input' ? missingInput(structure) : STRUCTURE_STATUS[status];
+    lines.push(`${now} (${Math.round(speed / 10)}% speed)`, ...describeRecipe(kind));
+  }
+  lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
   if (structure.cutOff) {
     lines.push('⚠ A corridor here ran through a building and was cut. Its price came back. Link it again if you need it.');
@@ -304,10 +391,18 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     }
   }
 
+  if (def.ecology || def.slots.some((s) => s.absorption)) {
+    const effect = def.ecology ? `${def.ecology > 0 ? 'Raises' : 'Lowers'} ecology while it runs. ` : '';
+    lines.push(effect + describeEcology(state, structure.hex));
+  }
   if (def.slots.some((s) => s.offers)) {
     actions.add('Link to…', { type: 'mode', mode: { type: 'link', from: id } }, true, 'New corridor');
   }
+  /** The upgrade of a corridor that is ordered, planned or under way. */
+  const upgradeOf = ({ id: corridor }: Corridor) =>
+    openJobs(state).find((j) => j.type === 'upgrade' && j.corridor === corridor);
   const describeCorridor = (corridor: Corridor, other: string) => {
+    const job = upgradeOf(corridor);
     const tier = CORRIDOR_TIERS[corridor.tier]!;
     const target = structureById(state, corridor.to)!;
     const refused = refusedGoods(state, corridor).map((r) => resourceDef(r).label).join(' and ');
@@ -316,19 +411,31 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
       : `the depot blocks ${refused}`;
     lines.push(
       `${other}: ${tier.label} ${rate(corridor.flow)} / ${rate(tier.capacity)} per s, ` +
-        CORRIDOR_STATUS[corridor.status] + (refused ? `, ${why}` : ''),
+        (job && corridor.status === 'limited' ? 'bottleneck' : CORRIDOR_STATUS[corridor.status]) +
+        (refused ? `, ${why}` : ''),
     );
+    if (job) {
+      const next = CORRIDOR_TIERS[corridor.tier + 1]!.label;
+      lines.push(`Upgrade to ${next}: ${jobStatus(state, job)}`, ...unstoredGoods(state, job));
+    }
   };
   for (const corridor of state.corridors.filter((c) => c.from === id)) {
     const name = structureName(state, corridor.to);
     describeCorridor(corridor, `→ ${name}`);
     const next = CORRIDOR_TIERS[corridor.tier + 1];
-    if (next) actions.order(`${next.label} → ${name}`, { type: 'upgrade', corridor: corridor.id });
+    const job = upgradeOf(corridor);
+    const upgrade = { type: 'upgrade', corridor: corridor.id } as const;
+    if (job) {
+      actions.add(`${next!.label} → ${name}`, upgrade, false, `Upgrade ordered: ${jobStatus(state, job)}`);
+      offerCancel(state, job, actions);
+    } else if (next) actions.order(`${next.label} → ${name}`, upgrade);
     actions.command(`Unlink → ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
   }
   for (const corridor of state.corridors.filter((c) => c.to === id)) {
     const name = structureName(state, corridor.from);
     describeCorridor(corridor, `← ${name}`);
+    const job = upgradeOf(corridor);
+    if (job) offerCancel(state, job, actions);
     actions.command(`Unlink ← ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
   }
   const incoming = state.corridors.some((c) => c.to === id);
@@ -385,7 +492,15 @@ export function describePanel(state: SimState, focus: Focus): Panel {
   const offerBuildings = () => {
     const joins = joinsAt(state, hex);
     const effect = joins > 0 ? `, joins ${count(joins, 'corridor')}` : '';
-    for (const { id, label } of STRUCTURES) actions.order(label, { type: 'build', kind: id, hex }, effect);
+    const grids = powerGrids(state.structures);
+    const isPowered =
+      grids.some((g) => g.pylons.some((p) => distance(p.hex, hex) <= powerRange(p))) ||
+      openJobs(state).some((j) => j.type === 'build' && distance(j.hex, hex) <= powerRange(j));
+    for (const { id, label } of STRUCTURES) {
+      const { power } = structureDef(id);
+      const alone = power && !power.range && !isPowered ? ', no pylon in reach yet' : '';
+      actions.order(label, { type: 'build', kind: id, hex }, effect + alone);
+    }
   };
   const scout = () => actions.order('Send bot here', { type: 'scout', hex });
   const at = `(${hex.q},${hex.r})`;
@@ -421,7 +536,7 @@ export function describePanel(state: SimState, focus: Focus): Panel {
       actions.add('Copy this block', { type: 'mode', mode: { type: 'stamp', blueprint } }, true, size);
     }
     if (!building) scout();
-    return panel(building ? structureDef(building.kind).label : where, lines.length ? lines : ['Your land']);
+    return panel(building ? structureDef(building.kind).label : where, lines.length ? lines : ['Your land', describeEcology(state, hex)]);
   }
   // Land that is about to be claimed can already be planned on.
   if (jobs.some((j) => j.type === 'claim')) {

@@ -132,7 +132,8 @@ test('a building that holds waste stays until it is empty, and the estimate is r
   ]);
   for (const command of [remove, move]) {
     expect(applyCommand(run(s, 749), command).ok).toBe(false);
-    expect(applyCommand(run(s, 750), command).ok).toBe(true);
+    // The last of the smelting sours the land a little, so it takes a moment longer (D26).
+    expect(applyCommand(run(s, 770), command).ok).toBe(true);
   }
 });
 

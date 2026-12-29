@@ -82,6 +82,9 @@ test.each([
   ['a yard that stores waste', broken((s) => (s.structures[0].stores = 'slag'))],
   ['a good set for an extractor', broken((s) => (s.structures[1].stores = 'scrap'))],
   ['no cut flag', broken((s) => delete s.structures[0].cutOff)],
+  ['no ecology', broken((s) => delete s.ecology)],
+  ['ecology above its limit', broken((s) => (s.ecology[0][0] = 100_001))],
+  ['ecology for too few hexes', broken((s) => s.ecology[0].pop())],
   ['a job without its EU', broken((s) => delete s.jobs[0].paidEu)],
   ['no bots', broken((s) => (s.bots = []))],
   ['more bots than the fleet allows', broken((s) => (s.bots = Array(9).fill(s.bots[0])))],
@@ -169,6 +172,7 @@ test('a version 5 save drops scouts, which now have a range, and keeps the rest'
   const { state } = deserialize(json);
   expect(state).toEqual({
     ...old,
+    ecology: createInitialState(7).ecology,
     structures: old.structures.map((x: { kind: string }) => ({
       ...x, refuses: [], stores: x.kind === 'yard' ? 'scrap' : null, cutOff: false,
     })),
@@ -207,7 +211,14 @@ test('a version 7 save: a mixed yard keeps its goods but settles on scrap, and c
   expect(later.corridors.find((c) => c.from === 3)).toMatchObject({ status: 'filtered', flow: 0 });
 });
 
-test.each([2, 3, 4, 5, 6, 7])('a version %s save plays on, and saves again', (version) => {
+test('a version 8 save starts with neutral land and keeps everything else', () => {
+  const { json, old } = fixture(8);
+  const { state } = deserialize(json);
+  expect(state).toEqual({ ...old, ecology: createInitialState(7).ecology });
+  expect(state.corridors.length).toBeGreaterThan(0);
+});
+
+test.each([2, 3, 4, 5, 6, 7, 8])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
   const later = settle(banked(state, 1000), seed);
   expect(later.jobs).toEqual([]);
@@ -219,6 +230,7 @@ test.each([
   ['Phase 0', '{"format":"hex-tycoon-save","version":1,"seed":7,"state":null}'],
   ['version 2', '{"format":"hex-tycoon-save","version":2,"seed":7,"state":{"map":{}}}'],
   ['version 3', '{"format":"hex-tycoon-save","version":3,"seed":7,"state":{"bot":{}}}'],
+  ['version 8', '{"format":"hex-tycoon-save","version":8,"seed":7,"state":{"bots":[]}}'],
   ['version 7', '{"format":"hex-tycoon-save","version":7,"seed":7,"state":{"bots":[]}}'],
   ['version 6', '{"format":"hex-tycoon-save","version":6,"seed":7,"state":{"bots":[]}}'],
   ['version 5', '{"format":"hex-tycoon-save","version":5,"seed":7,"state":{"bots":[]}}'],

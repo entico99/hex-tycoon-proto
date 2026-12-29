@@ -1,8 +1,8 @@
 import {
-  applyCommand, buildingAt, createInitialState, depositAt, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
+  applyCommand, buildingAt, CHANNELS, createInitialState, depositAt, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { describePanel, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus } from '../src/panel.ts';
+import { describePanel, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus } from '../src/panel.ts';
 
 const SEED = 7;
 const at = (q: number, r: number): Focus => ({ ...NO_FOCUS, hex: { q, r } });
@@ -26,6 +26,11 @@ test('own land offers every structure, with its price, time and what it waits fo
     { label: 'Storage Yard', enabled: true, detail: '20 Scrap, 3.0 s' },
     { label: 'Basic Waste Processor', enabled: true, detail: 'Free, 3.0 s' },
     { label: 'Exploration Depot', enabled: true, detail: '20 Scrap, 4.0 s' },
+    { label: 'Scrap Burner', enabled: true, detail: '20 Scrap, 4.0 s, no pylon in reach yet' },
+    { label: 'Power Pylon', enabled: true, detail: '10 Scrap, 2.0 s' },
+    { label: 'Water Pump', enabled: true, detail: '20 Scrap, 3.0 s, no pylon in reach yet' },
+    { label: 'Recycler', enabled: true, detail: '20 Scrap, 10 Metal, 4.0 s, waits for 10 more Metal, no pylon in reach yet' },
+    { label: 'Wetland', enabled: true, detail: '20 Scrap, 4.0 s' },
     { label: 'Send bot here' },
   ]);
 });
@@ -60,8 +65,8 @@ test('the job list shows work, tools and the plan', () => {
   state = result.ok ? result.state : expect.unreachable();
   const { lines, actions } = describePanel(state, { ...NO_FOCUS, jobs: true }).view!;
   expect(lines).toEqual([
-    'Tools: Salvaged tools', 'Now: Build Salvage Extractor (1,0), 2.0 s of work left',
-    'Waiting: 0. Planned: 1.', '1. Claim (2,0): planned, not started',
+    'Tools: Salvaged tools', 'Now: Build Salvage Extractor (1,0): 0% done, bot on its way, about 2.5 s left',
+    'Waiting: 0. Planned: 1.', '1. Claim (2,0): planned, not started. Start the plan under Jobs',
   ]);
   expect(actions.map((a) => a.label)).toEqual([
     'Cancel: Build Salvage Extractor (1,0)', 'Start the plan', 'Discard the plan',
@@ -211,6 +216,47 @@ test('a yard shows the one good it stores, and can change once it is empty', () 
   expect(press(metal, at(0, 0), 'Clear the choice')).toEqual(state);
 });
 
+test('an ordered upgrade shows its blocker, then its progress, and can be cancelled with a refund', () => {
+  // The only yard stores scrap, so no metal for the belt ever arrives.
+  const start = factory([['smelter', 0, 0]], [[1, 2]]);
+  const name = '→ Basic Smelter (0,0)';
+  const button = (s: SimState) => describePanel(s, at(0, -1)).view!.actions.find((a) => a.label === `Belt ${name}`)!;
+  const lines = (s: SimState, q = 0, r = -1) => describePanel(s, at(q, r)).view!.lines;
+  const cancel = `Cancel: Belt Storage Yard (0,-1) ${name}`;
+
+  let state = press(start, at(0, -1), `Belt ${name}`);
+  for (let i = 0; i < 100; i++) state = tick(state, 100, SEED);
+  expect(button(state)).toMatchObject({ enabled: false, detail: 'Upgrade ordered: waiting for Metal (0 / 1)' });
+  for (const [q, r] of [[0, -1], [0, 0]] as const) {
+    expect(lines(state, q, r)).toEqual(expect.arrayContaining([
+      'Upgrade to Belt: waiting for Metal (0 / 1)',
+      '⚠ No Storage Yard stores Metal. Link what makes Metal to a yard of its own.',
+    ]));
+    expect(press(state, at(q, r), cancel).jobs).toEqual([]);
+  }
+  // The corridor works on in the meantime.
+  expect(state.corridors[0]!.flow).toBeGreaterThan(0);
+
+  // Metal arrives: the bot pays, walks and works.
+  const withMetal = (s: SimState, metal: number): SimState => ({
+    ...s, structures: s.structures.map((x) => (x.id === 1 ? { ...x, stock: { ...x.stock, metal } } : x)),
+  });
+  state = tick(withMetal(state, UNIT), 100, SEED);
+  expect(state.jobs).toEqual([]);
+  expect(button(state).detail).toMatch(/^Upgrade ordered: 0% done, bot on its way, about \d\.\d s left$/);
+  const refunded = press(state, at(0, -1), cancel);
+  expect(refunded.structures[0]!.stock.metal).toBe(UNIT);
+  expect(refunded.bots[0]!.job).toBeNull();
+  const seen = new Set<string>();
+  while (state.bots[0]!.job) {
+    seen.add(button(state).detail!);
+    state = tick(state, 100, SEED);
+  }
+  expect([...seen].at(-1)).toBe('Upgrade ordered: 50% done, about 0.1 s left');
+  expect(state.corridors[0]!.tier).toBe(1);
+  expect(lines(state).join()).not.toContain('Upgrade to');
+});
+
 test('building on a corridor says beforehand what happens to it', () => {
   const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], [[2, 3]]);
   const detail = (label: string) =>
@@ -226,6 +272,31 @@ test('a cut is shown at both ends until it is dismissed', () => {
   const marked = { ...state, structures: state.structures.map((s) => ({ ...s, cutOff: s.id === 2 })) };
   expect(describePanel(marked, at(1, 0)).view!.lines.join()).toMatch(/was cut/);
   expect(press(marked, at(1, 0), 'Hide the warning')).toEqual(state);
+});
+
+test('the inspector names the missing input and shows the grid', () => {
+  const power: Parameters<typeof factory>[0] = [
+    ['pylon', 0, 0], ['burner', 1, 0, { scrap: 20 }], ['recycler', -1, 0, { slag: 10 }], ['pump', 0, 1],
+  ];
+  const lines = (state: SimState, q: number, r: number) => describePanel(state, at(q, r)).view!.lines;
+  const state = tick(factory(power, []), 100, SEED);
+  expect(lines(state, -1, 0).slice(0, 4)).toEqual([
+    'Short of Water (0% speed)', 'Needs 1 Water, 0.5 Waste, 1 Power per s.', 'Makes 0.25 Scrap per s.',
+    'Grid power: 1.0 made, up to 4.0 possible, 2.0 needed at full speed.',
+  ]);
+  expect(lines(state, 1, 0)).toEqual(expect.arrayContaining([
+    'Running: makes only what its grid uses (25% speed)', 'Makes 0.2 Waste, 4 Power per s.',
+    'Lowers ecology while it runs. Ecology: 50 of 100. Waste clears at 100% of the normal rate here.',
+  ]));
+  expect(lines(state, 0, 0)).toContain('Its grid: 1 pylon, 3 buildings.');
+  const alone = tick(factory(power.slice(1), []), 100, SEED);
+  expect(lines(alone, 0, 1)).toEqual(expect.arrayContaining([
+    'No Power Pylon reaches it (0% speed)', 'Build a Power Pylon within reach of it.',
+  ]));
+});
+
+test('the lens steps through the normal map and every channel', () => {
+  expect(LENSES.map((l) => l.channel)).toEqual([null, ...CHANNELS.map((c) => c.id)]);
 });
 
 test('claim mode offers the frontier, and a tap there claims', () => {

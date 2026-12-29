@@ -2,6 +2,7 @@ import { CHANNELS } from './channels.ts';
 import { CORRIDOR_TIERS } from './corridors.ts';
 import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
 import { resolveCrossings } from './crossings.ts';
+import { ECOLOGY, type EcologyField } from './ecology.ts';
 import { FLEET, JOB_TICK_MS, TOOL_TIERS } from './fleet.ts';
 import { distance, type Axial } from './hex.ts';
 import { pruneJobs } from './jobs.ts';
@@ -15,7 +16,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -221,6 +222,15 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // Adds ecology, which starts neutral everywhere.
+  8: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    const map = isObject(state) ? state['map'] : undefined;
+    if (!isObject(state) || !isMap(map)) throw new SaveError(DAMAGED);
+    const levels = Array<number>(map.chunkSize * map.chunkSize).fill(50_000);
+    return { ...save, state: { ...state, ecology: map.chunks.map(() => [...levels]) } };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -299,6 +309,7 @@ export function migrate(
 
 const STRUCTURE_STATUS: Readonly<Record<StructureStatus, true>> = {
   idle: true, packed: true, running: true, 'short-input': true, 'output-full': true, 'waste-full': true,
+  'off-grid': true, 'short-power': true, 'spare-power': true,
 };
 const CORRIDOR_STATUS: Readonly<Record<CorridorStatus, true>> = {
   idle: true, flowing: true, limited: true, blocked: true, filtered: true,
@@ -336,7 +347,7 @@ function isState(state: unknown): state is SimState {
   if (!isObject(state)) return false;
   const { map, structures, corridors, bots, jobs, tooling, expansion, nextId, techs } = state;
   if (!isCount(state['tick']) || !isCount(state['elapsedMs']) || !isCount(nextId)) return false;
-  if (!isMap(map)) return false;
+  if (!isMap(map) || !isEcology(state['ecology'], map)) return false;
 
   const isHex = (hex: unknown): hex is Axial =>
     isAxial(hex) && inMap(map, hex);
@@ -425,6 +436,14 @@ function isMap(map: unknown): map is GameMap {
     )
   );
 }
+
+const isEcology = (field: unknown, { chunks, chunkSize }: GameMap): field is EcologyField =>
+  Array.isArray(field) && field.length === chunks.length &&
+  field.every(
+    (levels: unknown) =>
+      Array.isArray(levels) && levels.length === chunkSize * chunkSize &&
+      levels.every((n) => isCount(n) && n <= ECOLOGY.max),
+  );
 
 const isAxial = (value: unknown): value is Axial =>
   isObject(value) && isInteger(value['q']) && isInteger(value['r']);

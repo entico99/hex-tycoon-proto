@@ -88,9 +88,11 @@ test('deadlock recovery: a full smelter picks up speed once a processor is linke
   expect(structure(relieved, 2)).toMatchObject({ status: 'running', speed: 1000, venting: false });
 
   // Once the processor is full too, the smelter settles at half speed: a fallback, not a cure.
+  // A little less, because its own land is no longer neutral (D26).
   const settled = structure(run(linked, 150 * SECOND), 2);
   expect(settled.status).toBe('waste-full');
-  expect(settled.speed).toBe(500);
+  expect(settled.speed).toBeGreaterThan(450);
+  expect(settled.speed).toBeLessThanOrEqual(500);
 });
 
 test('waste fallbacks are too slow to keep up with a smelter', () => {
