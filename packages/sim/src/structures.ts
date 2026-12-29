@@ -1,5 +1,6 @@
 import { EU_VALUES } from './eu.ts';
 import type { Amounts, ResourceId } from './resources.ts';
+import type { TechId } from './techs.ts';
 import type { TerrainId } from './terrain.ts';
 
 /** Room for one resource. Corridors deliver only what is accepted and take only what is offered. */
@@ -24,6 +25,8 @@ export interface StructureDef {
   readonly cost: Amounts;
   /** Job ticks to build it, before tools. */
   readonly buildTicks: number;
+  /** The technology it takes to build one. */
+  readonly tech?: TechId;
   /** Terrain it can stand on. Left out means any. */
   readonly terrain?: readonly TerrainId[];
   readonly slots: readonly Slot[];
@@ -118,27 +121,22 @@ export const STRUCTURES = [
     convertsToEu: true,
   },
   {
-    // Needs no power itself, so a grid can always be started from nothing.
-    id: 'burner',
-    label: 'Scrap Burner',
-    cost: { scrap: 20 }, // the one exception, until Crystal Focus replaces it
+    // Bundles starlight: no fuel, no waste and no corridors (D30).
+    id: 'focus',
+    label: 'Crystal Focus',
+    cost: { metal: 15 },
     buildTicks: 40,
-    slots: [
-      { resource: 'scrap', capacity: 20, accepts: true, offers: false },
-      {
-        resource: 'slag', capacity: 30, accepts: false, offers: true,
-        absorption: WASTE_ABSORPTION, warnsWhenFull: true, blocksRemoval: true,
-      },
-    ],
-    recipe: { consumes: { scrap: 1000 }, produces: { slag: 200 } },
-    power: { makes: 4000 },
-    ecology: -1000,
+    tech: 'power-network',
+    slots: [],
+    recipe: { consumes: {}, produces: {} },
+    power: { makes: 2000 },
   },
   {
     id: 'pylon',
     label: 'Power Pylon',
     cost: { metal: 5 },
     buildTicks: 20,
+    tech: 'power-network',
     slots: [],
     power: { range: 2 },
   },
@@ -152,7 +150,7 @@ export const STRUCTURES = [
     power: { uses: 1000 },
   },
   {
-    // One of them keeps up with one Grinder. The power costs more Scrap than comes back.
+    // One of them keeps up with one Grinder. Much less Scrap comes back than the Grinder took.
     id: 'recycler',
     label: 'Recycler',
     cost: { metal: 20 },

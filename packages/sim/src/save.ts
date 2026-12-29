@@ -16,7 +16,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -256,6 +256,55 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     const jobs = state['jobs'].map((job) => ({ ...job, carried: 0, delivered: 0 }));
     return { ...save, state: { ...state, bots, jobs } };
   },
+  // The Scrap Burner became the Crystal Focus, which needs no fuel, makes no waste and takes no
+  // corridors. Its fuel and everything paid for its corridors go back to storage.
+  11: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (
+      !isObject(state) || !isListOf(state['structures'], isObject) || !isListOf(state['corridors'], isObject) ||
+      !isListOf(state['bots'], isObject) || !isListOf(state['jobs'], isObject) || !isObject(state['expansion'])
+    ) {
+      throw new SaveError(DAMAGED);
+    }
+    const { structures, corridors, bots, jobs } = state;
+    const isBurner = (x: Json) => x['kind'] === 'burner';
+    const active = bots.flatMap((b) => (isObject(b['job']) ? [b['job']] : []));
+    const all = [...active, ...jobs];
+    const burners = structures.filter(isBurner);
+    const ids = [...burners, ...all.filter(isBurner)].map((x) => x['id']);
+    const joins = ({ from, to }: Json) => ids.includes(from) || ids.includes(to);
+    const cut = corridors.filter(joins);
+    const cutIds = cut.map((c) => c['id']);
+    const isGone = (job: unknown): boolean =>
+      isObject(job) &&
+      ((job['type'] === 'link' && joins(job)) || (job['type'] === 'upgrade' && cutIds.includes(job['corridor'])));
+    const fuel = burners.map(({ stock }) => ({ scrap: isObject(stock) ? stock['scrap'] : 0 }));
+    const back = sumAmounts(
+      ...([...fuel, ...[...cut, ...all.filter(isGone)].map((x) => x['paid'])].filter(isAmounts) as Amounts[]),
+    );
+    const replaced = (x: Json) => (isBurner(x) ? { ...x, kind: 'focus' } : x);
+    const knowsPower =
+      Number(state['expansion']['claims']) >= 5 ||
+      [...structures, ...all].some((x) => isBurner(x) || x['kind'] === 'pylon');
+    return {
+      ...save,
+      state: {
+        ...state,
+        structures: storeInVersion12(
+          structures.map((s) => (isBurner(s) ? { ...replaced(s), stock: {}, venting: false, cutOff: false } : s)),
+          back,
+        ),
+        corridors: corridors.filter((c) => !cut.includes(c)),
+        bots: bots.map((b) => {
+          const { job } = b;
+          return isObject(job) ? { ...b, job: isGone(job) ? null : replaced(job) } : b;
+        }),
+        jobs: jobs.filter((j) => !isGone(j)).map(replaced),
+        techs: knowsPower ? ['power-network', ...(Array.isArray(state['techs']) ? state['techs'] : [])] : state['techs'],
+      },
+    };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -264,6 +313,21 @@ function paidInVersion2({ id, kind }: Json): Json {
     smelter: { scrap: 30_000_000 }, yard: { scrap: 20_000_000 }, beacon: { metal: 20_000_000 },
   };
   return id === 1 || id === 2 ? {} : (prices[String(kind)] ?? {});
+}
+
+/** Puts each good in the oldest yard that stores it, else in a free one, else in the oldest. */
+function storeInVersion12(structures: readonly Json[], amounts: Amounts): Json[] {
+  const list = [...structures];
+  for (const [good, amount] of Object.entries(amounts)) {
+    if (amount === 0) continue;
+    const yards = list.filter((s) => s['kind'] === 'yard');
+    const yard =
+      yards.find((s) => s['stores'] === good) ?? yards.find((s) => s['stores'] === null) ?? yards[0];
+    if (!yard || !isAmounts(yard['stock'])) throw new SaveError(DAMAGED);
+    const stock = sumAmounts(yard['stock'] as Amounts, { [good]: amount });
+    list[list.indexOf(yard)] = { ...yard, stock, stores: yard['stores'] ?? good };
+  }
+  return list;
 }
 
 /** Corridor prices of version 3 per hex, tier by tier, in micro-units. */

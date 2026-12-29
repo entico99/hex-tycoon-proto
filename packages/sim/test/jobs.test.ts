@@ -5,7 +5,7 @@ import {
   structureDef, tick, ticksLeft, TOOL_TIERS, toolTicks, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, Job, SimState, StructureKind } from '../src/index.ts';
-import { base, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { base, link, networked, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -318,7 +318,7 @@ test('a yard that waits for land to be moved to keeps working', () => {
 });
 
 test('the time a bot still needs counts down to zero, walk included', () => {
-  const start = ownAll(base(['yard', { q: 0, r: 0 }, { metal: 5 }]));
+  const start = networked(ownAll(base(['yard', { q: 0, r: 0 }, { metal: 5 }])));
   let s = run(play(start, { type: 'build', kind: 'pylon', hex: { q: 3, r: 0 } }), 1);
   // On a straight line there is only one way, so the guess is exact.
   let left = ticksLeft(s, s.bots[0]!);

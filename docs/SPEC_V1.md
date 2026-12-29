@@ -206,8 +206,8 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - Pylons whose rings can meet, up to 4 hexes apart, join by overhead wire without an order or a price. Wires are drawn, and an early tangle is accepted. They cross anything.
 - Joined pylons form one grid. No hex is ever in two grids.
 - Power is made and used in the same tick. It is never stored, carried by a corridor or turned into EU.
-- In a shortage every user in the grid slows by the same share. Nothing breaks. With more power than needed, every maker slows by the same share and burns only that.
-- No Phase 1 building needs power, and the Scrap Burner needs none either, so a base can always start again.
+- In a shortage every user in the grid slows by the same share. Nothing breaks. With more power than needed, every maker gives the same share.
+- No Phase 1 building needs power, and the Crystal Focus needs neither power nor fuel, so a base can always start again.
 - For power this replaces D1, D3 and D5, which had it travel through corridors.
 - Distributed grids and underground lines are later unlocks (Parking Lot).
 
@@ -221,7 +221,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 
 - Water uses the corridors that already exist (D1, D5). There is no pipe system of its own.
 - Its first uses are the Recycler, which turns waste, water and power into Scrap, and the Wetland, which raises ecology.
-- A Recycler returns less Scrap than its power costs, so no loop makes Scrap from nothing. That Scrap is an ordinary good, and a depot takes it.
+- A Recycler returns an eighth of the Scrap that a Grinder took to make the waste, so no loop makes Scrap from nothing. That Scrap is an ordinary good, and a depot takes it.
 - A pipe network, bypasses, overpasses, freezing and mechanical transport are in the Parking Lot.
 
 ### D28. A base can always restart
@@ -234,14 +234,17 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 
 - The Grinder, called Basic Smelter before, breaks salvage into Components and Waste. Components were called Metal before. Both keep their old ids in the code and in saves (`smelter`, `metal`), so no save has to change.
 - Scrap pays for Storage Yards, the Grinder, the Exploration Depot and Haul corridors. Everything after that costs Components.
-- The Scrap Burner is the one exception. It stays as it is until Crystal Focus replaces it (D30).
 - A depot still turns Scrap into EU, and the Recycler still returns Scrap.
 
-### D30. Crystal power (PR 4)
+### D30. Crystal power
 
-- Early power comes from the core of the base, the crash site: a small fixed ring on the starting land, enough for one Water Pump and one Recycler (P6).
-- Crystal Focus replaces the Scrap Burner. The Power Network, with its pylons, is a first discovery after a few expansions.
-- Until then the build list leaves out the Power Pylon and everything that depends on it: Scrap Burner, Water Pump, Recycler and Wetland. A base that already has them keeps them running.
+- The core of the crash site lies under the middle of the first land. It powers every building within 1 hex, enough for one Water Pump and one Recycler (P6). It takes no hex, never moves with the robot and never runs out.
+- The core is a node of the power grid like a pylon (D25): more users share its power, and a pylon up to 3 hexes away joins it by wire.
+- The Crystal Focus, which bundles starlight, replaces the Scrap Burner. It needs no fuel and no corridors, makes no waste and leaves ecology alone, at half the output.
+- The Power Network is the first discovery. It comes by itself with the fifth claimed hex (a placeholder) and unlocks the Crystal Focus and the Power Pylon. Until then their buttons say how many claims are missing.
+- Water Pump, Recycler and Wetland need no discovery, because they can run from the core.
+- A Scrap Burner in an older save becomes a Crystal Focus. Its fuel and what its corridors cost go back to storage. What was paid for the burner stays on the building and comes back if it is removed.
+- A base that had a pylon or a burner, built, ordered or planned, or that has claimed 5 hexes, knows the Power Network already.
 
 ### D31. Robot backpack
 
@@ -276,8 +279,9 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Storage Yard | 20 Scrap | Holds 200 of one good; what it holds pays for everything but land |
 | Basic Waste Processor | Free | Removes 0.05 Waste per second |
 | Exploration Depot | 20 Scrap | Turns goods into EU as fast as corridors bring them |
-| Scrap Burner | 20 Scrap | 1 Scrap into 4 Power and 0.2 Waste per second |
-| Power Pylon | 5 Components | Shares power within 2 hexes |
+| Base core | Part of the first land | 2 Power per second within 1 hex |
+| Crystal Focus | 15 Components, and the Power Network | 2 Power per second |
+| Power Pylon | 5 Components, and the Power Network | Shares power within 2 hexes |
 | Water Pump | 10 Components | 1 Power into 2 Water per second, on any land |
 | Recycler | 20 Components | 0.5 Waste, 1 Water and 1 Power into 0.25 Scrap per second |
 | Wetland | 10 Components | Uses 1 Water per second |
@@ -285,7 +289,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Ecology | Value |
 |---|---|
 | Scale | 0 to 100 points per hex, 50 at the start |
-| Grinder, Scrap Burner, Wetland at full speed | -0.6, -1.0 and +1.5 points per second on their own hex |
+| Grinder and Wetland at full speed | -0.6 and +1.5 points per second on their own hex |
 | Spreading | 1% of the difference to each neighbour per second |
 | Drift | 0.5% to 1.5% per second to one neighbour, set by the seed |
 | Recovery | 0.2% of the way back to 50 per second |
@@ -300,7 +304,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 |---|---|---|
 | Link, or upgrade a corridor | 4 per hex of length | 50% |
 | Move a building | Its build time | 50% |
-| Build | Extractor 20, Grinder 40, yard 30, processor 30, depot 40, burner 40, pylon 20, pump 30, recycler 40, wetland 40 | 100% |
+| Build | Extractor 20, Grinder 40, yard 30, processor 30, depot 40, focus 40, pylon 20, pump 30, recycler 40, wetland 40 | 100% |
 | Scout | 5 | 100% |
 | Improve tools | 30 | 100% |
 | Claim | 20 | 150% |
@@ -371,4 +375,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Power grids are not saved, because they follow from where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.

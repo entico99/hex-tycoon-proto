@@ -71,7 +71,7 @@ export function runProduction(
 ): readonly Structure[] {
   const plans = structures.map((s) => planWork(s, dt, packed.has(s.id), ecologyOf(s)));
   const work = new Map(structures.map((s, i) => [s.id, plans[i]!.ms]));
-  const shared = sharePower(structures.filter((s) => !packed.has(s.id)), work);
+  const shared = sharePower(structures.filter((s) => !packed.has(s.id)), work, dt);
 
   return structures.map((s, i) => {
     const plan = plans[i]!;

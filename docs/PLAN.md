@@ -58,8 +58,8 @@ One pull request each, in this order. Only the first open one goes into code.
 
 - [x] PR 1: orders are paid on the click, plans stay free, an empty base can restart, Scrap ends at the Grinder (D18, D24, D28, D29)
 - [x] PR 2: the game saves itself on the device from time to time and goes on from there; plans never block orders
-- [ ] PR 3: robot backpack with several trips (D31)
-- [ ] PR 4: Crystal Focus, power from the base core, and the Power Network as a discovery (D30). It brings the power chain back into the build list (`NOT_OFFERED` in `panel.ts`).
+- [x] PR 3: robot backpack with several trips (D31)
+- [ ] PR 4: Crystal Focus, power from the base core, and the Power Network as a discovery (D30). The power chain is back in the build list.
 - [ ] PR 5: visible water tiles for pumps
 
 After these: the Supply Depot (D32), then the research tree.

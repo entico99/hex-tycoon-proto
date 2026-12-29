@@ -1,77 +1,95 @@
-import { distance } from './hex.ts';
+import { distance, type Axial } from './hex.ts';
 import type { Structure } from './state.ts';
 import { structureDef } from './structures.ts';
+import { ORIGIN } from './world.ts';
+
+/**
+ * The core of the crash site, built into the first land (P6, D30). It is part of the ground: it takes
+ * no hex, never moves and never runs out. Enough for one Water Pump and one Recycler. A placeholder.
+ */
+export const CORE = { hex: ORIGIN, range: 1, makes: 2000 } as const;
+
+/** What hands on power to every hex within its range: the core, or a pylon. */
+export interface PowerNode {
+  readonly hex: Axial;
+  readonly range: number;
+}
 
 /** Structures that share one supply. Power is made and used in the same tick, never stored (D25). */
 export interface PowerGrid {
-  readonly pylons: readonly Structure[];
-  /** Everything in the ring of any of these pylons that makes or uses power, in id order. */
+  readonly nodes: readonly PowerNode[];
+  /** Whether the core is one of the nodes. */
+  readonly hasCore: boolean;
+  /** Everything in the ring of any of these nodes that makes or uses power, in id order. */
   readonly members: readonly Structure[];
 }
 
 /** How far a structure hands on power, in hexes. Zero for everything but pylons. */
 export const powerRange = ({ kind }: Pick<Structure, 'kind'>): number => structureDef(kind).power?.range ?? 0;
 
-/** Pylons join by overhead wire if their rings can meet, so no hex ever lies in two grids. */
-export const isWired = (a: Structure, b: Structure): boolean =>
-  a !== b && distance(a.hex, b.hex) <= powerRange(a) + powerRange(b);
+/** Nodes join by overhead wire if their rings can meet, so no hex ever lies in two grids. */
+export const isWired = (a: PowerNode, b: PowerNode): boolean =>
+  a !== b && distance(a.hex, b.hex) <= a.range + b.range;
 
-const isReached = (s: Structure, pylons: readonly Structure[]): boolean =>
-  pylons.some((p) => distance(p.hex, s.hex) <= powerRange(p));
+/** Whether any of these nodes brings power to a hex. */
+export const reaches = (nodes: readonly PowerNode[], hex: Axial): boolean =>
+  nodes.some((n) => distance(n.hex, hex) <= n.range);
 
-/** The grids follow from where the pylons stand, so nothing about them has to be saved. */
+/** The grids follow from the core and where the pylons stand, so nothing about them has to be saved. */
 export function powerGrids(structures: readonly Structure[]): PowerGrid[] {
-  let open = structures.filter((s) => powerRange(s) > 0);
-  if (open.length === 0) return [];
+  let open: PowerNode[] = [
+    CORE, ...structures.filter((s) => powerRange(s) > 0).map((s) => ({ hex: s.hex, range: powerRange(s) })),
+  ];
   const users = structures.filter(({ kind }) => {
     const { makes = 0, uses = 0 } = structureDef(kind).power ?? {};
     return makes + uses > 0;
   });
   const grids: PowerGrid[] = [];
   while (open.length > 0) {
-    const pylons = [open[0]!];
-    // Grows while it is walked, until no pylon is left that joins.
-    for (const pylon of pylons) {
-      pylons.push(...open.filter((p) => !pylons.includes(p) && isWired(pylon, p)));
+    const nodes = [open[0]!];
+    // Grows while it is walked, until no node is left that joins.
+    for (const node of nodes) {
+      nodes.push(...open.filter((n) => !nodes.includes(n) && isWired(node, n)));
     }
-    open = open.filter((p) => !pylons.includes(p));
-    grids.push({ pylons, members: users.filter((s) => isReached(s, pylons)) });
+    open = open.filter((n) => !nodes.includes(n));
+    grids.push({ nodes, hasCore: nodes.includes(CORE), members: users.filter((s) => reaches(nodes, s.hex)) });
   }
   return grids;
 }
 
 export interface PowerReport {
-  /** Milli-units per second made in the last tick. */
-  readonly made: number;
+  /** Milli-units per second used in the last tick. That is also what was made. */
+  readonly used: number;
   /** What the grid makes and uses with every member at full speed. */
   readonly canMake: number;
   readonly canUse: number;
 }
 
-export function reportPower({ members }: PowerGrid): PowerReport {
-  let [made, canMake, canUse] = [0, 0, 0];
+export function reportPower({ hasCore, members }: PowerGrid): PowerReport {
+  let [used, canMake, canUse] = [0, hasCore ? CORE.makes : 0, 0];
   for (const { kind, speed } of members) {
     const { makes = 0, uses = 0 } = structureDef(kind).power!;
-    made += Math.floor((makes * speed) / 1000);
+    used += Math.floor((uses * speed) / 1000);
     canMake += makes;
     canUse += uses;
   }
-  return { made, canMake, canUse };
+  return { used, canMake, canUse };
 }
 
 /**
  * Turns the time each structure could work into the time it can work with the power there is.
- * In a shortage every user gets the same share. With too much, every maker gives the same share
- * and burns only that. Whole milliseconds, rounded so that a grid never uses more than it makes.
+ * In a shortage every user gets the same share. With too much, every maker gives the same share.
+ * Whole milliseconds, rounded so that a grid never uses more than it makes.
  * The result has an entry for every structure in a grid, and none for the rest.
  */
 export function sharePower(
   structures: readonly Structure[],
   work: ReadonlyMap<number, number>,
+  dt: number,
 ): ReadonlyMap<number, number> {
   const shared = new Map<number, number>();
-  for (const { members } of powerGrids(structures)) {
-    let [supply, demand] = [0, 0];
+  for (const { hasCore, members } of powerGrids(structures)) {
+    let [supply, demand] = [hasCore ? CORE.makes * dt : 0, 0];
     for (const { id, kind } of members) {
       const { makes = 0, uses = 0 } = structureDef(kind).power!;
       supply += makes * work.get(id)!;

@@ -5,6 +5,7 @@ import { banked, play, run, settle } from './helpers.ts';
 import {
   createInitialState,
   deserialize,
+  funds,
   migrate,
   NO_DEPOSIT,
   SAVE_VERSION,
@@ -243,6 +244,7 @@ test('a version 9 save keeps what the bot was paid for, and jobs that waited for
   expect(state).toEqual({
     ...old, jobs: old.jobs.map((j: object) => withLoad({ ...j, staged: true })),
     bots: [{ ...old.bots[0], job: withLoad(old.bots[0].job, 20 * UNIT) }],
+    techs: ['power-network'], // a pylon was planned
   });
   expect(state.bots[0]!.job).toMatchObject({ type: 'build', paid: { scrap: 20 * UNIT } });
   // Nothing in the plan starts, or costs anything, by itself.
@@ -267,7 +269,37 @@ test('a version 10 save: a job under way has its materials at the site, one in t
   expect(run(state, 5).bots[0]).toMatchObject({ hex: state.bots[0]!.hex, job: { remainingTicks: state.bots[0]!.job!.remainingTicks - 5 } });
 });
 
-test.each([2, 3, 4, 5, 6, 7, 8, 9, 10])('a version %s save plays on, and saves again', (version) => {
+test('a version 11 save: burners become Crystal Focuses, and their fuel and corridors go back to storage', () => {
+  const { json, old } = fixture(11);
+  const { state } = deserialize(json);
+  expect(old.structures.map((s: { kind: string }) => s.kind)).toEqual(['yard', 'extractor', 'burner', 'pylon', 'pump', 'processor']);
+  const total = (s: SimState) => funds({ ...s, structures: s.structures.filter((x) => x.kind === 'yard') }) as { scrap: number; metal: number };
+  // 20 of fuel, 1 for each of two corridors and 1 for a link on order. Then the upgrade the bot was on.
+  expect(total(state).scrap - total(old).scrap).toBe(23 * UNIT);
+  expect(total(state).metal - total(old).metal).toBe(1 * UNIT);
+  // What was paid for the burner itself stays on it, so removing it gives that back.
+  expect(state.structures[2]).toEqual({ ...old.structures[2], kind: 'focus', stock: {} });
+  expect(funds(play(state, { type: 'remove', structure: 3 })).scrap! - total(state).scrap).toBe(20 * UNIT);
+  expect(state.corridors.map((c) => c.id)).toEqual([9]);
+  expect(state.bots[0]!.job).toBeNull();
+  expect(state.jobs.map((j) => j.type)).toEqual(['build', 'upgrade', 'claim']);
+  expect(state.jobs[0]).toEqual({ ...old.jobs[0], kind: 'focus' });
+  expect(state.techs).toEqual(['power-network']);
+  const later = settle(state);
+  expect(later.structures.filter((s) => s.kind === 'focus')).toHaveLength(2);
+});
+
+test('an older save knows the Power Network after 5 claims, and not before', () => {
+  const { json } = fixture(10);
+  const withClaims = (claims: number) => {
+    const save = JSON.parse(json);
+    save.state.expansion.claims = claims;
+    return deserialize(JSON.stringify(save)).state.techs;
+  };
+  expect([withClaims(4), withClaims(5)]).toEqual([[], ['power-network']]);
+});
+
+test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
   const ready = settle(stocked(banked(state, 1000), 500), seed);
   const later = ready.jobs.length > 0 ? settle(play(ready, { type: 'release' }), seed) : ready;

@@ -52,6 +52,9 @@ export const ownAll = (state: SimState): SimState => ({
   map: { ...state.map, chunks: state.map.chunks.map((c) => ({ ...c, claimed: '1'.repeat(64) })) },
 });
 
+/** The same game after the Power Network was discovered. */
+export const networked = (state: SimState): SimState => ({ ...state, techs: ['power-network'] });
+
 export const units = (state: SimState, id: number, resource: ResourceId): number =>
   (state.structures.find((s) => s.id === id)?.stock[resource] ?? 0) / UNIT;
 

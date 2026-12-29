@@ -1,6 +1,6 @@
 import {
-  botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
-  isClaimed, neighbors, powerRange, resourceDef, structureDef, survey,
+  botStepTicks, canReadSignal, chunkHexes, CORE, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
+  isClaimed, neighbors, powerGrids, resourceDef, structureDef, survey,
   jobSite, openJobs, siteById,
   type Axial, type Bot, type ChannelId, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
   type StructureStatus,
@@ -93,13 +93,16 @@ const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number]
   smelter: [[-0.22, -0.42], [0.22, -0.42], [0.46, 0.36], [-0.46, 0.36]],
   yard: [[-0.4, -0.34], [0.4, -0.34], [0.4, 0.34], [-0.4, 0.34]],
   depot: [[0, -0.46], [0.44, -0.1], [0.27, 0.4], [-0.27, 0.4], [-0.44, -0.1]],
-  burner: [[0, -0.48], [0.2, -0.12], [0.34, -0.22], [0.38, 0.2], [0.18, 0.42], [-0.18, 0.42], [-0.38, 0.2], [-0.34, -0.22], [-0.2, -0.12]],
+  focus: [[0, -0.5], [0.24, -0.14], [0.14, 0.24], [0.34, 0.42], [-0.34, 0.42], [-0.14, 0.24], [-0.24, -0.14]],
   pylon: [[-0.06, -0.5], [0.06, -0.5], [0.12, -0.22], [0.34, -0.22], [0.34, -0.12], [0.14, -0.12], [0.28, 0.42], [0.14, 0.42], [0, 0.06], [-0.14, 0.42], [-0.28, 0.42], [-0.14, -0.12], [-0.34, -0.12], [-0.34, -0.22], [-0.12, -0.22]],
   pump: [[0, -0.5], [0.26, -0.04], [0.3, 0.18], [0.16, 0.38], [-0.16, 0.38], [-0.3, 0.18], [-0.26, -0.04]],
   recycler: [[0, -0.44], [0.4, -0.22], [0.2, 0], [0.4, 0.22], [0, 0.44], [-0.4, 0.22], [-0.2, 0], [-0.4, -0.22]],
   wetland: [[-0.46, 0.3], [-0.38, -0.02], [-0.26, 0.12], [-0.14, -0.34], [0, 0.08], [0.14, -0.34], [0.26, 0.12], [0.38, -0.02], [0.46, 0.3]],
   processor: [[-0.4, 0], [-0.2, -0.38], [0.2, -0.38], [0.4, 0], [0.2, 0.38], [-0.2, 0.38]],
 };
+
+const CORE_SHAPE: readonly Point[] = [[0, -0.2], [0.13, 0], [0, 0.2], [-0.13, 0]]
+  .map(([x, y]) => ({ x: x! * HEX_SIZE, y: y! * HEX_SIZE }));
 
 const glyphPoints = (kind: StructureKind): Point[] =>
   GLYPHS[kind].map(([x, y]) => ({ x: x * HEX_SIZE, y: y * HEX_SIZE }));
@@ -386,16 +389,15 @@ export function createRenderer(
     ctx.fill();
   }
 
-  /** What pylons reach: all of them on the power lens, else only the selected one. */
+  /** What the core and pylons reach: all of them on the power lens, else only the selected one. */
   function drawRings({ structures }: SimState, px: number) {
-    const pylons = structures.filter(
-      (s) => powerRange(s) > 0 && (lens === 'power' || (selection.hex && equals(s.hex, selection.hex))),
-    );
-    if (pylons.length === 0) return;
+    const nodes = powerGrids(structures).flatMap((g) => g.nodes)
+      .filter((n) => lens === 'power' || (selection.hex && equals(n.hex, selection.hex)));
+    if (nodes.length === 0) return;
     ctx.fillStyle = theme.power;
     ctx.strokeStyle = theme.power;
     ctx.lineWidth = 2 * px;
-    const ring = powerRing(pylons);
+    const ring = powerRing(nodes);
     ctx.globalAlpha = 0.12;
     for (const { hex } of ring) {
       tracePolygon(hexToWorld(hex), HEX_CORNERS);
@@ -412,6 +414,20 @@ export function createRenderer(
       }
     }
     ctx.stroke();
+  }
+
+  /** The core lies in the ground, at the top of its hex, so a building there does not hide it. */
+  function drawCore(px: number) {
+    const { x, y } = hexToWorld(CORE.hex);
+    const top = y - HEX_SIZE * 0.72;
+    ctx.globalAlpha = lens === null || lens === 'power' ? 1 : FADED;
+    tracePolygon({ x, y: top }, CORE_SHAPE);
+    ctx.fillStyle = theme.power;
+    ctx.strokeStyle = theme.structureOutline;
+    ctx.lineWidth = 1.5 * px;
+    ctx.fill();
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   /** Overhead wires hang a little, so they never look like a corridor. */
@@ -647,6 +663,7 @@ export function createRenderer(
     drawSelection(px);
     drawCorridors(state, px);
     drawWires(state, px);
+    drawCore(px);
     // Under the structures, so its legs show around the one it stands on.
     botsAt.forEach((at, i) => drawBot(at, detail, (current.bots[i]?.job?.carried ?? 0) > 0));
     drawStructures(state, detail);
