@@ -7,38 +7,82 @@ Working codename only. Anything marked **TBD** must not be implemented.
 - Grounded, near-present post-apocalyptic salvage. No combat.
 - Runs in the browser, as an installable PWA, and on phones and tablets through Capacitor.
 - Low-burn 2D.
-- Five channels: Solids, Liquids/Gases, Power, Waste, Ecology.
+- Five channels: Solids, Liquids/Gases, Power, Waste, Ecology. The first four are transported; Ecology is a field on the map (D3).
 - Builder: a non-human, six-legged salvage and construction bot, inspired by Rocky from *Project Hail Mary*. Its legs align with the six hex edges.
+
+## Decided
+
+Marcin decided D1 to D11 on 2026-12-29.
+
+### D1. Routing: nodes linked by corridors
+
+- The player places nodes and links them with corridors. Each corridor has a capacity. There is no hex-by-hex conduit laying.
+- Corridors have upgrade tiers, for example haul, then belt, then trunk. Tiers are data.
+- Flows can merge and split. A corridor joins exactly two nodes, so merging and splitting happen at nodes. D6 says how a split is shared out.
+- Why: easy to use by touch, and cheap to simulate and draw on phones. Tiers and merge/split keep the optimization depth.
+
+### D2. Waste with nowhere to go: the building stalls
+
+- A building that cannot get rid of its waste stops until the waste is cleared.
+- The sim may report an "overflow/venting" warning flag. The flag is information only: it removes no waste and harms nothing.
+- No permanent tile destruction in v1.
+- Why: deterministic, recoverable, and safe for capped offline catch-up.
+
+### D3. Ecology: a field, not cargo
+
+- Ecology is a value on the map that buildings raise or lower. It spreads to neighbours (diffusion).
+- Scrubbers, wetlands and prevailing drift shift it.
+- It never travels through a corridor and is never held in an inventory. Code that moves cargo must select transported channels from channel data, not by checking for the id `ecology`.
+- The value is stored per hex (D8), and drift is fixed per region (D9).
+- Why: it is a condition of a place, and it keeps the other four channels clean.
+
+### D4. Map: a finite region
+
+- v1 plays on one fixed region, chosen at the start. No new chunks open during play.
+- The size is data. The current 3 x 3 chunks is a placeholder.
+- Why: bounded saves, and predictable memory and frame rate on phones. It also leaves a clean hook for "Regional Charter" runs on a new seed, which are in the Parking Lot.
+
+### D5. Corridor cargo: one channel per corridor
+
+- Each corridor carries exactly one transported channel. Channels never share a corridor.
+- Its capacity can be upgraded through tiers (D1).
+
+### D6. Splitting flow at a node: even split first, ranking later
+
+- At the start, outgoing corridors share the flow equally. A share that one cannot take overflows to the others.
+- Research later unlocks ranked splits: the player ranks outgoing corridors, higher ranks fill first, and equal ranks split evenly.
+- Valves and counters are in the Parking Lot.
+
+### D7. Distance: flow rate only
+
+- A corridor moves up to its capacity per second. Length affects the build cost, not delay.
+- No per-item transit entities or arrays, ever. If a delay turns out to be needed, it is at most one number per corridor (a lag or fill level).
+
+### D8. Ecology resolution: per hex
+
+- Every hex on the finite map has its own ecology value.
+
+### D9. Prevailing drift: fixed per region
+
+- Each region has one drift direction and strength, set by its seed. It does not change during play.
+- Seasonal shifts are in the Parking Lot. If they come, they must be safe for offline catch-up.
+
+### D10. Avoiding a waste deadlock: two fallbacks
+
+- A basic waste processor is free to build and needs no power or other input.
+- The environment also absorbs a trickle of waste. D11 defines it.
+- Both must stay too slow to replace real recycling. The rates are data.
+
+### D11. Environmental absorption: a constant trickle
+
+- Waste held by a building shrinks at the same slow rate everywhere. The rate is data and is never zero.
+- It has no effect on ecology and does not depend on it.
+- Why: it guarantees a way out of every waste deadlock.
+- Absorption weighted by ecology, with a floor above zero, is in the Parking Lot for Phase 2 or later.
 
 ## Open decisions
 
-### D1. Routing: how do channels travel between buildings? TBD
-
-- **A. Edge-to-edge conduits.** The player lays conduits hex by hex, and each piece connects chosen edges of its hex. Layout is the puzzle. More taps on mobile, and more state per hex.
-- **B. Nodes and corridors.** The player places hubs and links them with a corridor that has a capacity. Fewer taps and a cheaper simulation. Less spatial puzzle.
-
-Recommendation: B, because it suits touch and never needs per-item sprites.
-
-### D2. Waste: what happens when waste has nowhere to go? TBD
-
-- **A. Stall.** The producing building stops until waste is cleared. Easy to read, and safe for offline catch-up.
-- **B. Leak.** The building keeps running and waste spreads to nearby hexes, where it does harm. More drama and a link to Ecology, but it needs damage and cleanup rules.
-
-Recommendation: A, because it is a plain bottleneck and cannot ruin a base while the player is away.
-
-### D3. Ecology: is it carried or is it a place? TBD
-
-- **A. Hex field.** Ecology is a value on each hex or chunk that buildings raise or lower. It is never routed.
-- **B. Transported channel.** Ecology is a resource, such as biomass or clean soil, that moves like the other four.
-
-Recommendation: A, because it gives location a meaning that the other channels do not.
-
-### D4. Map extent: TBD
-
-- **A. Finite map.** A fixed region chosen at the start. Bounded saves and predictable speed on phones.
-- **B. Expanding map.** New chunks open as the player explores. Longer play, but saves and simulation cost grow.
-
-Recommendation: A for v1. The chunk code supports both.
+None. New ones go here, marked TBD, with two options and a recommendation.
 
 ## Technical defaults (easy to change, no decision needed now)
 
