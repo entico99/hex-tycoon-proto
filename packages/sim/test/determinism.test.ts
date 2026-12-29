@@ -1,19 +1,25 @@
 import { expect, test } from 'vitest';
 import {
-  createInitialState, deserialize, FIXED_STEP_MS, mix32, serialize, buildingAt, tick,
+  createInitialState, deserialize, FIXED_STEP_MS, mix32, serialize, buildingAt, tick, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
 import { play, run } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 3188343666;
+const GOLDEN = 2208173342;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {
   const yard = 1;
+  const start = createInitialState(seed);
+  const stock = { scrap: 200 * UNIT, metal: 45 * UNIT };
   let s = play(
-    createInitialState(seed),
+    {
+      ...start,
+      expansion: { claims: 0, bankedEu: 200 * UNIT },
+      structures: start.structures.map((x) => ({ ...x, stock: { ...x.stock, ...stock } })),
+    },
     { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 } },
     { type: 'build', kind: 'yard', hex: { q: 0, r: 1 } },
     { type: 'build', kind: 'smelter', hex: { q: -1, r: 0 } },

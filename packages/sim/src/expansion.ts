@@ -53,19 +53,24 @@ export function distanceBudget(steps: number, { distance: curve } = EXPANSION): 
 }
 
 /** Layer 2, in thousandths. */
-export const volumeFactor = ({ expansion }: SimState, { volume } = EXPANSION): number =>
+export const volumeFactor = ({ expansion }: Pick<SimState, 'expansion'>, { volume } = EXPANSION): number =>
   1000 + Math.floor((volume.max * expansion.claims) / (expansion.claims + volume.half));
 
 /** Layer 3, in percent. */
 export const landFactor = ({ map }: SimState, hex: Axial): number =>
   ((terrainAt(map, hex)?.claimPercent ?? 100) * (depositAt(map, hex)?.claimPercent ?? 100)) / 100;
 
-/** The budget of a claim in whole EU, rounded once at the end. */
-export const claimEu = (state: SimState, hex: Axial, config = EXPANSION): number =>
-  Math.round(
+/**
+ * The budget of a claim in whole EU, rounded once at the end. Claims that are `ordered` and paid,
+ * but not done, count towards the volume, so ordering many at once is no cheaper than one by one.
+ */
+export function claimEu(state: SimState, hex: Axial, ordered = 0, config = EXPANSION): number {
+  const expansion = { ...state.expansion, claims: state.expansion.claims + ordered };
+  return Math.round(
     (distanceBudget(distance(ORIGIN, hex), config) *
-      volumeFactor(state, config) * landFactor(state, hex)) / 10_000_000,
+      volumeFactor({ expansion }, config) * landFactor(state, hex)) / 10_000_000,
   );
+}
 
 /** How a budget is filled: from the bank first, then with goods if they may be used. */
 export interface Settlement {

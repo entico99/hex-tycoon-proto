@@ -16,7 +16,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -230,6 +230,14 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     if (!isObject(state) || !isMap(map)) throw new SaveError(DAMAGED);
     const levels = Array<number>(map.chunkSize * map.chunkSize).fill(50_000);
     return { ...save, state: { ...state, ecology: map.chunks.map(() => [...levels]) } };
+  },
+  // A job is paid when it is ordered. Those that waited for their price become a plan, which is
+  // free until the player starts it. What a bot was working on is paid already.
+  9: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['jobs'], isObject)) throw new SaveError(DAMAGED);
+    return { ...save, state: { ...state, jobs: state['jobs'].map((j) => ({ ...j, staged: true })) } };
   },
 };
 

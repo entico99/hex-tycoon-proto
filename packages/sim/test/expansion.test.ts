@@ -163,20 +163,33 @@ test('strain: half of the bank, or half of the metal, is heavy', () => {
   expect(strain(50, { bank: 0, held: UNITS(50, 0) })).toBe('easy');
 });
 
-test('a claim takes its EU in one go when it starts, and gives them back when cancelled', () => {
+test('a claim takes its EU in one go when it is ordered, and gives them back when cancelled', () => {
   const owner = banked(base(['yard', ORIGIN, { scrap: 200, metal: 200 }]), 100);
   const hex = east(2);
   const eu = claimEu(owner, hex);
   const ordered = play(owner, { type: 'claim', hex });
-  expect(ordered.expansion).toEqual(owner.expansion);
+  expect(ordered.expansion).toEqual({ claims: 0, bankedEu: (100 - eu) * UNIT });
+  expect(play(ordered, { type: 'cancel', job: ordered.jobs[0]!.id }).expansion).toEqual(owner.expansion);
   const started = run(ordered, 1);
   const job = started.bots[0]!.job!;
   expect(job).toMatchObject({ paid: {}, paidEu: eu * UNIT });
   expect(started.expansion.bankedEu).toBe((100 - eu) * UNIT);
   expect(funds(started)).toEqual(funds(owner));
   expect(play(started, { type: 'cancel', job: job.id }).expansion).toEqual(owner.expansion);
-  // Without enough EU it waits, whatever is in storage.
-  expect(run(banked(ordered, eu - 1), 5).jobs).toHaveLength(1);
+  // Without enough EU it is refused, whatever is in storage.
+  expect(reasonFor(banked(owner, eu - 1), { type: 'claim', hex })).toBe(`Costs ${eu} EU. Missing: 1 EU`);
+});
+
+test('claims ordered at once cost the same as one after the other', () => {
+  const hexes = [east(2), east(3), { q: 2, r: -1 }, { q: 3, r: -1 }];
+  const owner = base(['yard', ORIGIN]);
+  const claims = hexes.map((hex) => ({ type: 'claim', hex }) as const);
+  const atOnce = settle(play(owner, ...claims));
+  const inTurn = claims.reduce((s, claim) => settle(play(s, claim)), owner);
+  expect(atOnce.expansion).toEqual(inTurn.expansion);
+  // The map shows the price that a tap would take.
+  const next = claimFrontier(play(owner, ...claims))[0]!;
+  expect(next.eu).toBe(claimEu(atOnce, next.hex));
 });
 
 test('the frontier is only land that can be claimed next', () => {

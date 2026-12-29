@@ -12,7 +12,7 @@ export const UNIT = 1_000_000;
  */
 export const RESOURCES = [
   { id: 'scrap', label: 'Scrap', channel: 'solids' },
-  { id: 'metal', label: 'Metal', channel: 'solids' },
+  { id: 'metal', label: 'Components', channel: 'solids' }, // the id is older than the name (D29)
   { id: 'water', label: 'Water', channel: 'fluids' },
   { id: 'slag', label: 'Waste', channel: 'waste' },
 ] as const satisfies readonly {

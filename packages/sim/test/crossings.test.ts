@@ -53,7 +53,7 @@ test('a yard built on a corridor joins it: same direction, same tier, nothing pa
   expect(units(later, 3, 'metal')).toBeGreaterThan(0);
 });
 
-const UNLINK = 'Unlink Salvage Extractor (1,0) → Basic Smelter (-1,0) first';
+const UNLINK = 'Unlink Salvage Extractor (1,0) → Grinder (-1,0) first';
 
 test('a building that cannot pass the goods on is refused until the corridor is unlinked', () => {
   const before = line();
@@ -126,7 +126,7 @@ test('a corridor that is only ordered is joined too, whichever is done first', (
   const s = base(['yard', YARD, { scrap: 100 }], ['extractor', EAST], ['smelter', WEST]);
   const ordered = play(s, { type: 'link', from: 2, to: 3 });
   expect(joinsAt(ordered, HOME)).toBe(1);
-  expect(reasonFor(ordered, build('depot', HOME))).toBe('Cancel the link Salvage Extractor (1,0) → Basic Smelter (-1,0) first');
+  expect(reasonFor(ordered, build('depot', HOME))).toBe('Cancel the link Salvage Extractor (1,0) → Grinder (-1,0) first');
   const both = play(ordered, build('yard', HOME));
   for (const plan of [both, play(both, { type: 'prioritize', job: both.jobs[1]!.id })]) {
     const done = settle(plan);

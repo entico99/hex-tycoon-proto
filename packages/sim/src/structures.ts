@@ -20,7 +20,7 @@ export interface Slot {
 export interface StructureDef {
   readonly id: string;
   readonly label: string;
-  /** Whole units, paid from storage when the bot starts. */
+  /** Whole units, paid from storage when it is ordered. */
   readonly cost: Amounts;
   /** Job ticks to build it, before tools. */
   readonly buildTicks: number;
@@ -36,7 +36,9 @@ export interface StructureDef {
   readonly power?: { readonly makes?: number; readonly uses?: number; readonly range?: number };
   /** Milli-points per second that it changes the ecology of its hex at full speed (D3). */
   readonly ecology?: number;
-  /** What it holds can be spent on building and claiming. */
+  /** Makes something from nothing. The first corridor from one to storage is free (D28). */
+  readonly restarts?: boolean;
+  /** What it holds can be spent on building. */
   readonly bank?: boolean;
   /** Corridors fill it with one good only: the first to arrive, or the player's choice (D23). */
   readonly singleItem?: boolean;
@@ -44,10 +46,13 @@ export interface StructureDef {
   readonly convertsToEu?: boolean;
 }
 
-/** D11, D26: the slow trickle in neutral land, a fifth of what a busy smelter makes. */
+/** D11, D26: the slow trickle in neutral land, a fifth of what a busy Grinder makes. */
 export const WASTE_ABSORPTION = 100;
 
-/** All numbers are placeholders for balancing. */
+/**
+ * All numbers are placeholders for balancing. Scrap only pays for what leads up to the Grinder.
+ * Everything after it costs Components (D29).
+ */
 export const STRUCTURES = [
   {
     id: 'extractor',
@@ -57,10 +62,11 @@ export const STRUCTURES = [
     terrain: ['scrap'],
     slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { scrap: 2000 } },
+    restarts: true,
   },
   {
     id: 'smelter',
-    label: 'Basic Smelter',
+    label: 'Grinder', // the id is older than the name, and saves use it (D29)
     cost: { scrap: 30 },
     buildTicks: 40,
     slots: [
@@ -115,7 +121,7 @@ export const STRUCTURES = [
     // Needs no power itself, so a grid can always be started from nothing.
     id: 'burner',
     label: 'Scrap Burner',
-    cost: { scrap: 20 },
+    cost: { scrap: 20 }, // the one exception, until Crystal Focus replaces it
     buildTicks: 40,
     slots: [
       { resource: 'scrap', capacity: 20, accepts: true, offers: false },
@@ -131,7 +137,7 @@ export const STRUCTURES = [
   {
     id: 'pylon',
     label: 'Power Pylon',
-    cost: { scrap: 10 },
+    cost: { metal: 5 },
     buildTicks: 20,
     slots: [],
     power: { range: 2 },
@@ -139,17 +145,17 @@ export const STRUCTURES = [
   {
     id: 'pump',
     label: 'Water Pump',
-    cost: { scrap: 20 },
+    cost: { metal: 10 },
     buildTicks: 30,
     slots: [{ resource: 'water', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { water: 2000 } },
     power: { uses: 1000 },
   },
   {
-    // One of them keeps up with one smelter. The power costs more Scrap than comes back.
+    // One of them keeps up with one Grinder. The power costs more Scrap than comes back.
     id: 'recycler',
     label: 'Recycler',
-    cost: { scrap: 20, metal: 10 },
+    cost: { metal: 20 },
     buildTicks: 40,
     slots: [
       {
@@ -165,7 +171,7 @@ export const STRUCTURES = [
   {
     id: 'wetland',
     label: 'Wetland',
-    cost: { scrap: 20 },
+    cost: { metal: 10 },
     buildTicks: 40,
     slots: [{ resource: 'water', capacity: 20, accepts: true, offers: false }],
     recipe: { consumes: { water: 1000 }, produces: {} },

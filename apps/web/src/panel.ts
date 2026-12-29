@@ -4,7 +4,7 @@ import {
   powerRange, refusedGoods, reportPower, resourceDef, RESOURCES, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   survey, ticksLeft, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
-  type Job, type JobOrder, type Quote, type ResourceId, type SimState, type Structure,
+  type Job, type JobOrder, type ResourceId, type SimState, type Structure,
   type StructureKind, type StructureStatus,
 } from '@hex/sim';
 import type { PanelAction, PanelView, StockItem } from '@hex/ui';
@@ -26,6 +26,10 @@ export interface Focus {
 }
 
 export const NO_FOCUS: Focus = { hex: null, mode: null, jobs: false };
+
+/** While planning, new jobs are staged. Commands that are not jobs ignore the flag. */
+export const asPlanned = <T extends Command>(command: T, planning: boolean): T =>
+  planning ? { ...command, staged: true } : command;
 
 /** What a panel button does: a sim command, or a new mode for the next tap. */
 export type Intent = Command | { readonly type: 'mode'; readonly mode: Mode };
@@ -75,8 +79,8 @@ const clock = (ms: number): string => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
 
-const price = (units: Amounts, more = ''): string =>
-  entries(units).map(([id, n]) => `${n}${more} ${resourceDef(id).label}`).join(', ') || 'Free';
+const price = (units: Amounts): string =>
+  entries(units).map(([id, n]) => `${n} ${resourceDef(id).label}`).join(', ') || 'Free';
 
 const bankedEu = ({ expansion }: SimState): number => Math.floor(expansion.bankedEu / UNIT);
 
@@ -104,8 +108,8 @@ type StampOrder = Extract<Command, { type: 'stamp' }>;
 const plannedAt = (state: SimState, hex: Axial) =>
   openJobs(state).find((j) => j.type === 'build' && equals(j.hex, hex));
 
-/** Hexes where a tap would work in this mode. */
-export function modeTargets(state: SimState, mode: Mode): Axial[] {
+/** Hexes where a tap would work in this mode, or would if there were enough to pay for it. */
+export function modeTargets(state: SimState, mode: Mode, planning = false): Axial[] {
   if (mode.type === 'claim') return claimFrontier(state).map(({ hex }) => hex);
   const jobs = openJobs(state);
   const hexesFor = (type: Job['type']) =>
@@ -116,7 +120,9 @@ export function modeTargets(state: SimState, mode: Mode): Axial[] {
       : [...hexesOf(state.map).filter((h) => isClaimed(state.map, h)), ...hexesFor('claim')];
   return candidates.filter((hex) => {
     const command = tapCommand(state, mode, hex);
-    return command !== undefined && applyCommand(state, command).ok;
+    if (!command) return false;
+    const result = applyCommand(state, asPlanned(command, planning));
+    return result.ok || result.short === true;
   });
 }
 
@@ -127,23 +133,21 @@ class Actions {
   readonly list: PanelAction[] = [];
   readonly intents = new Map<string, Intent>();
 
-  constructor(private readonly state: SimState) {}
+  constructor(private readonly state: SimState, private readonly planning: boolean) {}
 
   command(label: string, command: Command, detail?: string) {
     const result = applyCommand(this.state, command);
     this.add(label, command, result.ok, result.ok ? detail : result.reason);
   }
 
-  /** A job, with its price, its time, and what it would have to wait for. */
+  /** A job, with its price and its time, or what is missing to pay for it. */
   order(label: string, command: JobOrder, effect = '') {
-    const result = applyCommand(this.state, command);
+    const result = applyCommand(this.state, asPlanned(command, this.planning));
     if (!result.ok) return this.add(label, command, false, result.reason);
-    const job = result.state.jobs.at(-1)!;
-    const { eu, pays, short, shortEu } = quoteJob(result.state, job);
-    const missing = shortEu > 0 ? `${shortEu} more EU` : price(short, ' more');
-    const wait = shortEu > 0 || entries(short).length > 0 ? `, waits for ${missing}` : '';
+    const job = result.state.jobs.find((j) => j.id === this.state.nextId)!;
+    const { eu, pays } = quoteJob(this.state, job, this.planning ? openJobs(this.state) : undefined);
     const cost = eu === null ? price(pays) : `${eu} EU`;
-    this.add(label, command, true, `${cost}, ${seconds(jobTicks(result.state, job))}${wait}${effect}`);
+    this.add(label, command, true, `${cost}, ${seconds(jobTicks(result.state, job))}${effect}`);
   }
 
   add(label: string, intent: Intent, enabled = true, detail?: string) {
@@ -179,15 +183,6 @@ function jobLabel(state: SimState, job: Job): string {
     default: return `${name} ${at(job.hex)}`;
   }
 }
-
-/** "Metal (3 / 10)" for everything that is missing. */
-const missingText = (state: SimState, { eu, pays, short, shortEu }: Quote): string => {
-  if (eu !== null) return `EU (${eu - shortEu} / ${eu})`;
-  const held = funds(state);
-  return entries(short)
-    .map(([id]) => `${resourceDef(id).label} (${Math.floor((held[id] ?? 0) / UNIT)} / ${pays[id]})`)
-    .join(' and ');
-};
 
 const KEPT = `Storage Yards always keep ${EU_VALUES
   .flatMap(({ resource, keep }) => (keep ? [`${keep} ${resourceDef(resource).label}`] : [])).join(', ')}.`;
@@ -255,42 +250,34 @@ function jobStatus(state: SimState, job: Job): string {
     case 'next': return 'ready, waiting for the bot';
     case 'earlier-job': return 'waiting for an earlier job';
     case 'other-bot': return 'waiting for another bot to finish here';
-    case 'materials': return `waiting for ${missingText(state, wait.quote)}`;
     case 'blocked': return wait.reason;
   }
 }
 
-/** Goods a waiting job lacks that no yard would take in, so waiting alone never brings them. */
-function unstoredGoods(state: SimState, job: Job): string[] {
-  const wait = waitOf(state, job);
-  if (wait.type !== 'materials') return [];
-  return entries(wait.quote.short).flatMap(([good]) => {
-    const isTaken = state.structures.some(
-      (s) => storesOneGood(s) && (s.stores === null || s.stores === good),
-    );
-    const { label } = resourceDef(good);
-    return isTaken ? [] : [`⚠ No Storage Yard stores ${label}. Link what makes ${label} to a yard of its own.`];
-  });
-}
-
-/** Why a bot stands still: the first job in the queue that only lacks materials decides. */
-function idleReason(state: SimState): string {
-  for (const job of state.jobs) {
-    const wait = waitOf(state, job);
-    if (wait.type === 'materials') return `The bot is waiting for ${missingText(state, wait.quote)}.`;
-  }
-  return 'The bot has nothing it can start.';
-}
-
-/** A job is paid when it starts (D18), so only then is there something to give back. */
+/** A job is paid when it is ordered (D18). A plan has cost nothing. */
 const offerCancel = (state: SimState, job: Job, actions: Actions) =>
   actions.command(
     `Cancel: ${jobLabel(state, job)}`, { type: 'cancel', job: job.id },
-    entries(job.paid).length > 0 || job.paidEu > 0 ? 'Full refund' : 'Nothing paid yet',
+    entries(job.paid).length > 0 || job.paidEu > 0 ? 'Full refund' : 'Nothing was paid',
   );
 
 /** Buttons shown for the job list. A longer plan is summed up, so the panel stays quick. */
 const JOBS_SHOWN = 12;
+
+/** Starts the plan, with what it takes and what would stay planned. */
+function describePlan(state: SimState, staged: number, actions: Actions): string[] {
+  const result = applyCommand(state, { type: 'release' });
+  if (!result.ok) {
+    actions.command('Start the plan', { type: 'release' });
+    return result.short ? [`The plan cannot start yet. ${result.reason}.`] : [];
+  }
+  const left = result.state.jobs.filter((j) => j.staged);
+  actions.add('Start the plan', { type: 'release' }, true,
+    left.length > 0 ? `Starts ${staged - left.length} of ${count(staged, 'job')}` : count(staged, 'job'));
+  // The first one that stays behind names what is missing.
+  const rest = left.length > 0 ? applyCommand(result.state, { type: 'release' }) : undefined;
+  return rest && !rest.ok && rest.short ? [`Not enough for the whole plan. ${rest.reason}.`] : [];
+}
 
 function describeJobs(state: SimState, actions: Actions): string[] {
   const lines = [`Tools: ${TOOL_TIERS[state.tooling]!.label}`];
@@ -298,14 +285,14 @@ function describeJobs(state: SimState, actions: Actions): string[] {
     lines.push(
       job
         ? `Now: ${jobLabel(state, job)}: ${jobStatus(state, job)}`
-        : idleReason(state),
+        : 'The bot has nothing it can start.',
     );
     if (job) offerCancel(state, job, actions);
   }
   const staged = state.jobs.filter((j) => j.staged).length;
   lines.push(`Waiting: ${state.jobs.length - staged}. Planned: ${staged}.`);
   if (staged > 0) {
-    actions.command('Start the plan', { type: 'release' }, count(staged, 'job'));
+    lines.push(...describePlan(state, staged, actions));
     actions.command('Discard the plan', { type: 'discard' });
   }
   const next = TOOL_TIERS[state.tooling + 1];
@@ -315,7 +302,7 @@ function describeJobs(state: SimState, actions: Actions): string[] {
   state.jobs.slice(0, JOBS_SHOWN).forEach((job, i) => {
     const label = jobLabel(state, job);
     lines.push(`${i + 1}. ${label}: ${jobStatus(state, job)}`);
-    if (i > 0) actions.command(`First: ${label}`, { type: 'prioritize', job: job.id }, 'Move to the front');
+    if (i > 0 && state.jobs[i - 1]!.staged === job.staged) actions.command(`First: ${label}`, { type: 'prioritize', job: job.id }, 'Move to the front');
     offerCancel(state, job, actions);
   });
   const hidden = state.jobs.length - JOBS_SHOWN;
@@ -416,7 +403,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     );
     if (job) {
       const next = CORRIDOR_TIERS[corridor.tier + 1]!.label;
-      lines.push(`Upgrade to ${next}: ${jobStatus(state, job)}`, ...unstoredGoods(state, job));
+      lines.push(`Upgrade to ${next}: ${jobStatus(state, job)}`);
     }
   };
   for (const corridor of state.corridors.filter((c) => c.from === id)) {
@@ -455,22 +442,25 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
 const BLUEPRINT_RADIUS = 1;
 
 /** Turns the state and the player's focus into panel text and buttons. */
-export function describePanel(state: SimState, focus: Focus): Panel {
-  const actions = new Actions(state);
+export function describePanel(state: SimState, focus: Focus, planning = false): Panel {
+  const actions = new Actions(state, planning);
   const panel = (title: string, lines: string[]): Panel => ({
     view: { title, lines, actions: actions.list },
     intents: actions.intents,
   });
 
   if (focus.mode) {
-    const any = modeTargets(state, focus.mode).length > 0;
+    const any = modeTargets(state, focus.mode, planning).length > 0;
     const { type } = focus.mode;
     const title = {
       link: 'New corridor', relocate: 'Move building', stamp: 'Place blueprint', claim: 'Claim land',
     }[type];
     const pick = type === 'claim' ? 'Tap a hex with a number: its price in Exploration Units (EU).' : 'Tap a highlighted hex.';
+    const from = focus.mode.type === 'link' ? siteById(state, focus.mode.from, openJobs(state)) : undefined;
+    const firstFree = from && structureDef(from.kind).restarts
+      ? ' It is free while no other one brings Scrap to a Storage Yard.' : '';
     const hints = {
-      link: `Costs ${price(CORRIDOR_TIERS[0]!.costPerHex)} per hex of length.`,
+      link: `Costs ${price(CORRIDOR_TIERS[0]!.costPerHex)} per hex of length.${firstFree}`,
       relocate: 'It stops working until it stands again. Longer corridors cost the difference.',
       claim: `You have ${bankedEu(state)} EU. Amber takes at least half of it, red is more than that.`,
       stamp: 'Tap where the middle should go. Corridors are included, at the basic tier.',
