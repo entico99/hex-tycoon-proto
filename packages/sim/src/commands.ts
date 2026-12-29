@@ -68,8 +68,8 @@ const checkAll = (state: SimState, job: Job, others: readonly Job[]): string | u
   checkJob(state, job, others) ?? checkOrder(state, job, others);
 
 /**
- * Adds a job, checked but not paid yet. It must fit in with everything that is ordered and planned.
- * An order must also hold up without the plan, which may never be started.
+ * Adds a job, checked but not paid yet. A planned one must fit in with everything that is ordered and
+ * planned. An order looks only at other orders: the plan is a preview that may never be started.
  */
 function addJob(state: SimState, { staged = false, ...request }: JobOrder): string | { state: SimState; job: Job } {
   const others = openJobs(state);
@@ -83,11 +83,11 @@ function addJob(state: SimState, { staged = false, ...request }: JobOrder): stri
   } else {
     job = { ...base, ...request };
   }
-  const reason = checkAll(state, job, others);
-  if (reason !== undefined) return reason;
   const planned = state.jobs.filter((j) => j.staged);
-  if (!staged && planned.length > 0 && checkAll(state, job, orderedJobs(state)) !== undefined) {
-    return 'Start the plan first';
+  const reason = checkAll(state, job, staged ? others : orderedJobs(state));
+  if (reason !== undefined) {
+    const isPlanned = !staged && planned.length > 0 && checkAll(state, job, others) === undefined;
+    return isPlanned ? 'Start the plan first' : reason;
   }
   const queue = state.jobs.filter((j) => !j.staged);
   const jobs = staged ? [...queue, ...planned, job] : [...queue, job, ...planned];
@@ -106,7 +106,9 @@ function orderAll(state: SimState, requests: readonly (() => JobOrder)[]): Comma
   if (bill.length === 0) return ok(state);
   const total = sumQuotes(state, bill.map(([, quote]) => quote));
   if (!isCovered(total)) return { ok: false, reason: priceReason(total), short: true };
-  return ok(bill.reduce((s, [job, quote]) => payForJob(s, job, quote), state));
+  const paid = bill.reduce((s, [job, quote]) => payForJob(s, job, quote), state);
+  // What was planned in the same place gives way.
+  return ok(paid.jobs.some((j) => j.staged) ? pruneJobs(paid) : paid);
 }
 
 const order = (state: SimState, request: JobOrder): CommandResult => orderAll(state, [() => request]);

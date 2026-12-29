@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, buildingAt, corridorValue, createInitialState, createRng, entries, funds, hexesOf,
-  isClaimed, openJobs, orderedJobs, STRUCTURES, structureById, structureDef, sumAmounts, UNIT, waitOf,
+  applyCommand, buildingAt, corridorValue, createInitialState, createRng, deserialize, entries, funds, hexesOf,
+  isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
 import { banked, base, link, play, reasonFor, run, SEED, settle } from './helpers.ts';
@@ -123,10 +123,30 @@ test('an order never leans on the plan', () => {
   const plan = play(yard(100), build('yard', WEST, true));
   const id = plan.jobs[0]!.id;
   expect(reasonFor(plan, { type: 'link', from: 1, to: id })).toBe('Start the plan first');
-  expect(reasonFor(plan, build('yard', WEST))).toBe('This hex is taken');
   expect(play(plan, { type: 'link', from: 1, to: id, staged: true }).jobs).toHaveLength(2);
   // An order goes ahead of the plan in the list.
   expect(play(plan, build('yard', HOME)).jobs.map((j) => j.staged)).toEqual([false, true]);
+});
+
+test('a plan never blocks an order: what it held in the same place gives way', () => {
+  const start = link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['yard', SCRAP]), 1, 2);
+  const orders: Command[] = [
+    build('processor', WEST), { type: 'claim', hex: { q: 2, r: 0 } }, { type: 'relocate', structure: 2, hex: NEAR },
+    { type: 'upgrade', corridor: 3 }, { type: 'retool' },
+  ];
+  for (const order of orders) {
+    const plan = play(start, { ...order, staged: true } as Command, build('depot', SCRAP2, true));
+    const { state } = deserialize(serialize(plan, SEED));
+    expect(state).toEqual(plan);
+    const s = play(state, order);
+    expect(s.jobs.map((j) => [j.type, j.staged])).toEqual([[order.type, false], ['build', true]]);
+    expect(settle(s).jobs).toMatchObject([{ kind: 'depot', staged: true }]);
+  }
+  // A planned corridor keeps nobody off its way, and cannot start across what stands there now.
+  const across = play(base(['yard', YARD, { scrap: 200 }], ['yard', SCRAP], ['yard', WEST]), { type: 'link', from: 2, to: 3, staged: true });
+  const built = settle(play(across, build('depot', HOME)));
+  expect(reasonFor(built, { type: 'release' })).toBe('Exploration Depot is in the way');
+  expect(built.corridors).toEqual([]);
 });
 
 /** Whatever is paid, wherever it is now. */
@@ -164,6 +184,8 @@ test.each([1, 2, 3, 4, 5, 6])('random orders, run %s: goods are never made or lo
     }
     if (rng.nextUint32() % 3 === 0) s = run(s, rng.nextUint32() % 25);
     expect(wealth(s)).toEqual(start);
+    // An auto-save can come at any moment, whatever is ordered or planned.
+    if (i % 5 === 0) expect(deserialize(serialize(s, SEED)).state).toEqual(s);
     for (const job of openJobs(s)) {
       if (job.staged) expect([job.paid, job.paidEu]).toEqual([{}, 0]);
       else if (job.type === 'claim') expect(job.paidEu).toBeGreaterThan(0);
