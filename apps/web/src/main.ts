@@ -7,18 +7,26 @@ import {
 } from '@hex/sim';
 import { createHud } from '@hex/ui';
 import { registerSW } from 'virtual:pwa-register';
+import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './autosave.ts';
 import { startLoop } from './loop.ts';
 import {
   asPlanned, describePanel, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
-const SAVE_KEY = 'hex-tycoon.save';
-
 const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
 const hudRoot = document.querySelector<HTMLElement>('#hud')!;
 
-let seed = 1; // fixed for now; choosing a region is in the Parking Lot
-let state = createInitialState(seed);
+const NEW_SEED = 1; // fixed for now; choosing a region is in the Parking Lot
+
+/** Looks storage up on every call, because a blocked one throws as soon as it is touched. */
+const store: Store = {
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+};
+
+const restored = restore(store);
+let seed = restored.save?.seed ?? NEW_SEED;
+let state = restored.save?.state ?? createInitialState(seed);
 let focus: Focus = NO_FOCUS;
 let panel: Panel;
 /** While on, new jobs are staged. */
@@ -31,7 +39,7 @@ const renderer = createRenderer(canvas, onTap);
 const hud = createHud(hudRoot, {
   onSave() {
     try {
-      localStorage.setItem(SAVE_KEY, serialize(state, seed));
+      store.setItem(SAVE_KEY, serialize(state, seed));
       hud.notify('Saved');
     } catch {
       hud.notify('Could not save: browser storage is unavailable');
@@ -39,7 +47,7 @@ const hud = createHud(hudRoot, {
   },
   onLoad() {
     try {
-      const json = localStorage.getItem(SAVE_KEY);
+      const json = store.getItem(SAVE_KEY);
       if (json === null) return hud.notify('No save yet');
       ({ state, seed } = deserialize(json));
       focus = NO_FOCUS;
@@ -75,15 +83,25 @@ const hud = createHud(hudRoot, {
     const intent = panel.intents.get(id);
     if (!intent) return;
     if (intent.type === 'mode') focus = { ...focus, mode: intent.mode };
+    else if (intent.type === 'ask-restart') focus = { ...focus, restart: true };
+    else if (intent.type === 'restart') restart();
     else run(intent);
     refresh();
   },
   onClosePanel() {
     // Leaving a mode goes back to the hex it started from.
-    focus = focus.mode ? { ...focus, mode: null } : NO_FOCUS;
+    focus = focus.mode ? { ...focus, mode: null } : focus.restart ? { ...NO_FOCUS, jobs: true } : NO_FOCUS;
     refresh();
   },
 });
+
+function restart() {
+  seed = NEW_SEED;
+  state = createInitialState(seed);
+  focus = NO_FOCUS;
+  renderer.recenter();
+  hud.notify('New game');
+}
 
 function run(command: Command): boolean {
   const result = applyCommand(state, asPlanned(command, planning));
@@ -137,6 +155,12 @@ startLoop(FIXED_STEP_MS, (steps) => {
   for (let i = 0; i < steps; i++) state = tick(state, FIXED_STEP_MS, seed);
   refresh();
 });
+
+const autoSave = createAutoSave(
+  store, `${Date.now()}-${Math.random()}`, () => serialize(state, seed), hud.notify,
+);
+startAutoSave(autoSave, hud.notify);
+if (restored.problem) hud.notify(restored.problem);
 
 // Capacitor ships its own copy of the files, so a service worker there could only serve stale ones.
 const { Capacitor } = globalThis as { Capacitor?: { isNativePlatform?(): boolean } };

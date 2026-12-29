@@ -145,7 +145,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - The bot takes the first job that can start. A job that waits for land or a building is passed over and never holds up the others.
 - **Paid on the click (P4).** Ordering a job checks its whole price and takes it in one step: buildings, corridors, upgrades, moves, tools and claims. If anything is missing, the order is refused, the button names what is missing, and nothing changes. So two orders can never spend the same goods, and no order waits for its price. Scouting stays free.
 - Cancelling a job refunds it in full, whether it waits or is under way.
-- A plan is kept apart from orders. It costs nothing and reserves nothing. "Start the plan" pays its jobs in order. Those that cannot be paid stay in the plan, and the job list names what the first of them needs. An order never leans on a job that is only planned.
+- A plan is kept apart from orders. It costs nothing and reserves nothing. "Start the plan" pays its jobs in order. Those that cannot be paid stay in the plan, and the job list names what the first of them needs. A plan is a preview, also after a save is loaded: it never blocks an order, and an order never leans on it. A planned job gives way when the same place is used for real.
 - A move, and jobs that count on where that building stands, stay in the order they were given in, because that is what they were priced for. Cancelling the move also cancels and refunds the later ones.
 - Every waiting job says what it waits for: an earlier job, another bot, or waste to clear. Each one can be moved to the front or cancelled.
 - An upgrade shows its state, progress and time left on the corridor and on its button, with Cancel beside it. The corridor keeps working until the upgrade is done.
@@ -352,6 +352,15 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 | Renderer | Canvas 2D, no PixiJS yet; enough for placeholder shapes and adds no dependency | `render/src/renderer.ts` |
 | Amounts | Whole micro-units, so sums are exact on every device | `sim/src/resources.ts` |
 | Detail level | Structure names and flow rates show from zoom 0.7 | `render/src/renderer.ts` |
+
+## Saving
+
+- The game saves itself on the device every 30 seconds, and whenever the page is hidden or closed. It goes on from there at the next start.
+- Auto-save has a place of its own. It never overwrites what the Save button stored, and Load brings that back.
+- If an auto-save cannot be read, a copy of it is kept, the game goes on from the Save button's save or from a new game, and says so.
+- If the game is open twice, the tab opened last saves. The other one stops saving itself and says so.
+- "New game" is at the end of the job list and asks first.
+- Nothing leaves the device. Cloud backup is in the Parking Lot.
 
 ## Save format
 
