@@ -1,3 +1,4 @@
+import { EU_VALUES } from './eu.ts';
 import type { Amounts, ResourceId } from './resources.ts';
 import type { TerrainId } from './terrain.ts';
 
@@ -30,6 +31,8 @@ export interface StructureDef {
   readonly recipe?: { readonly consumes: Amounts; readonly produces: Amounts };
   /** What it holds can be spent on building and claiming. */
   readonly bank?: boolean;
+  /** Whatever arrives becomes EU in the same tick (D22). It never holds goods. */
+  readonly convertsToEu?: boolean;
 }
 
 /** D11: the same slow trickle everywhere, a fifth of what a busy smelter makes. */
@@ -85,6 +88,17 @@ export const STRUCTURES = [
       },
     ],
     recipe: { consumes: { slag: 50 }, produces: {} },
+  },
+  {
+    id: 'depot',
+    label: 'Exploration Depot',
+    cost: { scrap: 20 },
+    buildTicks: 40,
+    // Capacity only limits what can arrive in one tick. Any corridor brings far less.
+    slots: EU_VALUES.map(({ resource }) => ({
+      resource, capacity: 1000, accepts: true, offers: false,
+    })),
+    convertsToEu: true,
   },
 ] as const satisfies readonly StructureDef[];
 

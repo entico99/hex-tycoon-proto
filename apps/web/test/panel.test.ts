@@ -1,5 +1,5 @@
 import {
-  applyCommand, buildingAt, createInitialState, depositAt, hexesOf, newStructure, reveal, tick, type SimState,
+  applyCommand, buildingAt, createInitialState, depositAt, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { describePanel, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus } from '../src/panel.ts';
@@ -25,6 +25,7 @@ test('own land offers every structure, with its price, time and what it waits fo
     { label: 'Basic Smelter', enabled: true, detail: '30 Scrap, 4.0 s' },
     { label: 'Storage Yard', enabled: true, detail: '20 Scrap, 3.0 s' },
     { label: 'Basic Waste Processor', enabled: true, detail: 'Free, 3.0 s' },
+    { label: 'Exploration Depot', enabled: true, detail: '20 Scrap, 4.0 s' },
     { label: 'Send bot here' },
   ]);
 });
@@ -77,10 +78,10 @@ test('a job without materials says so, and can be moved up or cancelled', () => 
   for (let i = 0; i < 20; i++) state = tick(state, 100, SEED);
   const jobs = { ...NO_FOCUS, jobs: true };
   expect(describePanel(state, jobs).view!.lines).toEqual([
-    'Tools: Salvaged tools', 'The bot is waiting for goods (30 / 75 EU).', 'Waiting: 2. Planned: 0.',
-    '1. Claim (2,0): waiting for goods (30 / 75 EU)', '2. Claim (2,-1): waiting for goods (30 / 75 EU)',
+    'Tools: Salvaged tools', 'The bot is waiting for EU (0 / 75).', 'Waiting: 2. Planned: 0.',
+    '1. Claim (2,0): waiting for EU (0 / 75)', '2. Claim (2,-1): waiting for EU (0 / 75)',
   ]);
-  expect(describePanel(state, at(2, 0)).view!.lines).toContain('Claim (2,0): waiting for goods (30 / 75 EU)');
+  expect(describePanel(state, at(2, 0)).view!.lines).toContain('Claim (2,0): waiting for EU (0 / 75)');
   const moved = press(state, jobs, 'First: Claim (2,-1)');
   expect(moved.jobs.map((j) => j.id)).toEqual([...state.jobs.map((j) => j.id)].reverse());
   expect(press(moved, jobs, 'Cancel: Claim (2,-1)').jobs).toHaveLength(1);
@@ -141,20 +142,34 @@ test('a signal can be scanned again once it can be read, without saying how', ()
   expect(JSON.stringify(view)).not.toMatch(/uranium|electricity/i);
 });
 
-test('a claim shows its budget, what storage gives, and what remains', () => {
+test('a claim shows its budget, what the bank gives, and what remains', () => {
   const start = createInitialState(SEED);
-  const metal = (n: number): SimState => ({
-    ...start, structures: [newStructure(1, 'yard', { q: 0, r: -1 }, { scrap: 60, metal: n })],
-  });
+  const bank = (eu: number): SimState => ({ ...start, expansion: { claims: 0, bankedEu: eu * UNIT } });
   const lines = (state: SimState) => describePanel(state, at(2, 0)).view!.lines;
-  expect(lines(metal(13))).toEqual(expect.arrayContaining([
-    'Budget: 75 EU. Remaining: 0 EU.',
-    'From storage: 10 Scrap (10 EU) + 13 Metal (65 EU).',
-  ]));
-  expect(lines(metal(0))).toContain('Budget: 75 EU. Remaining: 45 EU.');
-  expect(describePanel(metal(0), at(2, 0)).view!.actions[0]).toMatchObject({
+  expect(lines(bank(90))).toEqual(['Budget: 75 EU. Remaining: 0 EU.', 'From the bank: 75 of 90 EU.']);
+  expect(lines(bank(30))).toEqual([
+    'Budget: 75 EU. Remaining: 45 EU.', 'From the bank: 30 of 30 EU.',
+    'Link goods to an Exploration Depot to bank EU.',
+  ]);
+  expect(describePanel(bank(30), at(2, 0)).view!.actions[0]).toMatchObject({
     label: 'Claim', enabled: true, detail: '75 EU, 3.0 s, waits for 45 more EU',
   });
+});
+
+test('a depot shows the shared bank and a switch for each good', () => {
+  const start = createInitialState(SEED);
+  const state: SimState = {
+    ...start, nextId: 3, expansion: { claims: 0, bankedEu: 12.5 * UNIT },
+    structures: [...start.structures, newStructure(2, 'depot', { q: 0, r: 0 })],
+  };
+  const { lines } = describePanel(state, at(0, 0)).view!;
+  expect(lines).toEqual([
+    'Turns goods into EU for good. All depots share one bank: 12 EU.',
+    'Scrap: 1 EU each, allowed', 'Metal: 5 EU each, blocked', 'Storage Yards always keep 30 Scrap.',
+  ]);
+  const allowed = press(state, at(0, 0), 'Allow Metal');
+  expect(describePanel(allowed, at(0, 0)).view!.lines).toContain('Metal: 5 EU each, allowed');
+  expect(press(allowed, at(0, 0), 'Block Metal')).toEqual(state);
 });
 
 test('claim mode offers the frontier, and a tap there claims', () => {
@@ -166,9 +181,10 @@ test('claim mode offers the frontier, and a tap there claims', () => {
   expect(applyCommand(state, tapCommand(state, mode, { q: 5, r: 0 })!).ok).toBe(false);
 });
 
-test('the stock bar shows spendable goods in whole units', () => {
+test('the stock bar shows spendable goods and the EU bank in whole units', () => {
   expect(stockItems(createInitialState(SEED))).toEqual([
     { label: 'Scrap', value: '60' },
     { label: 'Metal', value: '0' },
+    { label: 'EU', value: '0' },
   ]);
 });

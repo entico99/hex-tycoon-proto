@@ -27,16 +27,24 @@ export function reasonFor(state: SimState, command: Command): string {
   return result.reason;
 }
 
-/** Exactly these structures, ids 1 and up, holding the given whole units. Seen up to 3 hexes out. */
+/**
+ * Exactly these structures, ids 1 and up, holding the given whole units. Seen up to 3 hexes out,
+ * and with enough EU in the bank to claim a few hexes.
+ */
 export function base(...list: [StructureKind, Axial, Amounts?][]): SimState {
   const start = createInitialState(SEED);
   return {
     ...start,
+    expansion: { claims: 0, bankedEu: 1000 * UNIT },
     map: reveal(start.map, ORIGIN, 3, []),
     nextId: list.length + 1,
     structures: list.map(([kind, hex, units], i) => newStructure(i + 1, kind, hex, units)),
   };
 }
+
+export const banked = (state: SimState, eu: number): SimState => ({
+  ...state, expansion: { ...state.expansion, bankedEu: eu * UNIT },
+});
 
 /** The same region with every hex claimed, so that bots may go anywhere. */
 export const ownAll = (state: SimState): SimState => ({

@@ -20,11 +20,12 @@ Exit criteria:
 - [x] Corridors with one channel and three tiers; even split, overflow and even merge at structures
 - [x] Bottleneck, stall and venting telemetry; constant waste absorption
 - [x] Expansion cost in Exploration Units, from distance, claimed hexes and land type (D15, D17)
+- [x] Exploration Depot and one shared EU bank (D22)
 - [x] Scouting range counted from claimed land (D20)
 - [x] Prices on land that can be claimed, by zoom level (D21)
 - [x] Deposits from the seed, shown as "Unreadable Signal" until their technology is known (D16)
 - [x] A building with waste cannot be removed; the panel shows what is left and for how long (D14)
-- [x] The loop plays: extract, smelt, store, spend to claim an adjacent hex
+- [x] The loop plays: extract, smelt, convert, spend to claim an adjacent hex
 - [x] Bot walks and works through a job queue, deterministically, with job and tool multipliers (D18)
 - [x] Staged plans with ghosts, moving buildings, and copying a block (D18)
 - [x] Rules for more bots, as configuration only (D19)
@@ -41,7 +42,6 @@ Phase 1 stops here. Phase 2 has not started.
 - Valves and counters on nodes or corridors
 - Balance pass: the exact expansion curves, factors and caps (D15), deposit shares and limits (D16), job ticks and tool tiers (D18), and all other placeholder numbers
 - Phase 3: unlocking technologies, the late-game technology and item tables, and manufactured products with their EU values (D15)
-- Exploration Depot (Marcin's idea, for Phase 2/3 or a later slice): a building that takes goods through corridors and banks them as EU for claims. It gives high-EU goods a real destination and eases the limit of Storage Yards. The 30 Scrap reserve stays, and removing or moving a depot must never lose banked EU silently. To decide first: does it hold the goods themselves, so that removing it returns them, or turn them into EU for good, so that removal is blocked or the EU moves elsewhere?
 - Long-horizon production and delivery goals for outer land (D15). Never wall-clock timers.
 - Mining deposits, and more deposit types (D16)
 - Recycling waste into something useful, and other recipes

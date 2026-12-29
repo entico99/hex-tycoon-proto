@@ -1,5 +1,5 @@
 import { entries, sumAmounts, type Amounts, type ResourceId } from './resources.ts';
-import type { SimState, Structure } from './state.ts';
+import type { Job, SimState, Structure } from './state.ts';
 import { structureDef } from './structures.ts';
 
 export const isBank = (s: Structure): boolean => structureDef(s.kind).bank === true;
@@ -37,4 +37,12 @@ export function credit(state: SimState, amounts: Amounts): SimState {
     ...state,
     structures: state.structures.map((s) => (s === bank ? { ...bank, stock } : s)),
   };
+}
+
+/** Gives back what jobs were paid, goods to storage and EU to the bank. */
+export function refund(state: SimState, jobs: readonly Job[]): SimState {
+  const { expansion } = state;
+  const eu = jobs.reduce((sum, j) => sum + j.paidEu, 0);
+  const goods = credit(state, sumAmounts(...jobs.map((j) => j.paid)));
+  return eu > 0 ? { ...goods, expansion: { ...expansion, bankedEu: expansion.bankedEu + eu } } : goods;
 }

@@ -1,11 +1,11 @@
 import type { Blueprint } from './blueprint.ts';
 import { sharedResources } from './corridors.ts';
-import { credit, isBank } from './economy.ts';
+import { credit, isBank, refund } from './economy.ts';
 import { add, type Axial } from './hex.ts';
 import { blockedByWaste, checkJob, openJobs, pruneJobs, siteById } from './jobs.ts';
-import { resourceDef, sumAmounts } from './resources.ts';
+import { resourceDef, sumAmounts, type ResourceId } from './resources.ts';
 import type { Job, SimState } from './state.ts';
-import type { StructureKind } from './structures.ts';
+import { structureDef, type StructureKind } from './structures.ts';
 import { structureById } from './world.ts';
 
 /** Jobs for the bots. With `staged`, a job is only planned until `release`. */
@@ -32,7 +32,14 @@ export type Command =
   | { readonly type: 'release' | 'discard' }
   | { readonly type: 'cancel' | 'prioritize'; readonly job: number }
   | { readonly type: 'unlink'; readonly corridor: number }
-  | { readonly type: 'remove'; readonly structure: number };
+  | { readonly type: 'remove'; readonly structure: number }
+  /** Lets a depot take a good, or not. At once, without a bot. */
+  | {
+      readonly type: 'filter';
+      readonly structure: number;
+      readonly resource: ResourceId;
+      readonly allow: boolean;
+    };
 
 /** On refusal the state is unchanged and `reason` can be shown to the player. */
 export type CommandResult =
@@ -45,7 +52,7 @@ const refuse = (reason: string): CommandResult => ({ ok: false, reason });
 /** Adds a job to the queue. It is checked against the plan, and paid for when it starts. */
 function order(state: SimState, { staged = false, ...request }: JobOrder): CommandResult {
   const others = openJobs(state);
-  const base = { id: state.nextId, staged, paid: {}, remainingTicks: 0 };
+  const base = { id: state.nextId, staged, paid: {}, paidEu: 0, remainingTicks: 0 };
   let job: Job;
   if (request.type === 'link') {
     const [from, to] = [siteById(state, request.from, others), siteById(state, request.to, others)];
@@ -115,7 +122,7 @@ const HANDLERS: Handlers = {
       jobs: state.jobs.filter((j) => j !== job),
       bots: state.bots.map((b) => (b.job === job ? { ...b, job: null } : b)),
     };
-    return ok(pruneJobs(credit(without, job.paid)));
+    return ok(pruneJobs(refund(without, [job])));
   },
 
   prioritize(state, { job: id }) {
@@ -129,6 +136,20 @@ const HANDLERS: Handlers = {
     if (!corridor) return refuse('That corridor is gone');
     const corridors = state.corridors.filter((c) => c !== corridor);
     return ok(pruneJobs(credit({ ...state, corridors }, corridor.paid)));
+  },
+
+  filter(state, { structure: id, resource, allow }) {
+    const structure = structureById(state, id);
+    if (!structure) return refuse('That structure is gone');
+    const { convertsToEu, slots } = structureDef(structure.kind);
+    if (!convertsToEu || !slots.some((s) => s.resource === resource)) {
+      return refuse('It has no filter for that');
+    }
+    const others = structure.refuses.filter((r) => r !== resource);
+    const changed = { ...structure, refuses: allow ? others : [...others, resource].sort() };
+    return ok({
+      ...state, structures: state.structures.map((s) => (s === structure ? changed : s)),
+    });
   },
 
   remove(state, { structure: id }) {

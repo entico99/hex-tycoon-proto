@@ -1,6 +1,6 @@
 import {
   applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, entries,
-  equals, funds, hasRoom, hexesOf, isClaimed, EXPANSION, euOf, JOB_TICK_MS, jobTicks, openJobs, quoteJob,
+  equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobTicks, openJobs, quoteJob,
   resourceDef, RESOURCES, siteById, STRUCTURES, structureById, structureDef,
   survey, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type Command, type Corridor, type CorridorStatus,
@@ -48,6 +48,7 @@ const CORRIDOR_STATUS: Readonly<Record<CorridorStatus, string>> = {
   flowing: 'flowing',
   limited: 'bottleneck, upgrade it',
   blocked: 'blocked, the far end is full',
+  filtered: 'stopped, the depot does not allow these goods',
 };
 
 const number = (micro: number) => (micro / UNIT).toFixed(1);
@@ -63,11 +64,16 @@ const clock = (ms: number): string => {
 const price = (units: Amounts, more = ''): string =>
   entries(units).map(([id, n]) => `${n}${more} ${resourceDef(id).label}`).join(', ') || 'Free';
 
+const bankedEu = ({ expansion }: SimState): number => Math.floor(expansion.bankedEu / UNIT);
+
 export const stockItems = (state: SimState): StockItem[] => {
   const held = funds(state);
-  return RESOURCES.flatMap(({ id, label }) =>
-    held[id] === undefined ? [] : [{ label, value: String(Math.floor(held[id] / UNIT)) }],
-  );
+  return [
+    ...RESOURCES.flatMap(({ id, label }) =>
+      held[id] === undefined ? [] : [{ label, value: String(Math.floor(held[id] / UNIT)) }],
+    ),
+    { label: 'EU', value: String(bankedEu(state)) },
+  ];
 };
 
 /** The command a tap on a hex gives in a mode, or undefined if there is nothing to act on. */
@@ -162,27 +168,41 @@ function jobLabel(state: SimState, job: Job): string {
 
 /** "Metal (3 / 10)" for everything that is missing. */
 const missingText = (state: SimState, { eu, pays, short, shortEu }: Quote): string => {
-  if (eu !== null) return `goods (${eu - shortEu} / ${eu} EU)`;
+  if (eu !== null) return `EU (${eu - shortEu} / ${eu})`;
   const held = funds(state);
   return entries(short)
     .map(([id]) => `${resourceDef(id).label} (${Math.floor((held[id] ?? 0) / UNIT)} / ${pays[id]})`)
     .join(' and ');
 };
 
-const EU_RATES = EXPANSION.values
-  .map(({ resource, eu }) => `1 ${resourceDef(resource).label} = ${eu} EU`).join(', ');
-const KEPT = EXPANSION.values
-  .flatMap(({ resource, keep }) => (keep ? [`${keep} ${resourceDef(resource).label}`] : [])).join(', ');
+const KEPT = `Storage Yards always keep ${EU_VALUES
+  .flatMap(({ resource, keep }) => (keep ? [`${keep} ${resourceDef(resource).label}`] : [])).join(', ')}.`;
 
-/** What a claim takes from storage, good by good, and what is still missing. */
+/** What a depot takes and gives, with a switch for every good. */
+function describeDepot(state: SimState, { id, refuses }: Structure, actions: Actions): string[] {
+  const goods = EU_VALUES.map(({ resource, eu }) => {
+    const { label } = resourceDef(resource);
+    const allow = refuses.includes(resource);
+    actions.command(
+      `${allow ? 'Allow' : 'Block'} ${label}`, { type: 'filter', structure: id, resource, allow },
+      allow ? `Turns it into EU for good` : 'The depot stops taking it',
+    );
+    return `${label}: ${eu} EU each, ${allow ? 'blocked' : 'allowed'}`;
+  });
+  return [`Turns goods into EU for good. All depots share one bank: ${bankedEu(state)} EU.`, ...goods, KEPT];
+}
+
+/** What a claim takes from the bank and from storage, and what is still missing. */
 function describeBudget(state: SimState, hex: Axial): string[] {
-  const job = { id: 0, type: 'claim', hex, staged: false, paid: {}, remainingTicks: 0 } as const;
-  const { eu, pays, shortEu } = quoteJob(state, job);
+  const job = { id: 0, type: 'claim', hex, staged: false, paid: {}, paidEu: 0, remainingTicks: 0 } as const;
+  const { eu, fromBank, pays, shortEu } = quoteJob(state, job);
   const parts = entries(pays).map(([good, n]) => `${n} ${resourceDef(good).label} (${euOf({ [good]: n })} EU)`);
   return [
     `Budget: ${eu} EU. Remaining: ${shortEu} EU.`,
-    `From storage: ${parts.join(' + ') || 'nothing yet'}.`,
-    `${KEPT} always stay for building.`,
+    `From the bank: ${fromBank} of ${bankedEu(state)} EU.`,
+    ...(EXPANSION.storagePays ? [`From storage: ${parts.join(' + ') || 'nothing'}. ${KEPT}`] : []),
+    ...(shortEu > 0 && !state.structures.some((s) => structureDef(s.kind).convertsToEu)
+      ? ['Link goods to an Exploration Depot to bank EU.'] : []),
   ];
 }
 
@@ -212,7 +232,7 @@ function idleReason(state: SimState): string {
 const offerCancel = (state: SimState, job: Job, actions: Actions) =>
   actions.command(
     `Cancel: ${jobLabel(state, job)}`, { type: 'cancel', job: job.id },
-    entries(job.paid).length > 0 ? 'Full refund' : 'Nothing paid yet',
+    entries(job.paid).length > 0 || job.paidEu > 0 ? 'Full refund' : 'Nothing paid yet',
   );
 
 /** Buttons shown for the job list. A longer plan is summed up, so the panel stays quick. */
@@ -253,8 +273,11 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   const lines: string[] = [];
   if (def.recipe) lines.push(`${STRUCTURE_STATUS[status]} (${Math.round(speed / 10)}% speed)`);
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
-  for (const { resource, capacity } of def.slots) {
-    lines.push(`${resourceDef(resource).label}: ${number(stock[resource]!)} / ${capacity}`);
+  if (def.convertsToEu) lines.push(...describeDepot(state, structure, actions));
+  else {
+    for (const { resource, capacity } of def.slots) {
+      lines.push(`${resourceDef(resource).label}: ${number(stock[resource]!)} / ${capacity}`);
+    }
   }
 
   if (def.slots.some((s) => s.offers)) {
@@ -313,7 +336,7 @@ export function describePanel(state: SimState, focus: Focus): Panel {
     const hints = {
       link: `Costs ${price(CORRIDOR_TIERS[0]!.costPerHex)} per hex of length.`,
       relocate: 'It stops working until it stands again. Longer corridors cost the difference.',
-      claim: `Amber takes at least half of your Metal. Red is more than you can spare. ${EU_RATES}.`,
+      claim: `You have ${bankedEu(state)} EU. Amber takes at least half of it, red is more than that.`,
       stamp: 'Tap where the middle should go. Corridors are included, at the basic tier.',
     };
     return panel(title, [any ? pick : 'There is no place for it right now.', hints[type]]);
@@ -374,9 +397,10 @@ export function describePanel(state: SimState, focus: Focus): Panel {
     const lines = cancel();
     if (hasRoom(state, hex)) offerBuildings();
     const claim = jobs.find((j) => j.type === 'claim')!;
-    const paid = Object.fromEntries(entries(claim.paid).map(([id, n]) => [id, n / UNIT]));
-    const budget = euOf(paid) > 0
-      ? [`Paid: ${price(paid)} (${euOf(paid)} EU). Remaining: 0 EU.`]
+    const goods = Object.fromEntries(entries(claim.paid).map(([id, n]) => [id, n / UNIT]));
+    const paid = claim.paidEu / UNIT + euOf(goods);
+    const budget = paid > 0
+      ? [`Paid: ${paid} EU. Remaining: 0 EU.`]
       : describeBudget(state, hex);
     return panel(where, [...lines, ...budget]);
   }

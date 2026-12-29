@@ -153,13 +153,10 @@
     gap: 6px;
   }
 
+  /* A row of its own, so that growing numbers never push a button to another place. */
   .hud-top .hud-stock {
-    padding: 8px;
-    column-gap: 10px;
-  }
-
-  .hud-top button {
-    padding: 0 9px;
+    box-sizing: border-box;
+    flex-basis: 100%;
   }
 
   .hud-tools {

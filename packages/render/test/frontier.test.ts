@@ -17,6 +17,13 @@ test('prices are worked out again at most once a second while only the stock cha
   expect(second.hexes).toBe(first.hexes);
 });
 
+test('EU that trickle into the bank do not make the map work harder', () => {
+  const first = updateFrontier(undefined, start);
+  const richer = { ...start, expansion: { ...start.expansion, bankedEu: 9e9 } };
+  expect(updateFrontier(first, { ...richer, elapsedMs: 900 })).toBe(first);
+  expect(updateFrontier(first, { ...richer, elapsedMs: 1000 }).hexes).not.toBe(first.hexes);
+});
+
 test('orders and loaded saves show at once', () => {
   const first = updateFrontier(undefined, start);
   const ordered = applyCommand(start, { type: 'claim', hex: { q: 2, r: 0 } });
