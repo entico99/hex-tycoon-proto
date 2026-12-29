@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
 import {
   buildingAt, captureBlueprint, createInitialState, distance, equals, FLEET, funds, isSeen,
-  JOB_PERCENT, JOB_TICK_MS, jobCost, jobTicks, neighbors, newBot, openJobs, structureById,
+  JOB_PERCENT, JOB_TICK_MS, jobTicks, neighbors, newBot, openJobs, quoteJob, structureById,
   structureDef, tick, TOOL_TIERS, toolTicks, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, Job, SimState, StructureKind } from '../src/index.ts';
-import { base, link, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { base, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -31,7 +31,7 @@ function ticksFor(state: SimState, ...commands: Command[]): number {
 
 test('a bot walks edge by edge along a shortest path and lifts the fog', () => {
   const target = { q: 5, r: 4 };
-  let s = play(createInitialState(SEED), { type: 'scout', hex: target });
+  let s = play(ownAll(createInitialState(SEED)), { type: 'scout', hex: target });
   const path = [s.bots[0]!.hex];
   for (let i = 0; i < 200 && openJobs(s).length > 0; i++) {
     s = tick(s, 100, SEED);
@@ -45,7 +45,7 @@ test('a bot walks edge by edge along a shortest path and lifts the fog', () => {
 
 test('the seed decides between equally short paths', () => {
   const visited = (seed: number) => {
-    let s = play(createInitialState(SEED), { type: 'scout', hex: { q: 6, r: 6 } });
+    let s = play(ownAll(createInitialState(SEED)), { type: 'scout', hex: { q: 6, r: 6 } });
     const hexes: Axial[] = [];
     for (let i = 0; i < 200; i++) hexes.push((s = tick(s, 100, seed)).bots[0]!.hex);
     return JSON.stringify(hexes);
@@ -139,7 +139,10 @@ test('every waiting job says what it waits for', () => {
   );
   s = run(s, 1); // the bot starts the first one, and pays for it
   expect(s.jobs.map((j) => waitOf(s, j))).toEqual([
-    { type: 'materials', cost: { metal: 15 }, short: { metal: 12 } },
+    {
+      type: 'materials',
+      quote: { eu: 75, pays: { metal: 3 }, short: {}, shortEu: 60 },
+    },
     { type: 'next' },
     { type: 'earlier-job' },
     { type: 'planned' },
@@ -239,7 +242,7 @@ test('moving keeps corridors and goods, and charges only for what gets longer', 
   expect(corridor.paid).toEqual({ scrap: UNIT });
   const held = funds(s).scrap!;
   const order = { type: 'relocate', structure: 2, hex: NEAR } as const;
-  expect(jobCost(s, openJobs(play(s, order))[0]!, [])).toEqual({ scrap: 1 });
+  expect(quoteJob(s, openJobs(play(s, order))[0]!, []).pays).toEqual({ scrap: 1 });
   s = settle(play(s, order));
   expect(structureById(s, 2)).toMatchObject({ hex: NEAR, paid: moving.paid });
   expect(s.corridors[0]!.paid).toEqual({ scrap: 2 * UNIT });

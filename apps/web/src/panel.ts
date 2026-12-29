@@ -1,10 +1,10 @@
 import {
-  applyCommand, blockedByWaste, buildingAt, captureBlueprint, clearances, CORRIDOR_TIERS, entries,
-  equals, funds, hasRoom, hexesOf, isClaimed, JOB_TICK_MS, jobCost, jobTicks, openJobs,
-  resourceDef, RESOURCES, shortfall, siteById, STRUCTURES, structureById, structureDef,
+  applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, entries,
+  equals, funds, hasRoom, hexesOf, isClaimed, EXPANSION, euOf, JOB_TICK_MS, jobTicks, openJobs, quoteJob,
+  resourceDef, RESOURCES, siteById, STRUCTURES, structureById, structureDef,
   survey, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type Command, type Corridor, type CorridorStatus,
-  type Job, type JobOrder, type SimState, type Structure, type StructureStatus, type Wait,
+  type Job, type JobOrder, type Quote, type SimState, type Structure, type StructureStatus,
 } from '@hex/sim';
 import type { PanelAction, PanelView, StockItem } from '@hex/ui';
 
@@ -12,7 +12,9 @@ import type { PanelAction, PanelView, StockItem } from '@hex/ui';
 export type Mode =
   | { readonly type: 'link'; readonly from: number }
   | { readonly type: 'relocate'; readonly structure: number }
-  | { readonly type: 'stamp'; readonly blueprint: Blueprint };
+  | { readonly type: 'stamp'; readonly blueprint: Blueprint }
+  /** Stays on, so that several hexes can be claimed in a row. */
+  | { readonly type: 'claim' };
 
 /** What the player is looking at. */
 export interface Focus {
@@ -71,6 +73,7 @@ export const stockItems = (state: SimState): StockItem[] => {
 /** The command a tap on a hex gives in a mode, or undefined if there is nothing to act on. */
 export function tapCommand(state: SimState, mode: Mode, hex: Axial): JobOrder | StampOrder | undefined {
   if (mode.type === 'stamp') return { type: 'stamp', blueprint: mode.blueprint, hex };
+  if (mode.type === 'claim') return { type: 'claim', hex };
   if (mode.type === 'relocate') return { type: 'relocate', structure: mode.structure, hex };
   const to = buildingAt(state, hex)?.id ?? plannedAt(state, hex)?.id;
   return to === undefined ? undefined : { type: 'link', from: mode.from, to };
@@ -83,6 +86,7 @@ const plannedAt = (state: SimState, hex: Axial) =>
 
 /** Hexes where a tap would work in this mode. */
 export function modeTargets(state: SimState, mode: Mode): Axial[] {
+  if (mode.type === 'claim') return claimFrontier(state).map(({ hex }) => hex);
   const jobs = openJobs(state);
   const hexesFor = (type: Job['type']) =>
     jobs.flatMap((j) => (j.type === type && 'hex' in j ? [j.hex] : []));
@@ -115,10 +119,11 @@ class Actions {
     const result = applyCommand(this.state, command);
     if (!result.ok) return this.add(label, command, false, result.reason);
     const job = result.state.jobs.at(-1)!;
-    const cost = jobCost(result.state, job);
-    const missing = shortfall(this.state, cost);
-    const wait = entries(missing).length > 0 ? `, waits for ${price(missing, ' more')}` : '';
-    this.add(label, command, true, `${price(cost)}, ${seconds(jobTicks(result.state, job))}${wait}`);
+    const { eu, pays, short, shortEu } = quoteJob(result.state, job);
+    const missing = shortEu > 0 ? `${shortEu} more EU` : price(short, ' more');
+    const wait = shortEu > 0 || entries(short).length > 0 ? `, waits for ${missing}` : '';
+    const cost = eu === null ? price(pays) : `${eu} EU`;
+    this.add(label, command, true, `${cost}, ${seconds(jobTicks(result.state, job))}${wait}`);
   }
 
   add(label: string, intent: Intent, enabled = true, detail?: string) {
@@ -134,7 +139,7 @@ const structureName = (state: SimState, id: number): string => {
 };
 
 const JOB_LABEL: Readonly<Record<Job['type'], string>> = {
-  scout: 'Scout', signal: 'Study the signal', claim: 'Claim', build: 'Build', relocate: 'Move',
+  scout: 'Scout', signal: 'Re-scan', claim: 'Claim', build: 'Build', relocate: 'Move',
   link: 'Link', upgrade: 'Upgrade', retool: 'Better tools',
 };
 
@@ -156,12 +161,30 @@ function jobLabel(state: SimState, job: Job): string {
 }
 
 /** "Metal (3 / 10)" for everything that is missing. */
-const missingText = (state: SimState, { cost, short }: Extract<Wait, { type: 'materials' }>): string => {
+const missingText = (state: SimState, { eu, pays, short, shortEu }: Quote): string => {
+  if (eu !== null) return `goods (${eu - shortEu} / ${eu} EU)`;
   const held = funds(state);
   return entries(short)
-    .map(([id]) => `${resourceDef(id).label} (${Math.floor((held[id] ?? 0) / UNIT)} / ${cost[id]})`)
+    .map(([id]) => `${resourceDef(id).label} (${Math.floor((held[id] ?? 0) / UNIT)} / ${pays[id]})`)
     .join(' and ');
 };
+
+const EU_RATES = EXPANSION.values
+  .map(({ resource, eu }) => `1 ${resourceDef(resource).label} = ${eu} EU`).join(', ');
+const KEPT = EXPANSION.values
+  .flatMap(({ resource, keep }) => (keep ? [`${keep} ${resourceDef(resource).label}`] : [])).join(', ');
+
+/** What a claim takes from storage, good by good, and what is still missing. */
+function describeBudget(state: SimState, hex: Axial): string[] {
+  const job = { id: 0, type: 'claim', hex, staged: false, paid: {}, remainingTicks: 0 } as const;
+  const { eu, pays, shortEu } = quoteJob(state, job);
+  const parts = entries(pays).map(([good, n]) => `${n} ${resourceDef(good).label} (${euOf({ [good]: n })} EU)`);
+  return [
+    `Budget: ${eu} EU. Remaining: ${shortEu} EU.`,
+    `From storage: ${parts.join(' + ') || 'nothing yet'}.`,
+    `${KEPT} always stay for building.`,
+  ];
+}
 
 function jobStatus(state: SimState, job: Job): string {
   if (state.bots.some((b) => b.job === job)) return `in progress, ${seconds(job.remainingTicks)} of work left`;
@@ -171,7 +194,7 @@ function jobStatus(state: SimState, job: Job): string {
     case 'next': return 'ready, waiting for the bot';
     case 'earlier-job': return 'waiting for an earlier job';
     case 'other-bot': return 'waiting for another bot to finish here';
-    case 'materials': return `waiting for ${missingText(state, wait)}`;
+    case 'materials': return `waiting for ${missingText(state, wait.quote)}`;
     case 'blocked': return wait.reason;
   }
 }
@@ -180,7 +203,7 @@ function jobStatus(state: SimState, job: Job): string {
 function idleReason(state: SimState): string {
   for (const job of state.jobs) {
     const wait = waitOf(state, job);
-    if (wait.type === 'materials') return `The bot is waiting for ${missingText(state, wait)}.`;
+    if (wait.type === 'materials') return `The bot is waiting for ${missingText(state, wait.quote)}.`;
   }
   return 'The bot has nothing it can start.';
 }
@@ -283,13 +306,17 @@ export function describePanel(state: SimState, focus: Focus): Panel {
   if (focus.mode) {
     const any = modeTargets(state, focus.mode).length > 0;
     const { type } = focus.mode;
-    const title = { link: 'New corridor', relocate: 'Move building', stamp: 'Place blueprint' }[type];
+    const title = {
+      link: 'New corridor', relocate: 'Move building', stamp: 'Place blueprint', claim: 'Claim land',
+    }[type];
+    const pick = type === 'claim' ? 'Tap a hex with a number: its price in Exploration Units (EU).' : 'Tap a highlighted hex.';
     const hints = {
       link: `Costs ${price(CORRIDOR_TIERS[0]!.costPerHex)} per hex of length.`,
       relocate: 'It stops working until it stands again. Longer corridors cost the difference.',
+      claim: `Amber takes at least half of your Metal. Red is more than you can spare. ${EU_RATES}.`,
       stamp: 'Tap where the middle should go. Corridors are included, at the basic tier.',
     };
-    return panel(title, [any ? 'Tap a highlighted hex.' : 'There is no place for it right now.', hints[type]]);
+    return panel(title, [any ? pick : 'There is no place for it right now.', hints[type]]);
   }
   if (focus.jobs) return panel('Jobs', describeJobs(state, actions));
 
@@ -314,12 +341,13 @@ export function describePanel(state: SimState, focus: Focus): Panel {
     scout();
     return panel(`Unexplored ${at}`, ['Send the bot to see what is here.', ...lines]);
   }
-  // Says nothing else on purpose: neither the deposit, nor what would read it (D16).
+  // Never says what the deposit is, or what would read it (D16).
   if (known.kind === 'unreadable') {
     const lines = cancel();
-    actions.order('Study the signal', { type: 'signal', hex });
+    actions.order('Re-scan the signal', { type: 'signal', hex });
     scout();
-    return panel(`${UNREADABLE_SIGNAL} ${at}`, lines);
+    const scan = canReadSignal(state, hex) ? 'Your sensors can read this now. Scan it again.' : 'It cannot be read yet.';
+    return panel(`${UNREADABLE_SIGNAL} ${at}`, [scan, ...lines]);
   }
   const ground = [known.terrain, known.deposit].flatMap((d) => (d ? [d.label] : [])).join(', ');
   const where = `${ground} ${at}`;
@@ -345,12 +373,15 @@ export function describePanel(state: SimState, focus: Focus): Panel {
   if (jobs.some((j) => j.type === 'claim')) {
     const lines = cancel();
     if (hasRoom(state, hex)) offerBuildings();
-    return panel(where, lines);
+    const claim = jobs.find((j) => j.type === 'claim')!;
+    const paid = Object.fromEntries(entries(claim.paid).map(([id, n]) => [id, n / UNIT]));
+    const budget = euOf(paid) > 0
+      ? [`Paid: ${price(paid)} (${euOf(paid)} EU). Remaining: 0 EU.`]
+      : describeBudget(state, hex);
+    return panel(where, [...lines, ...budget]);
   }
   actions.order('Claim', { type: 'claim', hex });
   const lines = cancel();
   scout();
-  return panel(where, [
-    'Unclaimed land. The further from your start, the more it takes to claim.', ...lines,
-  ]);
+  return panel(where, [...describeBudget(state, hex), ...lines]);
 }

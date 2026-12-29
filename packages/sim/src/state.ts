@@ -93,6 +93,8 @@ export interface Bot {
   readonly next: Axial | null;
   /** Ticks spent on that step so far. */
   readonly stepTicks: number;
+  /** The longest a step may take on this trip, or null if only the ground decides. */
+  readonly maxStepTicks: number | null;
   /** Time that did not fill a whole job tick yet. */
   readonly spareMs: number;
   /** What it is working on. */
@@ -118,7 +120,7 @@ export interface SimState {
   readonly tooling: number;
   /**
    * How many hexes the player has claimed since the start. This only ever goes up, so nothing
-   * the player does makes expansion cheaper again (D17).
+   * the player does makes expansion cheaper again (D15).
    */
   readonly expansion: { readonly claims: number };
   /** Unlocked technologies. */

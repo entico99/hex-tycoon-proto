@@ -13,7 +13,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -157,6 +157,25 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
         bots: bots.map((b) => (isRetired(b['job']) ? { ...b, job: null } : b)),
         jobs: jobs.filter((j) => !isRetired(j)),
         expansion: { claims: expansion['claims'] },
+      },
+    };
+  },
+  // Scouting got a range. Old scout jobs may lie beyond it, and dropping them costs nothing.
+  5: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['bots'], isObject) || !isListOf(state['jobs'], isObject)) {
+      throw new SaveError(DAMAGED);
+    }
+    const isScout = (job: unknown) => isObject(job) && job['type'] === 'scout';
+    return {
+      ...save,
+      state: {
+        ...state,
+        bots: state['bots'].map((b) => ({
+          ...b, maxStepTicks: null, job: isScout(b['job']) ? null : b['job'],
+        })),
+        jobs: state['jobs'].filter((j) => !isScout(j)),
       },
     };
   },
@@ -311,7 +330,8 @@ function isState(state: unknown): state is SimState {
     bots.every(
       (bot) =>
         isHex(bot['hex']) && (bot['next'] === null || isHex(bot['next'])) &&
-        isCount(bot['stepTicks']) && isCount(bot['spareMs']) && bot['spareMs'] < JOB_TICK_MS,
+        isCount(bot['stepTicks']) &&
+        (bot['maxStepTicks'] === null || (isCount(bot['maxStepTicks']) && bot['maxStepTicks'] >= 1)) && isCount(bot['spareMs']) && bot['spareMs'] < JOB_TICK_MS,
     ) &&
     isListOf(jobs, isObject) &&
     areJobs([...bots.flatMap((bot) => (bot['job'] === null ? [] : [bot['job']])), ...jobs])

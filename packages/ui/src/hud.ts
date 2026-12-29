@@ -7,6 +7,8 @@ export interface HudActions {
   /** While planning, new jobs wait until the player starts them. */
   onTogglePlanning(on: boolean): void;
   onShowJobs(): void;
+  /** While claiming, a tap on the map claims land. */
+  onToggleClaiming(): void;
   /** A button in the panel was pressed. */
   onAction(id: string): void;
   onClosePanel(): void;
@@ -36,6 +38,7 @@ export interface Hud {
   setStock(items: readonly StockItem[]): void;
   setJobCount(count: number): void;
   setPlanning(on: boolean): void;
+  setClaiming(on: boolean): void;
   /** Null hides the panel. Safe to call often: only text that changed is touched. */
   setPanel(view: PanelView | null): void;
   /** The part of the screen, from its top left corner, that the panel leaves free. */
@@ -89,6 +92,8 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   coords.setAttribute('aria-pressed', 'false');
 
   const jobs = button('Jobs', () => actions.onShowJobs());
+  const claiming = button('Claim', () => actions.onToggleClaiming());
+  claiming.setAttribute('aria-pressed', 'false');
   const planning = button('Plan', () =>
     actions.onTogglePlanning(planning.getAttribute('aria-pressed') !== 'true'),
   );
@@ -109,7 +114,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
 
   root.classList.add('hud');
   root.append(
-    element('div', 'hud-bar hud-top', stock, jobs, planning, message),
+    element('div', 'hud-bar hud-top', stock, jobs, planning, claiming, message),
     element(
       'div',
       'hud-bottom',
@@ -158,6 +163,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
     setStock: (items) => setLines(stock, 'span', items.map((i) => `${i.label} ${i.value}`)),
     setJobCount: (count) => setText(jobs, count > 0 ? `Jobs ${count}` : 'Jobs'),
     setPlanning: (on) => planning.setAttribute('aria-pressed', String(on)),
+    setClaiming: (on) => claiming.setAttribute('aria-pressed', String(on)),
     setPanel(view) {
       panel.hidden = view === null;
       if (!view) return;

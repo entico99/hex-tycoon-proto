@@ -1,11 +1,13 @@
 import {
-  chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, neighbors,
-  structureDef, stepTicks, survey,
+  botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, neighbors,
+  structureDef, survey,
   jobSite, openJobs, siteById,
-  type Axial, type Bot, type CorridorStatus, type SimState, type StructureKind, type StructureStatus,
+  type Axial, type Bot, type CorridorStatus, type SimState, type Strain, type StructureKind,
+  type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
 import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
+import { badgeStyle, compactEu, updateFrontier, type BadgeStyle, type Frontier } from './frontier.ts';
 import { attachCameraInput } from './input.ts';
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
@@ -18,6 +20,8 @@ export interface Theme {
   /** Hexes seen but not readable yet. */
   readonly unreadable: string;
   readonly unreadableMark: string;
+  /** The same, once scanning again would read them. */
+  readonly readableMark: string;
   readonly terrain: Readonly<Record<TerrainId, string>>;
   readonly grid: string;
   readonly border: string;
@@ -32,6 +36,8 @@ export interface Theme {
   /** Jobs that are ordered, and jobs that are only planned. */
   readonly ordered: string;
   readonly planned: string;
+  /** Prices of land that can be claimed. */
+  readonly strain: Readonly<Record<Strain, string>>;
 }
 
 export const DEFAULT_THEME: Theme = {
@@ -39,6 +45,7 @@ export const DEFAULT_THEME: Theme = {
   fog: '#171c1e',
   unreadable: '#2a2733',
   unreadableMark: '#a493c9',
+  readableMark: '#ffffff',
   terrain: { ash: '#444b47', scrap: '#6b5138', rock: '#2c3438' },
   grid: '#1b2122',
   border: '#6fc3b2',
@@ -52,7 +59,11 @@ export const DEFAULT_THEME: Theme = {
   botOutline: '#2a1a0c',
   ordered: '#d98a3d',
   planned: '#7fb4e6',
+  strain: { easy: '#aebbb1', heavy: '#f2b84b', short: '#ef7d6b' },
 };
+
+/** Chevrons in the overview. The count says the same as the colour. */
+const CHEVRONS: Readonly<Record<Strain, number>> = { easy: 1, heavy: 2, short: 3 };
 
 /** Placeholder shapes in units of HEX_SIZE. An atlas can replace this table later. */
 const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number])[]>> = {
@@ -83,6 +94,8 @@ export interface Selection {
   readonly hex: Axial | null;
   /** Hexes to point out, such as places a corridor may go. */
   readonly targets: readonly Axial[];
+  /** Claim mode: exact prices at any zoom. */
+  readonly claiming: boolean;
 }
 
 export interface Renderer {
@@ -101,13 +114,14 @@ interface Cell {
   readonly hex: Axial;
   readonly center: Point;
   /** What the player may see here: a terrain, or why there is none. */
-  readonly ground: TerrainId | 'fog' | 'unreadable';
+  readonly ground: TerrainId | 'fog' | 'unreadable' | 'readable';
   /** Edges between claimed and unclaimed land. */
   readonly borders: readonly (readonly [Point, Point])[];
 }
 
-const buildCells = (map: SimState['map']): Cell[] =>
-  map.chunks.flatMap((chunk) =>
+const buildCells = (state: SimState): Cell[] => {
+  const { map } = state;
+  return map.chunks.flatMap((chunk) =>
     chunkHexes(chunk, map.chunkSize).map((hex) => {
       const known = survey(map, hex);
       const around = isClaimed(map, hex) ? neighbors(hex) : [];
@@ -116,12 +130,13 @@ const buildCells = (map: SimState['map']): Cell[] =>
         center: hexToWorld(hex),
         ground:
           known.kind === 'known' ? known.terrain.id
-          : known.kind === 'unreadable' ? 'unreadable'
+          : known.kind === 'unreadable' ? (canReadSignal(state, hex) ? 'readable' : 'unreadable')
           : 'fog',
         borders: around.flatMap((n, i) => (isClaimed(map, n) ? [] : [EDGES[i]!])),
       };
     }),
   );
+};
 
 /** Everything drawn that is not the map. Stock levels are not drawn, so they are left out. */
 const picture = ({ structures, corridors, bots, jobs }: SimState): string =>
@@ -137,7 +152,7 @@ function botPosition(state: SimState, bot: Bot): Point {
   const at = hexToWorld(bot.hex);
   if (!bot.next) return at;
   const to = hexToWorld(bot.next);
-  const share = Math.min(1, bot.stepTicks / stepTicks(state, bot.next));
+  const share = Math.min(1, bot.stepTicks / botStepTicks(state, bot));
   return { x: at.x + (to.x - at.x) * share, y: at.y + (to.y - at.y) * share };
 }
 
@@ -155,7 +170,8 @@ export function createRenderer(
   let state: SimState | undefined;
   let cells: readonly Cell[] = [];
   let shown = '';
-  let selection: Selection = { hex: null, targets: [] };
+  let selection: Selection = { hex: null, targets: [], claiming: false };
+  let frontier: Frontier | undefined;
   /** Drawn bot positions. They glide after the sim, which only moves ten times a second. */
   let botsAt: Point[] = [];
   let debugCoords = false;
@@ -203,7 +219,7 @@ export function createRenderer(
       tracePolygon(center, HEX_CORNERS);
       const fill =
         ground === 'fog' ? theme.fog
-        : ground === 'unreadable' ? theme.unreadable
+        : ground === 'unreadable' || ground === 'readable' ? theme.unreadable
         : theme.terrain[ground];
       ctx.fillStyle = fill;
       ctx.fill();
@@ -211,22 +227,8 @@ export function createRenderer(
       if (!detail) ctx.strokeStyle = fill;
       ctx.stroke();
     }
-    // Broken waves: something is there, but it cannot be read.
-    ctx.beginPath();
-    for (const { center, ground } of visible) {
-      if (ground !== 'unreadable') continue;
-      for (const y of [-7, 0, 7]) {
-        ctx.moveTo(center.x - 13, center.y + y);
-        for (let i = 1; i <= 6; i++) {
-          const [wx, wy] = [center.x - 13 + i * 4.3, center.y + y + (i % 2 ? -3 : 3)];
-          if (i === 3) ctx.moveTo(wx, wy);
-          else ctx.lineTo(wx, wy);
-        }
-      }
-    }
-    ctx.strokeStyle = theme.unreadableMark;
-    ctx.lineWidth = detail ? 2 : 3;
-    ctx.stroke();
+    drawSignals(visible, 'unreadable', detail, theme.unreadableMark);
+    drawSignals(visible, 'readable', detail, theme.readableMark);
 
     ctx.beginPath();
     for (const { center, borders } of visible) {
@@ -239,6 +241,57 @@ export function createRenderer(
     ctx.lineWidth = 2 * px;
     ctx.lineCap = 'round';
     ctx.stroke();
+  }
+
+  /** Broken waves: something is there, but it has not been read. */
+  function drawSignals(visible: readonly Cell[], kind: Cell['ground'], detail: boolean, color: string) {
+    ctx.beginPath();
+    for (const { center, ground } of visible) {
+      if (ground !== kind) continue;
+      for (const y of [-7, 0, 7]) {
+        ctx.moveTo(center.x - 13, center.y + y);
+        for (let i = 1; i <= 6; i++) {
+          const [wx, wy] = [center.x - 13 + i * 4.3, center.y + y + (i % 2 ? -3 : 3)];
+          if (i === 3) ctx.moveTo(wx, wy);
+          else ctx.lineTo(wx, wy);
+        }
+      }
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = detail ? 2 : 3;
+    ctx.stroke();
+  }
+
+  /** Prices, only on land that can be claimed next. */
+  function drawFrontier({ hexes }: Frontier, style: BadgeStyle, px: number) {
+    if (style === 'numbers') {
+      // Readable in the overview too, but never wider than the hex.
+      const size = Math.min(HEX_SIZE * 0.62, Math.max(11, 11 * px));
+      for (const { hex, eu, strain } of hexes) {
+        const { x, y } = hexToWorld(hex);
+        text(compactEu(eu), x, y, size, theme.strain[strain]);
+      }
+      return;
+    }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    for (const strain of ['easy', 'heavy', 'short'] as const) {
+      const count = CHEVRONS[strain];
+      ctx.beginPath();
+      for (const frontierHex of hexes) {
+        if (frontierHex.strain !== strain) continue;
+        const { x, y } = hexToWorld(frontierHex.hex);
+        for (let i = 0; i < count; i++) {
+          const top = y - 4 + (i - (count - 1) / 2) * 9;
+          ctx.moveTo(x - 9, top + 7);
+          ctx.lineTo(x, top);
+          ctx.lineTo(x + 9, top + 7);
+        }
+      }
+      ctx.strokeStyle = theme.strain[strain];
+      ctx.stroke();
+    }
   }
 
   function drawSelection(px: number) {
@@ -438,6 +491,9 @@ export function createRenderer(
     });
 
     drawMap(visible, detail, px);
+    if (frontier) {
+      drawFrontier(frontier, badgeStyle(camera.zoom, DETAIL_ZOOM, selection.claiming), px);
+    }
     drawSelection(px);
     drawCorridors(state, px);
     // Under the structures, so its legs show around the one it stands on.
@@ -463,7 +519,10 @@ export function createRenderer(
 
   return {
     setState(next) {
-      const mapChanged = next.map !== state?.map;
+      const mapChanged = next.map !== state?.map || next.techs !== state.techs;
+      const nextFrontier = updateFrontier(frontier, next);
+      const pricesChanged = nextFrontier.hexes !== frontier?.hexes;
+      frontier = nextFrontier;
       const nextShown = picture(next);
       // A loaded save can put the bot anywhere, so it jumps there instead of gliding.
       const jumped = next.bots.some((b, i) => {
@@ -472,13 +531,14 @@ export function createRenderer(
       });
       if (jumped) botsAt = [];
       state = next;
-      if (mapChanged) cells = buildCells(next.map);
-      if (!mapChanged && nextShown === shown) return;
+      if (mapChanged) cells = buildCells(next);
+      if (!mapChanged && !pricesChanged && nextShown === shown) return;
       shown = nextShown;
       invalidate();
     },
     setSelection(next) {
       const same =
+        next.claiming === selection.claiming &&
         (next.hex && selection.hex ? equals(next.hex, selection.hex) : next.hex === selection.hex) &&
         next.targets.length === selection.targets.length &&
         next.targets.every((t, i) => equals(t, selection.targets[i]!));

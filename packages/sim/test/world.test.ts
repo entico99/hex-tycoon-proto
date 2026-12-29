@@ -29,8 +29,8 @@ test('the same seed gives the same region, another seed a different one', () => 
 
 test('fog covers everything beyond the opening', () => {
   const { map } = createInitialState(7);
-  for (const hex of [{ q: 1, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }, { q: -3, r: -3 }]) {
-    expect(isSeen(map, hex)).toBe(distance(ORIGIN, hex) <= 3);
+  for (const hex of [{ q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }, { q: -3, r: -3 }]) {
+    expect(isSeen(map, hex)).toBe(distance(ORIGIN, hex) <= 2);
     expect(isClaimed(map, hex)).toBe(distance(ORIGIN, hex) <= 1);
   }
 });

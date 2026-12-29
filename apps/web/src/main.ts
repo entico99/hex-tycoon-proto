@@ -59,6 +59,10 @@ const hud = createHud(hudRoot, {
     focus = focus.jobs ? NO_FOCUS : { ...NO_FOCUS, jobs: true };
     refresh();
   },
+  onToggleClaiming() {
+    focus = focus.mode?.type === 'claim' ? NO_FOCUS : { ...NO_FOCUS, mode: { type: 'claim' } };
+    refresh();
+  },
   onAction(id) {
     const intent = panel.intents.get(id);
     if (!intent) return;
@@ -86,8 +90,9 @@ const staged = (command: Command): Command => ({ ...command, staged: true }) as 
 function onTap(hex: Axial) {
   if (focus.mode) {
     const command = tapCommand(state, focus.mode, hex);
-    // After a refusal the mode stays on, so the player can try another hex.
-    if (!command || run(command)) focus = { ...focus, mode: null };
+    const done = !command || run(command);
+    // Claiming goes on until it is switched off. After a refusal every mode stays on.
+    if (done && focus.mode.type !== 'claim') focus = { ...focus, mode: null };
   } else {
     focus = { ...NO_FOCUS, hex };
   }
@@ -97,7 +102,7 @@ function onTap(hex: Axial) {
 
 /** Whether the building a mode started from is still there. */
 function isAlive(mode: Mode): boolean {
-  if (mode.type === 'stamp') return true;
+  if (mode.type === 'stamp' || mode.type === 'claim') return true;
   return siteById(state, mode.type === 'link' ? mode.from : mode.structure, openJobs(state)) !== undefined;
 }
 
@@ -106,10 +111,14 @@ function refresh() {
   if (focus.mode && !isAlive(focus.mode)) focus = NO_FOCUS;
   panel = describePanel(state, focus);
   renderer.setState(state);
+  const claiming = focus.mode?.type === 'claim';
   renderer.setSelection({
     hex: panel.view ? focus.hex : null,
-    targets: focus.mode ? modeTargets(state, focus.mode) : [],
+    // While claiming, the prices on the map show where a tap works.
+    targets: focus.mode && !claiming ? modeTargets(state, focus.mode) : [],
+    claiming,
   });
+  hud.setClaiming(claiming);
   hud.setStock(stockItems(state));
   hud.setJobCount(openJobs(state).length);
   hud.setPanel(panel.view);
