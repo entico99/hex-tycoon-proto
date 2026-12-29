@@ -11,14 +11,18 @@ Exit criteria:
 - [x] The PWA builds, works offline, and shows hex chunks, coordinates and the bot polygon with pan and zoom
 - [x] Capacitor config for iOS and Android
 
-Phase 0 stops here. Phase 1 has not started: its scope is Marcin's to set. D1 to D4 in `SPEC_V1.md` are decided; D5 to D10 are open, and each blocks only the work it names.
+Phase 0 stops here. Phase 1 has not started: its scope is Marcin's to set. D1 to D10 in `SPEC_V1.md` are decided. D11 is open and blocks only environmental waste absorption.
 
 ## List 2: Parking Lot (no code)
 
 - Buildings, recipes, production, inventories
-- Nodes, corridors, corridor tiers and merge/split (D1 decided; needs D5, D6 and D7)
-- Waste stalls and the overflow/venting warning flag (D2 decided; needs D10)
-- Ecology field, diffusion and drift (D3 decided; needs D8 and D9)
+- Nodes, corridors, corridor tiers and merge/split (D1, D5, D6, D7)
+- Research, including the unlock for ranked splits (D6)
+- Valves and counters on nodes or corridors
+- Waste stalls, the overflow/venting warning flag and the basic waste processor (D2, D10)
+- Environmental waste absorption (D10; needs D11)
+- Ecology field, diffusion and drift (D3, D8, D9)
+- Seasonal drift shifts, safe for offline catch-up
 - "Regional Charter" prestige and new-seed runs (after v1)
 - Builder bot movement, construction, salvage and legged animation
 - Sub-grid bunker factories

@@ -12,13 +12,13 @@ Working codename only. Anything marked **TBD** must not be implemented.
 
 ## Decided
 
-Marcin decided D1 to D4 on 2026-12-29. None of it is built yet; the scope of Phase 1 comes separately.
+Marcin decided D1 to D10 on 2026-12-29. None of it is built yet; the scope of Phase 1 comes separately.
 
 ### D1. Routing: nodes linked by corridors
 
 - The player places nodes and links them with corridors. Each corridor has a capacity. There is no hex-by-hex conduit laying.
 - Corridors have upgrade tiers, for example haul, then belt, then trunk. Tiers are data.
-- Flows can merge and split. A corridor joins exactly two nodes, so merging and splitting happen at nodes. How a split is shared out is open (D6).
+- Flows can merge and split. A corridor joins exactly two nodes, so merging and splitting happen at nodes. D6 says how a split is shared out.
 - Why: easy to use by touch, and cheap to simulate and draw on phones. Tiers and merge/split keep the optimization depth.
 
 ### D2. Waste with nowhere to go: the building stalls
@@ -33,7 +33,7 @@ Marcin decided D1 to D4 on 2026-12-29. None of it is built yet; the scope of Pha
 - Ecology is a value on the map that buildings raise or lower. It spreads to neighbours (diffusion).
 - Scrubbers, wetlands and prevailing drift shift it.
 - It never travels through a corridor and is never held in an inventory. Code that moves cargo must select transported channels from channel data, not by checking for the id `ecology`.
-- Whether the value is stored per hex or per chunk is open (D8), and so is how drift behaves (D9).
+- The value is stored per hex (D8), and drift is fixed per region (D9).
 - Why: it is a condition of a place, and it keeps the other four channels clean.
 
 ### D4. Map: a finite region
@@ -42,53 +42,47 @@ Marcin decided D1 to D4 on 2026-12-29. None of it is built yet; the scope of Pha
 - The size is data. The current 3 x 3 chunks is a placeholder.
 - Why: bounded saves, and predictable memory and frame rate on phones. It also leaves a clean hook for "Regional Charter" runs on a new seed, which are in the Parking Lot.
 
+### D5. Corridor cargo: one channel per corridor
+
+- Each corridor carries exactly one transported channel. Channels never share a corridor.
+- Its capacity can be upgraded through tiers (D1).
+
+### D6. Splitting flow at a node: even split first, ranking later
+
+- At the start, outgoing corridors share the flow equally. A share that one cannot take overflows to the others.
+- Research later unlocks ranked splits: the player ranks outgoing corridors, higher ranks fill first, and equal ranks split evenly.
+- Valves and counters are in the Parking Lot.
+
+### D7. Distance: flow rate only
+
+- A corridor moves up to its capacity per second. Length affects the build cost, not delay.
+- No per-item transit entities or arrays, ever. If a delay turns out to be needed, it is at most one number per corridor (a lag or fill level).
+
+### D8. Ecology resolution: per hex
+
+- Every hex on the finite map has its own ecology value.
+
+### D9. Prevailing drift: fixed per region
+
+- Each region has one drift direction and strength, set by its seed. It does not change during play.
+- Seasonal shifts are in the Parking Lot. If they come, they must be safe for offline catch-up.
+
+### D10. Avoiding a waste deadlock: two fallbacks
+
+- A basic waste processor is free to build and needs no power or other input.
+- The environment also absorbs a trickle of waste. What the trickle depends on is open (D11).
+- Both must stay too slow to replace real recycling. The rates are data.
+
 ## Open decisions
 
-These follow from D1 to D4. Routing work needs D5 to D7, waste work needs D10, and ecology work needs D8 and D9.
+### D11. What environmental absorption depends on: TBD
 
-### D5. Corridor cargo: TBD
+This blocks only the absorption trickle.
 
-- **A. One channel per corridor.** Each corridor carries Solids, Liquids/Gases, Power or Waste, and each channel has its own tiers. Easy to read; more corridors on the map.
-- **B. Mixed corridors.** One corridor carries several channels that share its capacity. Fewer corridors; channels can crowd each other out, and the cause is harder to see.
+- **A. Constant trickle.** Waste held by a building shrinks at the same slow rate everywhere, with no effect on ecology. It always works, so no base can lock up.
+- **B. Tied to ecology.** Healthy hexes absorb faster, and absorbing lowers their ecology value. Ecology gains a use, but absorption can fall to zero on damaged land.
 
-Recommendation: A, because a bottleneck then has one visible cause, and "belt" makes no sense for power.
-
-### D6. Splitting flow at a node: TBD
-
-- **A. Even split.** Outgoing corridors share the flow equally, and a share that one cannot take goes to the others. Nothing to configure.
-- **B. Player priority.** The player ranks outgoing corridors. Higher ranks fill first, and equal ranks split evenly. One more control on each node.
-
-Recommendation: B, because it adds the optimization depth D1 asks for, and it acts like A until the player changes a rank.
-
-### D7. Distance: TBD
-
-- **A. Flow rate only.** A corridor moves up to its capacity per second, with no travel delay. Length affects only the build cost.
-- **B. Travel time.** Cargo also takes time to arrive, depending on length and tier. More realistic; cargo in transit must be simulated and saved.
-
-Recommendation: A, because it is cheaper on phones and simpler for offline catch-up.
-
-### D8. Ecology resolution: TBD
-
-- **A. Per hex.** Every hex has its own value. Placement matters precisely; more values to update and save.
-- **B. Per chunk.** Each chunk has one value. Very cheap; effects are coarse and jump at chunk borders.
-
-Recommendation: A, because the finite map (D4) bounds the cost, and the field can update less often than every tick.
-
-### D9. Prevailing drift: TBD
-
-- **A. Fixed.** Each region has one drift direction and strength, set by its seed. The player can plan around it.
-- **B. Changing.** Drift shifts over time on a seeded schedule. More variety; a good layout can turn bad while the player is away.
-
-Recommendation: A, because it is predictable and safe for offline catch-up.
-
-### D10. Avoiding a waste deadlock: TBD
-
-A stall (D2) can lock itself: the power plant stalls on waste, and the waste processor has no power to clear it. D2 is only recoverable if something always works.
-
-- **A. Basic waste processor.** One slow processor is free to build and needs no power or other input.
-- **B. Bot clears by hand.** The player can always send the builder bot to remove waste slowly. No special building; bot jobs must exist first.
-
-Recommendation: A, because it needs no bot jobs and keeps working while the player is away.
+Recommendation: A for v1, because a fallback should work everywhere. B can be added once ecology exists.
 
 ## Technical defaults (easy to change, no decision needed now)
 
