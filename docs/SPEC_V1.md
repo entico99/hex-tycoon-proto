@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, and the scope of D27. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D33. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and D30 to D33, which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -96,7 +96,7 @@ Marcin decided D1 to D25 on 2026-12-29, and the scope of D27. D26 and the use of
 - A building can only be removed once its waste is gone. The panel shows how much is left and about how long it will take.
 - The player can unlink incoming corridors from the same panel, so that no new waste is made.
 - Moving a building follows the same rule. The move cannot be ordered while the building holds waste.
-- Once a move can start, the building stops working and takes no more deliveries, so it cannot fill up with waste again. While the move still waits for land or materials, the building works on, because it may be what brings them. A move that is only planned changes nothing.
+- Once a move can start, the building stops working and takes no more deliveries, so it cannot fill up with waste again. While the move still waits for land, the building works on. A move that is only planned changes nothing, and a plan cannot start it while the building holds waste.
 - A moved building keeps its goods and its corridors. The player pays only what longer corridors add.
 - Removing and unlinking are instant and need no bot, so a stuck factory can always be freed.
 - A misplaced building can be undone for a full refund as long as it has made or received no waste.
@@ -113,7 +113,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 | 3. Land and deposit | A multiplier per terrain and deposit. A deposit can also need a technology (D16) |
 
 - Nothing demands a certain good or technology. Far land simply has a large budget, which is easier to fill with better goods. The earlier technology gate by distance is gone.
-- The budget is taken from the bank in one go when the bot starts the claim. Until then the claim waits, for example "waiting for EU (40 / 75)". Cancelling a started claim puts its EU back.
+- The budget is taken from the bank in one go when the claim is ordered. If the bank holds too little, the claim is refused and says how much is missing. Cancelling a claim puts its EU back.
 - Only the bank pays. Goods in storage are never spent on land.
 - The inspector shows the budget, what the bank gives and the EU that remain.
 - Everything is data: `EXPANSION` in `expansion.ts`, `EU_VALUES` in `eu.ts`, `claimPercent` in `terrain.ts` and `deposits.ts`.
@@ -131,6 +131,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 
 - Exploring costs no EU and never changes a price.
 - The volume factor grows only with the number of hexes claimed since the start. The save stores that count (`expansion.claims`). It goes up when a claim is done and never goes down, so nothing the player builds or removes changes a price.
+- Claims that are ordered and not done count too, so ordering many at once costs the same as one after the other.
 
 ### D18. Bot jobs: a queue with timers
 
@@ -141,11 +142,13 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - Better tools speed up all work and walking. Each tier costs materials, and the last one also needs a technology.
 - The queue has no limit. Jobs can be ordered at once or staged as a plan, shown as ghosts on the map. A plan does nothing until it is started, and can build on itself: a planned corridor can join two planned buildings.
 - "Copy this block" repeats a building, its neighbours and the corridors between them somewhere else, as a plan.
-- The bot takes the first job that can start. A job that waits for land or materials is passed over and never holds up the others.
-- A job is paid when the bot starts it, so a base can be planned before the materials exist. Cancelling a started job refunds it in full, and a job that has not started has cost nothing.
-- Every waiting job says what it waits for, for example "waiting for Metal (3 / 15)", "waiting for EU (40 / 75)", an earlier job, or waste to clear. Each one can be moved to the front or cancelled.
-- An upgrade shows its blocker, or its progress and time left, on the corridor and on its button, with Cancel beside it. The corridor keeps working until the upgrade is done.
-- If no yard stores a good that a corridor upgrade waits for, the panel says so, because waiting alone would never bring it.
+- The bot takes the first job that can start. A job that waits for land or a building is passed over and never holds up the others.
+- **Paid on the click (P4).** Ordering a job checks its whole price and takes it in one step: buildings, corridors, upgrades, moves, tools and claims. If anything is missing, the order is refused, the button names what is missing, and nothing changes. So two orders can never spend the same goods, and no order waits for its price. Scouting stays free.
+- Cancelling a job refunds it in full, whether it waits or is under way.
+- A plan is kept apart from orders. It costs nothing and reserves nothing. "Start the plan" pays its jobs in order. Those that cannot be paid stay in the plan, and the job list names what the first of them needs. An order never leans on a job that is only planned.
+- A move, and jobs that count on where that building stands, stay in the order they were given in, because that is what they were priced for. Cancelling the move also cancels and refunds the later ones.
+- Every waiting job says what it waits for: an earlier job, another bot, or waste to clear. Each one can be moved to the front or cancelled.
+- An upgrade shows its state, progress and time left on the corridor and on its button, with Cancel beside it. The corridor keeps working until the upgrade is done.
 - A job that can no longer happen is dropped and refunded.
 
 ### D19. More bots: one more job at a time, nothing else
@@ -186,19 +189,16 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - It keeps that choice when it runs empty. The player can set another good, or clear the choice, once the yard holds nothing else. So a yard never mixes goods by choice.
 - A corridor that could carry nothing because of this is refused, with the reason. An existing one stops and says why.
 - Refunds go to the yard for that good, then to a yard that is still free, then to the oldest yard. So a yard can hold a little of another good. It can be spent or sent on, and no corridor adds to it.
-- A yard for several goods is a later, higher tier (Parking Lot).
+- A building for several goods is a later, higher tier (D32).
 - Why: a route and its bottleneck can be read off the map.
 
 ### D24. No corridor runs through a building
 
 - A corridor is a straight line. It crosses the hexes whose inside it runs through. A line that only follows an edge crosses neither hex.
-- A building placed or moved onto a corridor joins it if goods can pass: `A -> B` becomes `A -> C` and `C -> B`. Both halves keep direction and tier. The length stays the same, so nothing is paid or refunded, and what was paid is divided by length.
-- If goods cannot pass there, for example at a depot, the building or the move is refused until the player unlinks the corridor. The button names the corridor. Nothing the player builds ever cuts one.
-- The build button says beforehand how many corridors it joins.
-- If a yard settles on another good while the building goes up, the corridor is still joined, and the half that no longer fits stops and says why.
-- If joining would double a corridor, the better tier stays and the other is refunded.
+- Nothing can be built on, or moved onto, a hex that a corridor crosses until the player unlinks that corridor, which refunds it in full. The button names the corridor. This holds for every building, also one that could pass the goods on.
+- An earlier version joined such a building to the corridor. Marcin took that back on 2026-12-29. Corridors that it had already joined stay as they are.
 - A new corridor, or one that a move would drag along, cannot be ordered across a building that is there or planned.
-- Order is fixed: oldest corridor first, then the nearest building on its way. Older saves are cleared the same way when they load. A corridor there that cannot be joined is cut: its price comes back in full, and both ends show a warning until they are linked again or the player hides it.
+- An older save can still have a corridor that runs through a building. It is cut when the save loads: its price comes back in full, and both ends show a warning until they are linked again or the player hides it.
 
 ### D25. Power: local pylons with a ring
 
@@ -224,6 +224,41 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - A Recycler returns less Scrap than its power costs, so no loop makes Scrap from nothing. That Scrap is an ordinary good, and a depot takes it.
 - A pipe network, bypasses, overpasses, freezing and mechanical transport are in the Parking Lot.
 
+### D28. A base can always restart
+
+- The Salvage Extractor costs nothing but time and needs no power.
+- A Haul corridor from an Extractor to a Storage Yard is free while no other one brings Scrap to a yard, built or ordered. Every other corridor, and every upgrade or longer way, has its normal price.
+- So a base with no Scrap and no Components can always earn Scrap again. Why: at 1 Scrap per hex, an empty base could not pay for its first corridor.
+
+### D29. Scrap ends at the Grinder
+
+- The Grinder, called Basic Smelter before, breaks salvage into Components and Waste. Components were called Metal before. Both keep their old ids in the code and in saves (`smelter`, `metal`), so no save has to change.
+- Scrap pays for Storage Yards, the Grinder, the Exploration Depot and Haul corridors. Everything after that costs Components.
+- The Scrap Burner is the one exception. It stays as it is until Crystal Focus replaces it (D30).
+- A depot still turns Scrap into EU, and the Recycler still returns Scrap.
+
+### D30. Crystal power (PR 4)
+
+- Early power comes from the core of the base, the crash site: a small fixed ring on the starting land, enough for one Water Pump and one Recycler (P6).
+- Crystal Focus replaces the Scrap Burner. The Power Network, with its pylons, is a first discovery after a few expansions.
+- Until then the build list leaves out the Power Pylon and everything that depends on it: Scrap Burner, Water Pump, Recycler and Wetland. A base that already has them keeps them running.
+
+### D31. Robot backpack (PR 3)
+
+- The robot carries materials in a limited backpack. A job that needs more takes several trips (P5). There are no haul or dispatch queues.
+
+### D32. Storage tiers
+
+- Basic Storage Yards hold one good each (D23). They are for restarting stalled lines and for simple raw materials.
+- The Supply Depot, paid with Components, and the tiers above it store several goods. They are hubs that take in and give out on all six sides, as an exception to the sides in D33.
+- Basic yards accept Components until the Supply Depot exists.
+
+### D33. In and out sides set themselves
+
+- A building starts neutral. Its first corridor, other than one for waste, sets which side is in and which is out.
+- It keeps them when it is unlinked, and turns by itself when it is moved or linked again.
+- One exception: waste may be the first corridor for a building that does nothing but clear waste, such as the Basic Waste Processor.
+
 ## Rules and numbers
 
 All numbers are placeholders for balancing. They live in `structures.ts`, `ecology.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
@@ -231,20 +266,20 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Structure | Cost | Does |
 |---|---|---|
 | Salvage Extractor | Free | 2 Scrap per second, on Scrap Fields only |
-| Basic Smelter | 30 Scrap | 2 Scrap into 1 Metal and 0.5 Waste per second |
+| Grinder | 30 Scrap | 2 Scrap into 1 Component and 0.5 Waste per second |
 | Storage Yard | 20 Scrap | Holds 200 of one good; what it holds pays for everything but land |
 | Basic Waste Processor | Free | Removes 0.05 Waste per second |
 | Exploration Depot | 20 Scrap | Turns goods into EU as fast as corridors bring them |
 | Scrap Burner | 20 Scrap | 1 Scrap into 4 Power and 0.2 Waste per second |
-| Power Pylon | 10 Scrap | Shares power within 2 hexes |
-| Water Pump | 20 Scrap | 1 Power into 2 Water per second, on any land |
-| Recycler | 20 Scrap, 10 Metal | 0.5 Waste, 1 Water and 1 Power into 0.25 Scrap per second |
-| Wetland | 20 Scrap | Uses 1 Water per second |
+| Power Pylon | 5 Components | Shares power within 2 hexes |
+| Water Pump | 10 Components | 1 Power into 2 Water per second, on any land |
+| Recycler | 20 Components | 0.5 Waste, 1 Water and 1 Power into 0.25 Scrap per second |
+| Wetland | 10 Components | Uses 1 Water per second |
 
 | Ecology | Value |
 |---|---|
 | Scale | 0 to 100 points per hex, 50 at the start |
-| Smelter, Scrap Burner, Wetland at full speed | -0.6, -1.0 and +1.5 points per second on their own hex |
+| Grinder, Scrap Burner, Wetland at full speed | -0.6, -1.0 and +1.5 points per second on their own hex |
 | Spreading | 1% of the difference to each neighbour per second |
 | Drift | 0.5% to 1.5% per second to one neighbour, set by the seed |
 | Recovery | 0.2% of the way back to 50 per second |
@@ -252,14 +287,14 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Corridor tier | Per second | Cost per hex of length |
 |---|---|---|
 | Haul | 1.5 | 1 Scrap |
-| Belt | 4 | 1 Metal |
-| Trunk | 10 | 3 Metal |
+| Belt | 4 | 1 Component |
+| Trunk | 10 | 3 Components |
 
 | Job | Base ticks | Job type |
 |---|---|---|
 | Link, or upgrade a corridor | 4 per hex of length | 50% |
 | Move a building | Its build time | 50% |
-| Build | Extractor 20, smelter 40, yard 30, processor 30, depot 40, burner 40, pylon 20, pump 30, recycler 40, wetland 40 | 100% |
+| Build | Extractor 20, Grinder 40, yard 30, processor 30, depot 40, burner 40, pylon 20, pump 30, recycler 40, wetland 40 | 100% |
 | Scout | 5 | 100% |
 | Improve tools | 30 | 100% |
 | Claim | 20 | 150% |
@@ -268,21 +303,21 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Tools | Ticks | Cost |
 |---|---|---|
 | Salvaged | 100% | Start with these |
-| Reforged | 50% | 40 Metal |
-| Powered | 10%, so 10 ticks become 1 | 120 Metal, and Electricity |
+| Reforged | 50% | 40 Components |
+| Powered | 10%, so 10 ticks become 1 | 120 Components, and Electricity |
 
 - The walk to a scout or re-scan job takes at most 60 ticks in total.
 - Walking one hex takes 4 ticks on Ash Flat, 6 on Scrap Field and 9 on Basalt Rock. Tools shorten this too.
 
-- The trickle (D11) removes 0.1 Waste per second on neutral land from every building that holds waste. A full smelter there runs at 20% speed, or 50% with one processor linked.
+- The trickle (D11) removes 0.1 Waste per second on neutral land from every building that holds waste. A full Grinder there runs at 20% speed, or 50% with one processor linked.
 - Terrain sets the walking time and scales the claim price: Ash Flat 100%, Scrap Field 150%, Basalt Rock 80%.
-- EU of one unit: Scrap 1, Metal 5.
+- EU of one unit: Scrap 1, Components 5.
 - Distance curve, where x is the distance beyond 2: 50 + 2.5x + 0.45x² EU.
 - Volume factor: +300% x claims / (claims + 200). That is +33% after 25 claims, +100% after 100 and +214% after 500.
 - A Uranium deposit doubles the price of its hex. It covers up to 4% of the region.
 - Every region starts the same way: 7 claimed hexes, a yard with 60 Scrap, and at least two Scrap Fields.
 - The bot walks a shortest path, and the seeded generator picks between equal ones.
-- Removing a structure or corridor, or cancelling a job, refunds everything that was paid (D14 can delay a removal). Extractors are free too. Together these mean that a player cannot run out of moves.
+- Removing a structure or corridor, or cancelling a job, refunds everything that was paid (D14 can delay a removal). Extractors and the first corridor from one are free (D28). Together these mean that a player cannot run out of moves.
 
 ## Open decisions
 
@@ -299,13 +334,13 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
   - Buildings connect explicitly to buildings, through ports on six sides with several inputs and outputs.
   - Routing parts from research: mergers, splitters, sorters, later logic gates.
   - Easy rotation, and blueprints to copy and paste.
-- **Smelters with several inputs**: ore plus coal or another fuel.
+- **Grinders with several inputs**: ore plus coal or another fuel.
 - **Connector tiers** told apart by silhouette and colour: Gray, Green, Blue, Purple. Late in the game, shuttles flown by logistics bots.
 - **Separate research branches** for machine speed and efficiency, and for logistic throughput.
 - **Buildings on several hexes**, in the distant future: placed by an anchor hex, with a ghost preview.
 - **Power**: distributed grids and underground lines (D25).
 - **Water**: a pipe network with its own routing, bypasses and overpasses, freezing, mechanical transport (D27).
-- **Storage for several goods**, as a higher tier of logistics building (D23).
+- **Supply Depot** and higher storage tiers (D32), and the **research tree**. Both come after PRs 1 to 5.
 
 ## Technical defaults (easy to change, no decision needed now)
 
@@ -320,4 +355,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Power grids are not saved, because they follow from where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Power grids are not saved, because they follow from where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.

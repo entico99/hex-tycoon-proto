@@ -22,7 +22,7 @@ Exit criteria:
 - [x] Expansion cost in Exploration Units, from distance, claimed hexes and land type (D15, D17)
 - [x] Exploration Depot and one shared EU bank (D22)
 - [x] Storage Yards for one good each (D23)
-- [x] A building on a corridor joins it or is refused, never an unclear line (D24)
+- [x] No building on a corridor, never an unclear line (D24)
 - [x] Scouting range counted from claimed land (D20)
 - [x] Prices on land that can be claimed, by zoom level (D21)
 - [x] Deposits from the seed, shown as "Unreadable Signal" until their technology is known (D16)
@@ -36,7 +36,7 @@ Exit criteria:
 - [x] Touch and click controls to inspect, build, link, upgrade and claim
 - [x] Marcin has played it and approved it
 
-## List 1: Phase 2, five-channel vertical slice (current)
+## List 1: Phase 2, five-channel vertical slice (complete)
 
 Exit criteria:
 
@@ -48,9 +48,21 @@ Exit criteria:
 - [x] A lens for each channel, and an inspector that names what is missing
 - [x] Phase 1 rules unchanged: 30 Scrap reserve, EU only from solid goods, no waste in depots, no beacons
 - [x] Headless tests: all channels in one base for 10,000 ticks, save round trip, version 8 save
-- [ ] Marcin has played it and approved it
+- [x] Marcin has played it and approved it
 
-Phase 2 stops here. The section "Parked for v2 and Phase 3" in SPEC_V1.md describes the direction.
+The section "Parked for v2 and Phase 3" in SPEC_V1.md describes the direction after the follow-ups below.
+
+## List 1: Phase 2 follow-ups (current)
+
+One pull request each, in this order. Only the first open one goes into code.
+
+- [ ] PR 1: orders are paid on the click, plans stay free, an empty base can restart, Scrap ends at the Grinder (D18, D24, D28, D29)
+- [ ] PR 2: the game saves itself on the device from time to time
+- [ ] PR 3: robot backpack with several trips (D31)
+- [ ] PR 4: Crystal Focus, power from the base core, and the Power Network as a discovery (D30). It brings the power chain back into the build list (`NOT_OFFERED` in `panel.ts`).
+- [ ] PR 5: visible water tiles for pumps
+
+After these: the Supply Depot (D32), then the research tree.
 
 ## List 2: Parking Lot (no code)
 
@@ -64,9 +76,12 @@ Phase 2 stops here. The section "Parked for v2 and Phase 3" in SPEC_V1.md descri
 - Power: distributed grids and underground lines, as later unlocks (D25); batteries
 - Water: a pipe network with its own routing, bypasses and overpasses, freezing, mechanical transport, tanks (D27)
 - v2 logistics: belts on hexes, ports on six sides, mergers, splitters, sorters and logic gates, rotation, copy and paste
-- Smelters with several inputs (ore plus fuel)
+- Grinders with several inputs (ore plus fuel)
 - Connector tiers with their own silhouette and colour, logistics bot shuttles, separate research for machines and for logistics
-- A storage building for several goods, as a higher tier (D23)
+- Supply Depot and higher storage tiers (D32)
+- In and out sides that set themselves (D33)
+- Haul and dispatch queues for the robot (D31)
+- Drilling for water. Visible water tiles come first.
 - Buildings on several hexes, in the distant future
 - Plain junction nodes: today only structures merge and split
 - More effects of ecology, beyond waste absorption
@@ -76,7 +91,7 @@ Phase 2 stops here. The section "Parked for v2 and Phase 3" in SPEC_V1.md descri
 - Getting a second bot in play, through a Regional Charter or a purchase (D19)
 - A library of saved, named or shared blueprints; copying a larger block; undoing a released plan
 - Sub-grid bunker factories
-- Choosing a region or seed, saves in several slots, autosave, cloud saves
+- Choosing a region or seed, saves in several slots, cloud backup in the background
 - Offline catch-up
 - Cosmetics: skins, themes, bot chassis, rigs and dock badges
 - Store, billing and entitlement code and screens
