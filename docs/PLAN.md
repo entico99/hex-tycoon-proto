@@ -41,6 +41,7 @@ Phase 1 stops here. Phase 2 has not started.
 - Valves and counters on nodes or corridors
 - Balance pass: the exact expansion curves, factors and caps (D15), deposit shares and limits (D16), job ticks and tool tiers (D18), and all other placeholder numbers
 - Phase 3: unlocking technologies, the late-game technology and item tables, and manufactured products with their EU values (D15)
+- Exploration Depot (Marcin's idea, for Phase 2/3 or a later slice): a building that takes goods through corridors and banks them as EU for claims. It gives high-EU goods a real destination and eases the limit of Storage Yards. The 30 Scrap reserve stays, and removing or moving a depot must never lose banked EU silently. To decide first: does it hold the goods themselves, so that removing it returns them, or turn them into EU for good, so that removal is blocked or the EU moves elsewhere?
 - Long-horizon production and delivery goals for outer land (D15). Never wall-clock timers.
 - Mining deposits, and more deposit types (D16)
 - Recycling waste into something useful, and other recipes

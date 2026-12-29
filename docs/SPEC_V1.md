@@ -226,7 +226,7 @@ New ones go here, marked TBD, with two options and a recommendation. The option 
 
 ### TBD 2. How a claim is paid (D15)
 
-- **A. In one go when the bot starts it** (built, recommended). Same rule as every other job. A very large budget needs enough storage.
+- **A. In one go when the bot starts it** (built, recommended). Same rule as every other job. A very large budget needs enough storage. The parked Exploration Depot (`PLAN.md`) would lift that limit.
 - **B. Bit by bit.** Goods flow into an open claim until its budget is full. Storage no longer limits a claim, but open claims compete with building for every delivery.
 
 ## Technical defaults (easy to change, no decision needed now)
