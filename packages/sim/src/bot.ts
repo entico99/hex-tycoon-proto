@@ -1,3 +1,4 @@
+import { goalOf, handleLoad, stageOf } from './backpack.ts';
 import { JOB_TICK_MS, MAX_WALK_TICKS, toolTicks } from './fleet.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
 import { finishJob, jobSite, startNextJob } from './jobs.ts';
@@ -27,24 +28,32 @@ function nextStep(state: SimState, from: Axial, to: Axial, rng: Rng): Axial {
   return closer[rng.nextUint32() % closer.length]!;
 }
 
-/**
- * About how many ticks a bot still needs for its job, walk included. The walk is a guess: which of
- * several equal ways it takes is only decided on the way.
- */
-export function ticksLeft(state: SimState, bot: Bot): number {
-  if (!bot.job) return 0;
-  const site = jobSite(state, bot.job, []);
-  let ticks = bot.next ? botStepTicks(state, bot) - bot.stepTicks : 0;
-  let at = bot.next ?? bot.hex;
-  while (!equals(at, site)) {
-    const left = distance(at, site);
-    at = neighbors(at).find((n) => distance(n, site) < left && inMap(state.map, n))!;
+/** Ticks to walk between two hexes. Which of several equal ways a bot takes is only decided on the way. */
+function walkTicks(state: SimState, bot: Bot, from: Axial, to: Axial): number {
+  let ticks = 0;
+  for (let at = from; !equals(at, to); ) {
+    const left = distance(at, to);
+    at = neighbors(at).find((n) => distance(n, to) < left && inMap(state.map, n))!;
     ticks += botStepTicks(state, { ...bot, next: at });
   }
-  return ticks + bot.job.remainingTicks;
+  return ticks;
 }
 
-/** Runs one bot: walk to its job, work on it, take the next one. Left-over ticks carry on. */
+/** About how many ticks a bot still needs for its job, every trip included. */
+export function ticksLeft(state: SimState, bot: Bot): number {
+  if (!bot.job) return 0;
+  let ticks = bot.next ? botStepTicks(state, bot) - bot.stepTicks : 0;
+  let at = bot.next ?? bot.hex;
+  let { job } = bot;
+  for (; ; job = handleLoad(job)) {
+    const goal = goalOf(state, job);
+    ticks += walkTicks(state, bot, at, goal);
+    at = goal;
+    if (stageOf(job) === 'working') return ticks + job.remainingTicks;
+  }
+}
+
+/** Runs one bot: fetch materials, walk to its job, work on it, take the next one. Left-over ticks carry on. */
 function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState {
   const update = (from: SimState, change: Partial<Bot>): SimState => ({
     ...from, bots: from.bots.map((b, i) => (i === index ? { ...b, ...change } : b)),
@@ -73,9 +82,13 @@ function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState 
       state = update(started.state, { job: next, maxStepTicks: paceFor(state, bot.hex, next) });
       continue;
     }
-    const site = jobSite(state, job, []);
-    if (!equals(bot.hex, site)) {
-      state = update(state, { next: nextStep(state, bot.hex, site, rng) });
+    const goal = goalOf(state, job);
+    if (!equals(bot.hex, goal)) {
+      state = update(state, { next: nextStep(state, bot.hex, goal, rng) });
+      continue;
+    }
+    if (stageOf(job) !== 'working') {
+      state = update(state, { job: handleLoad(job) });
       continue;
     }
     if (job.remainingTicks > ticks) {

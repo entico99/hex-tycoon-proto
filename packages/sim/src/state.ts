@@ -93,6 +93,12 @@ export type Job = {
   readonly paid: Amounts;
   /** Micro-EU paid from the bank when it was ordered. */
   readonly paidEu: number;
+  /**
+   * Micro-units of `paid` in the backpack of its bot, and those already at the site (D31). The rest
+   * waits in storage, set aside. Both are zero until the job starts.
+   */
+  readonly carried: number;
+  readonly delivered: number;
   /** Work left, set when it starts. Zero while it waits. */
   readonly remainingTicks: number;
 } & (

@@ -105,7 +105,7 @@ test('a corridor that is only ordered keeps its way free too', () => {
 
 test('a building that an older save was putting on a corridor cuts it, with a refund', () => {
   const before = line();
-  const job = { id: 5, type: 'build', kind: 'yard', hex: HOME, staged: false, paid: { scrap: 20 * UNIT }, paidEu: 0, remainingTicks: 5 } as const;
+  const job = { id: 5, type: 'build', kind: 'yard', hex: HOME, staged: false, paid: { scrap: 20 * UNIT }, paidEu: 0, carried: 0, delivered: 20 * UNIT, remainingTicks: 5 } as const;
   const s = { ...before, nextId: 6, bots: [{ ...before.bots[0]!, hex: HOME, job }] };
   const { state } = deserialize(serialize(s, SEED));
   const done = settle(state);

@@ -16,7 +16,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -239,6 +239,23 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     if (!isObject(state) || !isListOf(state['jobs'], isObject)) throw new SaveError(DAMAGED);
     return { ...save, state: { ...state, jobs: state['jobs'].map((j) => ({ ...j, staged: true })) } };
   },
+  // Adds the backpack. A bot that is on a job has everything there already.
+  10: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['jobs'], isObject) || !isListOf(state['bots'], isObject)) {
+      throw new SaveError(DAMAGED);
+    }
+    const bots = state['bots'].map((bot) => {
+      const { job } = bot;
+      if (!isObject(job)) return bot;
+      if (!isAmounts(job['paid'])) throw new SaveError(DAMAGED);
+      const delivered = Object.values(job['paid']).reduce<number>((sum, n) => sum + Number(n), 0);
+      return { ...bot, job: { ...job, carried: 0, delivered } };
+    });
+    const jobs = state['jobs'].map((job) => ({ ...job, carried: 0, delivered: 0 }));
+    return { ...save, state: { ...state, bots, jobs } };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -422,7 +439,7 @@ function isState(state: unknown): state is SimState {
         isNewId(job['id']) && isKey(JOB_FIELDS, job['type']) &&
         JOB_FIELDS[job['type'] as JobType](job, is) &&
         typeof job['staged'] === 'boolean' && isAmounts(job['paid']) && isCount(job['paidEu']) &&
-        isCount(job['remainingTicks']),
+        isCount(job['remainingTicks']) && isCount(job['carried']) && isCount(job['delivered']),
     );
   }
 }

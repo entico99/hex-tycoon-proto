@@ -38,6 +38,12 @@ export const MAX_WALK_TICKS: Readonly<Partial<Record<keyof typeof JOB_PERCENT, n
   signal: 60,
 };
 
+/**
+ * Whole units of goods a bot carries at once (D31). A job that needs more takes several trips.
+ * Placeholder number: enough for a first yard in one go, not for a Grinder.
+ */
+export const BACKPACK_UNITS = 20;
+
 export interface ToolTier {
   readonly id: string;
   readonly label: string;

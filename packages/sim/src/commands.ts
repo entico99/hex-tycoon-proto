@@ -73,7 +73,7 @@ const checkAll = (state: SimState, job: Job, others: readonly Job[]): string | u
  */
 function addJob(state: SimState, { staged = false, ...request }: JobOrder): string | { state: SimState; job: Job } {
   const others = openJobs(state);
-  const base = { id: state.nextId, staged, paid: {}, paidEu: 0, remainingTicks: 0 };
+  const base = { id: state.nextId, staged, paid: {}, paidEu: 0, carried: 0, delivered: 0, remainingTicks: 0 };
   let job: Job;
   if (request.type === 'link') {
     const [from, to] = [siteById(state, request.from, others), siteById(state, request.to, others)];

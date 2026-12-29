@@ -7,7 +7,7 @@ import { play, run } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 1045228705;
+const GOLDEN = 3930665036;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {
@@ -25,7 +25,7 @@ function scenario(seed: number): SimState {
     { type: 'build', kind: 'smelter', hex: { q: -1, r: 0 } },
     { type: 'build', kind: 'processor', hex: { q: -1, r: 1 } },
   );
-  s = run(s, 200, seed);
+  s = run(s, 400, seed);
   const id = (q: number, r: number) => buildingAt(s, { q, r })!.id;
   return play(
     s,
@@ -62,7 +62,7 @@ test('10,000 ticks give byte-identical output for the same seed', () => {
   const a = run(scenario(SEED), TICKS, SEED);
   const b = run(scenario(SEED), TICKS, SEED);
   expect(serialize(a, SEED)).toBe(serialize(b, SEED));
-  expect(a.tick).toBe(TICKS + 200);
+  expect(a.tick).toBe(TICKS + 400);
   expect(a.elapsedMs).toBe(a.tick * FIXED_STEP_MS);
   expect(a.structures.filter((x) => x.kind === 'yard').map((x) => x.stores)).toEqual(['scrap', 'metal', 'scrap']);
   expect(a.corridors.filter((c) => c.to === a.structures.at(-1)!.id)).toHaveLength(2);

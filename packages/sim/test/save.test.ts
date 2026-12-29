@@ -93,6 +93,7 @@ test.each([
   ['no ecology', broken((s) => delete s.ecology)],
   ['ecology above its limit', broken((s) => (s.ecology[0][0] = 100_001))],
   ['ecology for too few hexes', broken((s) => s.ecology[0].pop())],
+  ['a job that lost its load', broken((s) => delete s.bots[0].job.carried)],
   ['a job without its EU', broken((s) => delete s.jobs[0].paidEu)],
   ['no bots', broken((s) => (s.bots = []))],
   ['more bots than the fleet allows', broken((s) => (s.bots = Array(9).fill(s.bots[0])))],
@@ -122,6 +123,9 @@ test('a Phase 0 save gets a region from its seed and keeps its clock', () => {
     '"probe":123,"map":{"chunkSize":8,"chunks":[{"cq":0,"cr":0}]}}}';
   expect(deserialize(old).state).toEqual({ ...createInitialState(7), tick: 42, elapsedMs: 4200 });
 });
+
+/** What version 11 adds to a job. */
+const withLoad = <T extends object>(job: T, delivered = 0) => ({ ...job, carried: 0, delivered });
 
 const fixture = (version: number) => {
   const json = readFileSync(join(import.meta.dirname, `fixtures/save-v${version}.json`), 'utf8');
@@ -168,7 +172,7 @@ test('a version 4 save loses its beacons and gets back what they cost', () => {
   // 30 for the beacon that stood and 20 for the one being built.
   expect(state.structures[0]!.stock.metal).toBe(old.structures[1].stock.metal + 50 * UNIT);
   expect(state.bots[0]!.job).toBeNull();
-  expect(state.jobs).toEqual([{ ...old.jobs[0], paidEu: 0, staged: true }]); // the claim stays
+  expect(state.jobs).toEqual([withLoad({ ...old.jobs[0], paidEu: 0, staged: true })]); // the claim stays
   expect(state.expansion).toEqual({ claims: 1, bankedEu: 0 });
   expect(state.map).toEqual(old.map);
   expect(JSON.stringify(state)).not.toContain('beacon');
@@ -184,8 +188,8 @@ test('a version 5 save drops scouts, which now have a range, and keeps the rest'
     structures: old.structures.map((x: { kind: string }) => ({
       ...x, refuses: [], stores: x.kind === 'yard' ? 'scrap' : null, cutOff: false,
     })),
-    jobs: [{ ...old.jobs[1], paidEu: 0, staged: true }],
-    bots: [{ ...old.bots[0], maxStepTicks: null, job: { ...old.bots[0].job, paidEu: 0 } }],
+    jobs: [withLoad({ ...old.jobs[1], paidEu: 0, staged: true })],
+    bots: [{ ...old.bots[0], maxStepTicks: null, job: withLoad({ ...old.bots[0].job, paidEu: 0 }, 16 * UNIT) }],
     expansion: { ...old.expansion, bankedEu: 0 },
   });
   const scouting = JSON.parse(json);
@@ -199,7 +203,7 @@ test('a version 6 save starts with an empty bank, and a claim that was paid in g
   const { job } = state.bots[0]!;
   expect(state.expansion).toEqual({ claims: 1, bankedEu: 0 });
   expect(state.structures.map((s) => s.stock)).toEqual(old.structures.map((s: { stock: object }) => s.stock));
-  expect(job).toEqual({ ...old.bots[0].job, paidEu: 0 });
+  expect(job).toEqual(withLoad({ ...old.bots[0].job, paidEu: 0 }, 16 * UNIT));
   const back = play(state, { type: 'cancel', job: job!.id });
   expect(back.structures[0]!.stock.metal).toBe(old.structures[0].stock.metal + 15 * UNIT);
   expect(back.expansion.bankedEu).toBe(0);
@@ -224,7 +228,8 @@ test('a version 8 save starts with neutral land and keeps everything else', () =
   const { state } = deserialize(json);
   expect(state).toEqual({
     ...old, ecology: createInitialState(7).ecology,
-    jobs: old.jobs.map((j: object) => ({ ...j, staged: true })),
+    jobs: old.jobs.map((j: object) => withLoad({ ...j, staged: true })),
+    bots: old.bots.map((b: { job: object | null }) => ({ ...b, job: b.job && withLoad(b.job) })),
   });
   expect(state.corridors.length).toBeGreaterThan(0);
 });
@@ -235,7 +240,10 @@ test('a version 9 save keeps what the bot was paid for, and jobs that waited for
     ['claim', false], ['upgrade', false], ['build', true],
   ]);
   const { state } = deserialize(json);
-  expect(state).toEqual({ ...old, jobs: old.jobs.map((j: object) => ({ ...j, staged: true })) });
+  expect(state).toEqual({
+    ...old, jobs: old.jobs.map((j: object) => withLoad({ ...j, staged: true })),
+    bots: [{ ...old.bots[0], job: withLoad(old.bots[0].job, 20 * UNIT) }],
+  });
   expect(state.bots[0]!.job).toMatchObject({ type: 'build', paid: { scrap: 20 * UNIT } });
   // Nothing in the plan starts, or costs anything, by itself.
   const later = settle(state);
@@ -247,7 +255,19 @@ test('a version 9 save keeps what the bot was paid for, and jobs that waited for
   expect(started.expansion.bankedEu).toBe(0);
 });
 
-test.each([2, 3, 4, 5, 6, 7, 8, 9])('a version %s save plays on, and saves again', (version) => {
+test('a version 10 save: a job under way has its materials at the site, one in the queue fetches them', () => {
+  const { json, old } = fixture(10);
+  const { state } = deserialize(json);
+  expect(state).toEqual({
+    ...old, jobs: old.jobs.map((j: object) => withLoad(j)),
+    bots: [{ ...old.bots[0], job: withLoad(old.bots[0].job, 20 * UNIT) }],
+  });
+  expect(state.jobs.map((j) => j.staged)).toEqual([false, true]);
+  // The bot stood at the site. It works on instead of walking off to a yard.
+  expect(run(state, 5).bots[0]).toMatchObject({ hex: state.bots[0]!.hex, job: { remainingTicks: state.bots[0]!.job!.remainingTicks - 5 } });
+});
+
+test.each([2, 3, 4, 5, 6, 7, 8, 9, 10])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
   const ready = settle(stocked(banked(state, 1000), 500), seed);
   const later = ready.jobs.length > 0 ? settle(play(ready, { type: 'release' }), seed) : ready;
@@ -260,6 +280,7 @@ test.each([
   ['Phase 0', '{"format":"hex-tycoon-save","version":1,"seed":7,"state":null}'],
   ['version 2', '{"format":"hex-tycoon-save","version":2,"seed":7,"state":{"map":{}}}'],
   ['version 3', '{"format":"hex-tycoon-save","version":3,"seed":7,"state":{"bot":{}}}'],
+  ['version 10', '{"format":"hex-tycoon-save","version":10,"seed":7,"state":{"jobs":[],"bots":[{"job":{}}]}}'],
   ['version 9', '{"format":"hex-tycoon-save","version":9,"seed":7,"state":{"bots":[]}}'],
   ['version 8', '{"format":"hex-tycoon-save","version":8,"seed":7,"state":{"bots":[]}}'],
   ['version 7', '{"format":"hex-tycoon-save","version":7,"seed":7,"state":{"bots":[]}}'],
