@@ -1,0 +1,24 @@
+# Guardrails
+
+These hold for all of v1. Changing one is Marcin's decision.
+
+| # | Rule | Enforced by |
+|---|---|---|
+| 1 | No combat, raids, turrets or health bars. | Review |
+| 2 | No per-item moving sprites on belts or routes. | Review |
+| 3 | No `Math.random()` or `Date.now()` in `packages/sim`. Seeded PRNG and explicit `dt` only. | `guardrails.test.ts`, `determinism.test.ts` |
+| 4 | Gameplay is data-driven. No hardcoded `if/else` chains in tick logic. | Review |
+| 5 | Two-List Rule: a feature is either in the current phase or in the Parking Lot in `PLAN.md`. Parked features get no code. | Review |
+| 6 | An ambiguous design choice stops the work on it. Present two options, do not invent a mechanic. | `SPEC_V1.md` decisions |
+
+## Technical boundaries
+
+- `packages/sim` has no runtime dependencies and cannot see the DOM or Node (a compile error). Trigonometry and similar `Math` functions are also blocked, because their results may differ between browsers.
+- Dependencies point one way: `sim` ← `render` ← `apps/web` → `ui`.
+- Low-burn 2D: no 3D, heavy shaders or shadows. The map redraws only when something changed.
+
+## Monetization boundary (documentation only)
+
+- Cosmetics first: skins, themes and bot chassis. They never change a stat or throughput, so the sim never reads them. The renderer's `Theme` is the hook.
+- Offline catch-up is opt-in and capped, and it honors bottlenecks: it may only produce what the running factory could have produced.
+- Nothing here is implemented in Phase 0.

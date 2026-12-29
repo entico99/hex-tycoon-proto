@@ -1,0 +1,59 @@
+.hud {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  pointer-events: none; /* the map stays draggable between the controls */
+  color: #e6ebe4;
+  font: 15px/1.2 system-ui, sans-serif;
+}
+
+.hud-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-top {
+  justify-content: space-between;
+}
+
+.hud-bottom {
+  justify-content: center;
+}
+
+.hud-tick,
+.hud-message:not(:empty) {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgb(20 24 26 / 0.85);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid #55615a;
+  border-radius: 10px;
+  background: #22292a;
+  color: inherit;
+  font: inherit;
+  pointer-events: auto;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.hud button:active,
+.hud button[aria-pressed='true'] {
+  background: #3b463f;
+}
+
+.hud button:focus-visible {
+  outline: 3px solid #d98a3d;
+  outline-offset: 2px;
+}
