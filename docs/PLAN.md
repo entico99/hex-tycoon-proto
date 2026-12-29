@@ -22,7 +22,7 @@ Exit criteria:
 - [x] Expansion cost in Exploration Units, from distance, claimed hexes and land type (D15, D17)
 - [x] Exploration Depot and one shared EU bank (D22)
 - [x] Storage Yards for one good each (D23)
-- [x] A building on a corridor joins it or cuts it, never an unclear line (D24)
+- [x] A building on a corridor joins it or is refused, never an unclear line (D24)
 - [x] Scouting range counted from claimed land (D20)
 - [x] Prices on land that can be claimed, by zoom level (D21)
 - [x] Deposits from the seed, shown as "Unreadable Signal" until their technology is known (D16)

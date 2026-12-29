@@ -1,11 +1,11 @@
 import {
-  applyCommand, blockedByWaste, buildEffect, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, entries,
-  equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobTicks, openJobs, quoteJob,
+  applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, entries,
+  equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobTicks, joinsAt, openJobs, quoteJob,
   refusedGoods, resourceDef, RESOURCES, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   survey, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type Command, type Corridor, type CorridorStatus,
   type Job, type JobOrder, type Quote, type ResourceId, type SimState, type Structure,
-  type StructureKind, type StructureStatus,
+  type StructureStatus,
 } from '@hex/sim';
 import type { PanelAction, PanelView, StockItem } from '@hex/ui';
 
@@ -179,15 +179,6 @@ const missingText = (state: SimState, { eu, pays, short, shortEu }: Quote): stri
 const KEPT = `Storage Yards always keep ${EU_VALUES
   .flatMap(({ resource, keep }) => (keep ? [`${keep} ${resourceDef(resource).label}`] : [])).join(', ')}.`;
 
-/** What a new building does to a corridor on its hex, in the words of a button. */
-function crossingText(state: SimState, kind: StructureKind, hex: Axial): string {
-  const { spliced, cut } = buildEffect(state, kind, hex);
-  return [
-    ...(spliced > 0 ? [`, joins ${count(spliced, 'corridor')}`] : []),
-    ...(cut > 0 ? [`, cuts ${count(cut, 'corridor')}`] : []),
-  ].join('');
-}
-
 /** What a yard stores, with a button for everything else it could. */
 function describeYard({ id, kind, stores, stock }: Structure, actions: Actions): string[] {
   for (const { resource, accepts } of structureDef(kind).slots) {
@@ -301,7 +292,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   if (def.recipe) lines.push(`${STRUCTURE_STATUS[status]} (${Math.round(speed / 10)}% speed)`);
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
   if (structure.cutOff) {
-    lines.push('⚠ A new building cut a corridor here. Its price came back. Link it again if you need it.');
+    lines.push('⚠ A corridor here ran through a building and was cut. Its price came back. Link it again if you need it.');
     actions.command('Hide the warning', { type: 'dismiss', structure: id });
   }
   if (storesOneGood(structure)) lines.push(...describeYard(structure, actions));
@@ -392,7 +383,9 @@ export function describePanel(state: SimState, focus: Focus): Panel {
     return `${jobLabel(state, job)}: ${jobStatus(state, job)}`;
   });
   const offerBuildings = () => {
-    for (const { id, label } of STRUCTURES) actions.order(label, { type: 'build', kind: id, hex }, crossingText(state, id, hex));
+    const joins = joinsAt(state, hex);
+    const effect = joins > 0 ? `, joins ${count(joins, 'corridor')}` : '';
+    for (const { id, label } of STRUCTURES) actions.order(label, { type: 'build', kind: id, hex }, effect);
   };
   const scout = () => actions.order('Send bot here', { type: 'scout', hex });
   const at = `(${hex.q},${hex.r})`;

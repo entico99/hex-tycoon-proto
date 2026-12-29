@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  buildEffect, crosses, deserialize, distance, funds, serialize, structureById, sumAmounts, UNIT,
+  crosses, deserialize, distance, funds, joinsAt, resolveCrossings, serialize, structureById, sumAmounts, UNIT,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
 import { base, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
@@ -38,7 +38,7 @@ test('a corridor crosses the hexes under its line, not those it only touches', (
 
 test('a yard built on a corridor joins it: same direction, same tier, nothing paid twice', () => {
   const before = line();
-  expect(buildEffect(before, 'yard', HOME)).toEqual({ spliced: 1, cut: 0 });
+  expect(joinsAt(before, HOME)).toBe(1);
   const s = settle(play(before, build('yard', HOME)));
   const yard = s.structures.at(-1)!;
   expect(ends(s)).toEqual([[2, yard.id], [yard.id, 3]]);
@@ -53,28 +53,46 @@ test('a yard built on a corridor joins it: same direction, same tier, nothing pa
   expect(units(later, 3, 'metal')).toBeGreaterThan(0);
 });
 
-test('a building that cannot pass the goods on cuts the corridor, refunds it and marks both ends', () => {
+const UNLINK = 'Unlink Salvage Extractor (1,0) → Basic Smelter (-1,0) first';
+
+test('a building that cannot pass the goods on is refused until the corridor is unlinked', () => {
   const before = line();
-  expect(buildEffect(before, 'depot', HOME)).toEqual({ spliced: 0, cut: 1 });
-  const s = settle(play(before, { type: 'upgrade', corridor: 4, staged: true }, build('depot', HOME)));
+  for (const kind of ['depot', 'processor', 'smelter'] as const) {
+    expect(reasonFor(before, build(kind, HOME))).toBe(UNLINK);
+  }
+  const s = settle(play(before, { type: 'unlink', corridor: 4 }, build('depot', HOME)));
+  expect(s.structures.at(-1)).toMatchObject({ kind: 'depot', hex: HOME });
+  expect(s.structures.some((x) => x.cutOff)).toBe(false);
+});
+
+test('a yard that stores another good cannot be moved onto the corridor', () => {
+  const s = link(base(['yard', YARD, { metal: 5 }], ['extractor', EAST], ['smelter', WEST]), 2, 3);
+  expect(reasonFor(s, { type: 'relocate', structure: 1, hex: HOME })).toBe(UNLINK);
+});
+
+test('a yard that settles on another good while a building goes up loses no corridor', () => {
+  const start = link(base(['yard', YARD, { scrap: 100 }], ['extractor', EAST], ['yard', WEST]), 2, 3);
+  const s = settle(play(start, build('smelter', HOME)));
+  // The new smelter makes metal, but WEST took scrap in the meantime.
+  expect(ends(s)).toEqual([[2, 5], [5, 3]]);
+  expect(run(s, 50).corridors[1]).toMatchObject({ status: 'filtered', flow: 0 });
+});
+
+test('a corridor from an older save that cannot be joined is cut, refunded and marked', () => {
+  const before = play(line(), { type: 'upgrade', corridor: 4, staged: true });
+  const depot = base(['depot', HOME]).structures[0]!;
+  const { state: s, cut } = resolveCrossings({ ...before, nextId: 10, structures: [...before.structures, { ...depot, id: 9 }] });
+  expect(cut).toBe(1);
   expect(s.corridors).toEqual([]);
-  expect(s.jobs).toEqual([]); // the planned upgrade went with it
-  expect(funds(s)).toEqual({ scrap: 82 * UNIT, metal: 2 * UNIT + 1 });
+  expect(funds(s)).toEqual({ scrap: 102 * UNIT, metal: 2 * UNIT + 1 });
   expect(s.structures.map((x) => x.cutOff)).toEqual([false, true, true, false]);
 
   // Linking an end again, or dismissing it, takes the mark away.
-  const linked = settle(play(s, { type: 'link', from: 2, to: s.structures.at(-1)!.id }));
+  const linked = settle(play({ ...s, jobs: [] }, { type: 'link', from: 2, to: 9 }));
   expect(linked.structures.map((x) => x.cutOff)).toEqual([false, false, true, false]);
   const seen = play(linked, { type: 'dismiss', structure: 3 });
   expect(seen.structures.some((x) => x.cutOff)).toBe(false);
   expect(reasonFor(seen, { type: 'dismiss', structure: 3 })).toBe('Nothing was cut here');
-});
-
-test('a yard that stores another good cannot join the corridor', () => {
-  const s = base(['yard', YARD, { metal: 5 }], ['extractor', EAST], ['smelter', WEST]);
-  const moved = settle(play(link(s, 2, 3), { type: 'relocate', structure: 1, hex: HOME }));
-  expect(moved.corridors).toEqual([]);
-  expect(moved.structures.map((x) => x.cutOff)).toEqual([false, true, true]);
 });
 
 test('several corridors over one hex are all handled, and a doubled one is merged and refunded', () => {
@@ -107,7 +125,8 @@ test('a new corridor, or a move, cannot run over a building that is there or pla
 test('a corridor that is only ordered is joined too, whichever is done first', () => {
   const s = base(['yard', YARD, { scrap: 100 }], ['extractor', EAST], ['smelter', WEST]);
   const ordered = play(s, { type: 'link', from: 2, to: 3 });
-  expect(buildEffect(ordered, 'yard', HOME)).toEqual({ spliced: 1, cut: 0 });
+  expect(joinsAt(ordered, HOME)).toBe(1);
+  expect(reasonFor(ordered, build('depot', HOME))).toBe('Cancel the link Salvage Extractor (1,0) → Basic Smelter (-1,0) first');
   const both = play(ordered, build('yard', HOME));
   for (const plan of [both, play(both, { type: 'prioritize', job: both.jobs[1]!.id })]) {
     const done = settle(plan);
@@ -116,11 +135,9 @@ test('a corridor that is only ordered is joined too, whichever is done first', (
   }
 });
 
-test('joined and cut corridors survive a save, and the game goes on the same', () => {
-  for (const kind of ['yard', 'depot'] as const) {
-    const s = settle(play(line(), build(kind, HOME)));
-    const { state } = deserialize(serialize(s, SEED));
-    expect(state).toEqual(s);
-    expect(run(state, 300)).toEqual(run(s, 300));
-  }
+test('joined corridors survive a save, and the game goes on the same', () => {
+  const s = settle(play(line(), build('yard', HOME)));
+  const { state } = deserialize(serialize(s, SEED));
+  expect(state).toEqual(s);
+  expect(run(state, 300)).toEqual(run(s, 300));
 });

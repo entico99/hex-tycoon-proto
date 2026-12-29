@@ -1,4 +1,4 @@
-import { linkGoods } from './accepts.ts';
+import { sharedResources } from './corridors.ts';
 import { credit } from './economy.ts';
 import { crosses, distance, type Axial } from './hex.ts';
 import { entries, type Amounts } from './resources.ts';
@@ -34,12 +34,16 @@ function addCorridor(state: SimState, added: Corridor): SimState {
   return credit({ ...state, corridors }, spare.paid);
 }
 
-/** Runs a corridor through a structure on its way, or undefined if goods cannot pass there. */
+/**
+ * Runs a corridor through a structure on its way, or undefined if goods can never pass there. What
+ * yards store is left out: it can change while a building goes up, and a half that does not fit it
+ * then only stops and says why.
+ */
 function splice(state: SimState, corridor: Corridor, middle: Structure): SimState | undefined {
   const { id, from, to, channel, paid } = corridor;
   const [a, b] = [from, to].map((end) => state.structures.find((s) => s.id === end)!) as [Structure, Structure];
   const passes = (x: Structure, y: Structure) =>
-    linkGoods(x, y, channel).length > 0 &&
+    sharedResources(x.kind, y.kind, channel).length > 0 &&
     !state.corridors.some((c) => c.channel === channel && c.from === y.id && c.to === x.id);
   if (!passes(a, middle) || !passes(middle, b)) return undefined;
   const [first, second] = splitPaid(paid, distance(a.hex, middle.hex), distance(a.hex, b.hex));
@@ -74,7 +78,8 @@ export interface Crossings {
 
 /**
  * No corridor ever runs through a building it does not stop at (D24). One that would is joined to
- * that building, or cut if goods cannot pass there. Oldest corridor first, nearest building first.
+ * that building. Oldest corridor first, nearest building first. An order that could not join is
+ * refused, so only corridors from older saves are ever cut.
  */
 export function resolveCrossings(state: SimState): Crossings {
   let [spliced, removed] = [0, 0];

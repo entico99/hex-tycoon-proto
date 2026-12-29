@@ -40,7 +40,7 @@ export interface Structure {
    * structures that are not limited to one. Refunds may still leave other goods here.
    */
   readonly stores: ResourceId | null;
-  /** A building cut one of its corridors (D24). Until it is linked again or the player saw it. */
+  /** A corridor of it ran through a building in an older save and was cut (D24). Until it is linked again or the player saw it. */
   readonly cutOff: boolean;
   /** Telemetry from the last tick. Nothing in the sim reads it. */
   readonly status: StructureStatus;

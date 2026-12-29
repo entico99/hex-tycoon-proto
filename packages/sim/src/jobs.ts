@@ -5,13 +5,13 @@ import { firstInTheWay, resolveCrossings } from './crossings.ts';
 import { credit, funds, pay, refund } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { JOB_BASE_TICKS, JOB_PERCENT, TOOL_TIERS, toolTicks } from './fleet.ts';
-import { distance, equals, neighbors, type Axial } from './hex.ts';
+import { crosses, distance, equals, neighbors, type Axial } from './hex.ts';
 import {
   entries, resourceDef, scaleAmounts, sumAmounts, UNIT, type Amounts, type ResourceId,
 } from './resources.ts';
 import { scoutRange } from './recon.ts';
 import type { Corridor, Job, JobType, SimState, Structure } from './state.ts';
-import { structureDef, type StructureKind } from './structures.ts';
+import { structureDef } from './structures.ts';
 import { techLabel, type TechId } from './techs.ts';
 import {
   allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isNearClaim,
@@ -101,24 +101,33 @@ export function checkOrder(state: SimState, job: Job, others: readonly Job[]): s
   return undefined;
 }
 
-/** What a new building would do to corridors across its hex, ordered ones included (D24). */
-export function buildEffect(state: SimState, kind: StructureKind, hex: Axial) {
-  const others = openJobs(state);
-  const sites = sitesOf(state, others);
-  const at = new Map(sites.map((s) => [s.id, s.hex]));
-  const links = others.filter((j) => j.type === 'link').map(({ id, from, to, channel }): Corridor => (
-    { id, from, to, channel, tier: 0, paid: {}, flow: 0, status: 'idle' }
-  ));
-  const corridors = [...state.corridors, ...links].filter(
-    ({ from, to }) => firstInTheWay(at.get(from)!, at.get(to)!, [{ hex }]),
+/** Corridors across a hex, ordered ones included, that do not start or end at this structure. */
+function corridorsAcross(state: SimState, hex: Axial, id: number, others: readonly Job[]) {
+  const at = new Map(sitesOf(state, others).map((s) => [s.id, s]));
+  return [...state.corridors, ...others.filter((j) => j.type === 'link')].flatMap((c) => {
+    const [from, to] = [at.get(c.from), at.get(c.to)];
+    if (!from || !to || from.id === id || to.id === id || !crosses(from.hex, to.hex, hex)) return [];
+    return [{ from, to, channel: c.channel, ordered: 'type' in c }];
+  });
+}
+
+/** How many corridors a new building would join (D24). */
+export const joinsAt = (state: SimState, hex: Axial): number =>
+  corridorsAcross(state, hex, state.nextId, openJobs(state)).length;
+
+/** A corridor that goods could not pass on through this structure has to go first (D24). */
+function checkCrossings(state: SimState, hex: Axial, site: Keeps & { id: number }, others: readonly Job[]) {
+  const linked = (from: number, to: number, channel: string) =>
+    state.corridors.some((c) => c.channel === channel && c.from === from && c.to === to);
+  const blocker = corridorsAcross(state, hex, site.id, others).find(
+    ({ from, to, channel }) =>
+      linkGoods(from, site, channel).length === 0 || linkGoods(site, to, channel).length === 0 ||
+      linked(site.id, from.id, channel) || linked(to.id, site.id, channel),
   );
-  if (corridors.length === 0) return { spliced: 0, cut: 0 };
-  const planned = sites.map((s) => ({
-    ...(structureById(state, s.id) ?? newStructure(s.id, s.kind, s.hex)), hex: s.hex,
-  }));
-  const structures = [...planned, newStructure(state.nextId, kind, hex)];
-  const { spliced, cut } = resolveCrossings({ ...state, nextId: state.nextId + 1, structures, corridors });
-  return { spliced, cut };
+  if (!blocker) return undefined;
+  const name = (s: Keeps & { hex: Axial }) => `${nameOf(s)} (${s.hex.q},${s.hex.r})`;
+  const way = `${name(blocker.from)} → ${name(blocker.to)}`;
+  return blocker.ordered ? `Cancel the link ${way} first` : `Unlink ${way} first`;
 }
 
 const willBeClaimed = (state: SimState, hex: Axial, others: readonly Job[]): boolean =>
@@ -129,13 +138,16 @@ export const hasRoom = (state: SimState, hex: Axial, others: readonly Job[] = op
   !buildingAt(state, hex) &&
   !others.some((j) => (j.type === 'build' || j.type === 'relocate') && equals(j.hex, hex));
 
-function checkPlacement(state: SimState, hex: Axial, kind: StructureKind, others: readonly Job[]) {
+function checkPlacement(
+  state: SimState, hex: Axial, site: Keeps & { id: number }, others: readonly Job[],
+): string | undefined {
+  const { kind } = site;
   const terrain = terrainAt(state.map, hex);
   if (!terrain) return 'Outside the region';
   if (!willBeClaimed(state, hex, others)) return 'Claim this hex first';
   if (!hasRoom(state, hex, others)) return 'This hex is taken';
   if (!allowsTerrain(kind, terrain.id)) return `Cannot stand on ${terrain.label}`;
-  return undefined;
+  return checkCrossings(state, hex, site, others);
 }
 
 const missingTech = (state: SimState, tech: TechId | undefined): string | undefined =>
@@ -149,8 +161,7 @@ export function packedStructures(state: SimState): ReadonlySet<number> {
   const moving = state.bots.flatMap(({ job }) => (job?.type === 'relocate' ? [job.structure] : []));
   const ready = state.jobs.flatMap((job) => {
     if (job.type !== 'relocate' || job.staged) return [];
-    const { kind } = structureById(state, job.structure)!;
-    const canStand = checkPlacement(state, job.hex, kind, []) === undefined;
+    const canStand = checkPlacement(state, job.hex, structureById(state, job.structure)!, []) === undefined;
     return canStand && isCovered(quoteJob(state, job, [])) ? [job.structure] : [];
   });
   return new Set([...moving, ...ready]);
@@ -239,7 +250,7 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
   },
 
   build: {
-    check: (state, { hex, kind }, others) => checkPlacement(state, hex, kind, others),
+    check: (state, job, others) => checkPlacement(state, job.hex, job, others),
     site: (_, { hex }) => hex,
     cost: (_, { kind }) => structureDef(kind).cost,
     ticks: (_, { kind }) => structureDef(kind).buildTicks,
@@ -254,7 +265,7 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       const structure = structureById(state, id);
       if (!structure) return 'That structure is gone';
       if (plannedMove(others, id)) return 'Already being moved';
-      return blockedByWaste(state, structure) ?? checkPlacement(state, hex, structure.kind, others);
+      return blockedByWaste(state, structure) ?? checkPlacement(state, hex, structure, others);
     },
     site: (_, { hex }) => hex,
     cost(state, job) {

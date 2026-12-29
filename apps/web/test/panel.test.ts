@@ -216,14 +216,15 @@ test('building on a corridor says beforehand what happens to it', () => {
   const detail = (label: string) =>
     describePanel(state, at(0, 0)).view!.actions.find((a) => a.label === label)!.detail;
   expect(detail('Storage Yard')).toBe('20 Scrap, 3.0 s, joins 1 corridor');
-  expect(detail('Exploration Depot')).toBe('20 Scrap, 4.0 s, cuts 1 corridor');
+  expect(detail('Exploration Depot')).toBe('Unlink Salvage Extractor (1,0) → Basic Smelter (-1,0) first');
+  expect(labels(state, at(0, 0))).toContainEqual(['Exploration Depot', false]);
   expect(describePanel(state, at(0, 1)).view!.actions.find((a) => a.label === 'Storage Yard')!.detail).toBe('20 Scrap, 3.0 s');
 });
 
 test('a cut is shown at both ends until it is dismissed', () => {
   const state = factory([['extractor', 1, 0]], []);
   const marked = { ...state, structures: state.structures.map((s) => ({ ...s, cutOff: s.id === 2 })) };
-  expect(describePanel(marked, at(1, 0)).view!.lines.join()).toMatch(/cut a corridor here/);
+  expect(describePanel(marked, at(1, 0)).view!.lines.join()).toMatch(/was cut/);
   expect(press(marked, at(1, 0), 'Hide the warning')).toEqual(state);
 });
 

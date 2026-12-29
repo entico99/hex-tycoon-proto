@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D24 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 to D24 are built; D19 is configuration only. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units. Two details are open, see "Open decisions". Ecology (D3, D8, D9) comes later.
+Marcin decided D1 to D24 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 to D24 are built; D19 is configuration only. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units. No detail is open. Ecology (D3, D8, D9) comes later.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -181,7 +181,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 ### D23. Storage Yard: one kind of goods
 
 - A Storage Yard stores one good. A new yard settles on the first good that arrives, from its oldest corridor. The first yard of a region stores Scrap.
-- It keeps that choice when it runs empty. The player can set another good, or clear the choice, once the yard holds nothing else. **TBD 1** below.
+- It keeps that choice when it runs empty. The player can set another good, or clear the choice, once the yard holds nothing else. So a yard never mixes goods by choice.
 - A corridor that could carry nothing because of this is refused, with the reason. An existing one stops and says why.
 - Refunds go to the yard for that good, then to a yard that is still free, then to the oldest yard. So a yard can hold a little of another good. It can be spent or sent on, and no corridor adds to it.
 - A yard for several goods is a later, higher tier (Parking Lot).
@@ -191,11 +191,12 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 
 - A corridor is a straight line. It crosses the hexes whose inside it runs through. A line that only follows an edge crosses neither hex.
 - A building placed or moved onto a corridor joins it if goods can pass: `A -> B` becomes `A -> C` and `C -> B`. Both halves keep direction and tier. The length stays the same, so nothing is paid or refunded, and what was paid is divided by length.
-- If goods cannot pass there, for example at a depot, the corridor is cut. Its price comes back in full, and both ends show a warning until they are linked again or the player hides it. **TBD 2** below.
-- The build button says beforehand how many corridors it joins or cuts.
+- If goods cannot pass there, for example at a depot, the building or the move is refused until the player unlinks the corridor. The button names the corridor. Nothing the player builds ever cuts one.
+- The build button says beforehand how many corridors it joins.
+- If a yard settles on another good while the building goes up, the corridor is still joined, and the half that no longer fits stops and says why.
 - If joining would double a corridor, the better tier stays and the other is refunded.
 - A new corridor, or one that a move would drag along, cannot be ordered across a building that is there or planned.
-- Order is fixed: oldest corridor first, then the nearest building on its way. Older saves are cleared the same way when they load.
+- Order is fixed: oldest corridor first, then the nearest building on its way. Older saves are cleared the same way when they load. A corridor there that cannot be joined is cut: its price comes back in full, and both ends show a warning until they are linked again or the player hides it.
 
 ## Phase 1 rules and numbers
 
@@ -248,15 +249,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 
 New ones go here, marked TBD, with two options and a recommendation. The option that is built stays until Marcin decides.
 
-### TBD 1. Changing what a yard stores (D23)
-
-- **A. Only when it is empty** (built, recommended). A yard never mixes goods by choice. The player has to spend the old goods or send them on first.
-- **B. At any time.** Old goods stay until they are used, and only the new good comes in. Quicker, but a yard can then hold two goods for a long time.
-
-### TBD 2. A building that cannot join the corridor it is placed on (D24)
-
-- **A. Build it and cut the corridor** (built, recommended). Full refund, a warning at both ends, and the button says so beforehand. Building is never blocked.
-- **B. Refuse the building** until the player unlinks the corridor. Nothing is ever cut, but it takes more taps, above all in a dense base.
+None at the moment.
 
 ## Parked for v2 and Phases 2 to 3
 
