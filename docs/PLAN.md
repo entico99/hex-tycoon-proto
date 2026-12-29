@@ -1,6 +1,6 @@
 # Plan
 
-## List 1: Phase 0, skeleton and guardrails (current)
+## List 1: Phase 0, skeleton and guardrails (complete)
 
 Exit criteria:
 
@@ -11,13 +11,15 @@ Exit criteria:
 - [x] The PWA builds, works offline, and shows hex chunks, coordinates and the bot polygon with pan and zoom
 - [x] Capacitor config for iOS and Android
 
-Phase 0 stops here. The scope of Phase 1 is Marcin's to set, and it needs D1 and D2 from `SPEC_V1.md` first.
+Phase 0 stops here. Phase 1 has not started: its scope is Marcin's to set. D1 to D4 in `SPEC_V1.md` are decided; D5 to D10 are open, and each blocks only the work it names.
 
 ## List 2: Parking Lot (no code)
 
 - Buildings, recipes, production, inventories
-- Routes and conduits for any channel (needs D1)
-- Waste behaviour (needs D2) and ecology behaviour (needs D3)
+- Nodes, corridors, corridor tiers and merge/split (D1 decided; needs D5, D6 and D7)
+- Waste stalls and the overflow/venting warning flag (D2 decided; needs D10)
+- Ecology field, diffusion and drift (D3 decided; needs D8 and D9)
+- "Regional Charter" prestige and new-seed runs (after v1)
 - Builder bot movement, construction, salvage and legged animation
 - Sub-grid bunker factories
 - World generation, terrain types, saves in several slots, cloud saves
