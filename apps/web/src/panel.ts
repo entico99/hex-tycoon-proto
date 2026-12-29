@@ -1,6 +1,6 @@
 import {
   absorptionAt, applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
-  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, powerGrids, quoteJob,
+  distance, equals, funds, groundInTheWay, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, powerGrids, quoteJob,
   powerRange, reaches, refusedGoods, reportPower, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   stageOf, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
@@ -458,14 +458,14 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
       actions.add(`${next!.label} → ${name}`, upgrade, false, `Upgrade ordered: ${jobStatus(state, job)}`);
     } else if (next) actions.order(`${next.label} → ${name}`, upgrade);
     if (job) offerCancel(state, job, actions);
-    actions.command(`Unlink → ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
+    actions.command(`Unlink → ${name}`, { type: 'unlink', corridor: corridor.id }, unlinkHint(state, corridor));
   }
   for (const corridor of state.corridors.filter((c) => c.to === id)) {
     const name = structureName(state, corridor.from);
     describeCorridor(corridor, `← ${name}`);
     const job = upgradeOf(corridor);
     if (job) offerCancel(state, job, actions);
-    actions.command(`Unlink ← ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
+    actions.command(`Unlink ← ${name}`, { type: 'unlink', corridor: corridor.id }, unlinkHint(state, corridor));
   }
   const incoming = state.corridors.some((c) => c.to === id);
   for (const { resource, amount, etaMs } of clearances(state, structure)) {
@@ -478,6 +478,13 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   actions.add(`Move ${def.label}`, relocate, !waste, waste ?? 'Corridors come along');
   actions.command(`Remove ${def.label}`, { type: 'remove', structure: id }, 'Full refund');
   return lines;
+}
+
+/** A corridor from an older save may cross water, and could not be linked again (D34). */
+function unlinkHint(state: SimState, { from, to }: Corridor): string {
+  const [a, b] = [structureById(state, from)!, structureById(state, to)!];
+  const block = groundInTheWay(state.map, a.hex, b.hex);
+  return block?.ground === 'blocked' ? `Full refund. It crosses ${block.label}, so it cannot be linked again` : 'Full refund';
 }
 
 /** A block is a hex and its neighbours. */

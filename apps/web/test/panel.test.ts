@@ -428,3 +428,9 @@ test('the stock bar shows spendable goods and the EU bank in whole units', () =>
     { label: 'EU', value: '0' },
   ]);
 });
+
+test('a corridor over water from an older save warns that it cannot be linked again', () => {
+  const state = factory([['smelter', -1, 1], ['yard', -3, 1], ['yard', -1, 0]], [[2, 3], [2, 4]]);
+  const unlink = describePanel(state, at(-1, 1)).view!.actions.filter((a) => a.label.startsWith('Unlink')).map((a) => a.detail);
+  expect(unlink).toEqual(['Full refund. It crosses Water, so it cannot be linked again', 'Full refund']);
+});

@@ -82,7 +82,8 @@ After these: the Supply Depot (D32), then the research tree.
 - Supply Depot and higher storage tiers (D32)
 - In and out sides that set themselves (D33)
 - Haul and dispatch queues for the robot (D31)
-- Drilling for water. Visible water tiles come first.
+- Drilling for water
+- Bridged or floating corridors across water, as a researched unlock (D34)
 - Buildings on several hexes, in the distant future
 - Plain junction nodes: today only structures merge and split
 - More effects of ecology, beyond waste absorption

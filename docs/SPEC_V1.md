@@ -274,6 +274,12 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - A Water Pump stands on land next to water that the player has seen. This is checked when it is ordered, built, moved or copied. A refusal never gives away water in the fog.
 - Every region opens with two water tiles in sight, beside land that the base core powers (D30). So a first pump always has a place. The first 7 hexes are always dry.
 - The rest of the water, 8% of a region (a placeholder), fills the lowest basins of the Basalt Rock. It is walked and priced like that rock, and can be claimed like any land. So a lake never walls off what lies behind it.
+- Corridors are physical, so a new one cannot cross water (Marcin, 2026-12-29). The order is refused and names the water tile. The same goes for a move that would drag a corridor over water, whether the corridor stands or is only ordered.
+- A corridor may run along the shore, on the edge between water and land. Between two water tiles it counts as crossing.
+- A corridor cannot cross unexplored land either, whatever lies there. Otherwise it could run over water nobody knew of, or a refusal could give water away. The button says which hex to explore first.
+- Corridors in older saves that cross water stay. They work, can be upgraded and can be unlinked for a full refund, but not linked again. The Unlink button says so.
+- The robot still walks through water, at the pace of rock.
+- Bridges and floating corridors are a later unlock (Parking Lot).
 - An older save gets water only where the player has not looked yet. Pumps that already stand run on where they are. A pump that was ordered or planned in a place without water is dropped, and its price comes back.
 - Drilling for water is in the Parking Lot.
 
@@ -343,10 +349,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 
 New ones go here, marked TBD, with two options and a recommendation. The option that is built stays until Marcin decides.
 
-**TBD 1. May corridors cross water?** Waiting for Marcin. Option A is built.
-
-- A (recommended): yes, like any land, at the normal price per hex. Water only limits where buildings stand.
-- B: no. A link across water is refused, and corridors in older saves stay as they are. Corridors are straight lines, so a lake would force detours through yards.
+None at the moment.
 
 ## Parked for v2 and Phase 3
 

@@ -1,7 +1,7 @@
 import { linkGoods, type Keeps } from './accepts.ts';
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, corridorCost, sharedResources } from './corridors.ts';
-import { firstInTheWay, resolveCrossings } from './crossings.ts';
+import { firstInTheWay, groundInTheWay, resolveCrossings } from './crossings.ts';
 import { credit, funds, pay, refund } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { JOB_BASE_TICKS, JOB_PERCENT, TOOL_TIERS, toolTicks } from './fleet.ts';
@@ -80,6 +80,16 @@ const sitesOf = (state: SimState, others: readonly Job[]) =>
 
 const nameOf = ({ kind }: Keeps): string => structureDef(kind).label;
 
+/** Why the ground between two hexes takes no new corridor. Those that stand already stay. */
+function groundReason(state: SimState, from: Axial, to: Axial): string | undefined {
+  const block = groundInTheWay(state.map, from, to);
+  if (!block) return undefined;
+  const at = `(${block.hex.q},${block.hex.r})`;
+  return block.ground === 'fog'
+    ? `Explore ${at} first: a corridor would cross it`
+    : `Corridors cannot cross ${block.label} ${at}`;
+}
+
 /**
  * Reasons to refuse an order that would be fine later on. A job already in the queue is never
  * dropped for these: its corridor then shows what stops it.
@@ -92,15 +102,18 @@ export function checkOrder(state: SimState, job: Job, others: readonly Job[]): s
       return `This ${nameOf(site)} stores only ${resourceDef(good).label}`;
     }
     const blocker = firstInTheWay(from.hex, to.hex, sitesOf(state, others));
-    return blocker && `${nameOf(blocker)} is in the way`;
+    return blocker ? `${nameOf(blocker)} is in the way` : groundReason(state, from.hex, to.hex);
   }
   if (job.type !== 'relocate') return undefined;
   const sites = sitesOf(state, [...others, job]);
   const at = new Map(sites.map((s) => [s.id, s.hex]));
-  for (const { from, to } of state.corridors) {
+  const links = others.filter((j) => j.type === 'link');
+  for (const { from, to } of [...state.corridors, ...links]) {
     if (from !== job.structure && to !== job.structure) continue;
     const blocker = firstInTheWay(at.get(from)!, at.get(to)!, sites);
     if (blocker) return `${nameOf(blocker)} would be in the way of a corridor`;
+    const ground = groundReason(state, at.get(from)!, at.get(to)!);
+    if (ground) return ground;
   }
   return undefined;
 }
