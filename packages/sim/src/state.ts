@@ -3,12 +3,15 @@ import type { ChunkCoord } from './chunk.ts';
 import type { Axial } from './hex.ts';
 import type { Amounts } from './resources.ts';
 import type { StructureKind } from './structures.ts';
+import type { TechId } from './techs.ts';
 
 /** A chunk of the map. Each string holds one character per hex, in localIndex order. */
 export interface MapChunk extends ChunkCoord {
   /** TerrainDef.code */
   readonly terrain: string;
-  /** '1' once seen. Everything else is under fog of war. */
+  /** DepositDef.code, or NO_DEPOSIT. Read it through `survey`, which knows what is unreadable. */
+  readonly deposits: string;
+  /** '0' under fog of war, '1' seen, '2' seen but unreadable (D16). */
   readonly seen: string;
   /** '1' if the hex belongs to the player. */
   readonly claimed: string;
@@ -28,6 +31,8 @@ export interface Structure {
   readonly hex: Axial;
   /** Micro-units held, one entry per slot. */
   readonly stock: Amounts;
+  /** Micro-units it was bought for. Returned when it is removed, whatever the price is by then. */
+  readonly paid: Amounts;
   /** Telemetry from the last tick. Nothing in the sim reads it. */
   readonly status: StructureStatus;
   /** Share of full speed in the last tick, 0 to 1000. */
@@ -89,4 +94,6 @@ export interface SimState {
   /** In id order. */
   readonly corridors: readonly Corridor[];
   readonly bot: Bot;
+  /** Unlocked technologies. */
+  readonly techs: readonly TechId[];
 }

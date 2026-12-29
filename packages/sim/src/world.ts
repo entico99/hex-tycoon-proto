@@ -1,9 +1,11 @@
 import { assertChunkSize, chunkHexes, chunkOf, localIndex, type ChunkCoord } from './chunk.ts';
+import { depositByCode, generateDeposits } from './deposits.ts';
 import { add, distance, equals, neighbors, type Axial } from './hex.ts';
 import { mix32 } from './prng.ts';
 import { UNIT, type Amounts } from './resources.ts';
 import type { GameMap, MapChunk, SimState, Structure } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
+import type { TechId } from './techs.ts';
 import { terrainByCode, TERRAINS, type TerrainId } from './terrain.ts';
 
 export interface MapConfig {
@@ -17,6 +19,9 @@ export const DEFAULT_MAP: MapConfig = { chunkSize: 8, chunkRadius: 1 };
 /** Seen around the bot as it walks, and around land when it is claimed. */
 export const BOT_SIGHT = 1;
 export const CLAIM_SIGHT = 2;
+
+/** The first beacon. Distance for the cost of expansion counts from here. */
+export const ORIGIN: Axial = { q: 0, r: 0 };
 
 /** The same opening on every seed, so every region can be played. */
 const START = {
@@ -38,10 +43,9 @@ const START = {
 export const START_SEEN = 1 + 3 * START.sight * (START.sight + 1);
 
 export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP): SimState {
-  const origin: Axial = { q: 0, r: 0 };
   let map = generateMap(seed, config);
-  map = setWithin(map, origin, START.claimRadius, 'claimed');
-  map = setWithin(map, origin, START.sight, 'seen');
+  map = setWithin(map, ORIGIN, START.claimRadius, (m, h) => setAt(m, h, 'claimed', '1'));
+  map = reveal(map, ORIGIN, START.sight, []);
   const structures = START.structures.map(({ kind, hex, units }, i) =>
     newStructure(i + 1, kind, hex, units),
   );
@@ -52,7 +56,8 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
     map,
     structures,
     corridors: [],
-    bot: { hex: origin, next: null, stepMs: 0, tasks: [] },
+    bot: { hex: ORIGIN, next: null, stepMs: 0, tasks: [] },
+    techs: [],
   };
 }
 
@@ -61,11 +66,12 @@ export function newStructure(
   kind: StructureKind,
   hex: Axial,
   units: Amounts = {},
+  paid: Amounts = {},
 ): Structure {
   const stock = Object.fromEntries(
     structureDef(kind).slots.map((s) => [s.resource, (units[s.resource] ?? 0) * UNIT]),
   );
-  return { id, kind, hex, stock, status: 'idle', speed: 0, venting: false };
+  return { id, kind, hex, stock, paid, status: 'idle', speed: 0, venting: false };
 }
 
 function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameMap {
@@ -99,11 +105,12 @@ function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameM
     from = to;
   }
 
+  const deposits = generateDeposits(seed, { chunkSize, chunks: coords }, ORIGIN);
   const blank = '0'.repeat(chunkSize * chunkSize);
   let map: GameMap = {
     chunkSize,
     chunks: coords.map((coord, c) => ({
-      ...coord, terrain: codes[c]!.join(''), seen: blank, claimed: blank,
+      ...coord, terrain: codes[c]!.join(''), deposits: deposits[c]!, seen: blank, claimed: blank,
     })),
   };
   const scrap = TERRAINS.find((t) => t.id === 'scrap')!.code;
@@ -111,7 +118,7 @@ function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameM
   return map;
 }
 
-type Layer = 'terrain' | 'seen' | 'claimed';
+type Layer = 'terrain' | 'deposits' | 'seen' | 'claimed';
 
 const chunkAt = (map: GameMap, hex: Axial): MapChunk | undefined => {
   const { cq, cr } = chunkOf(hex, map.chunkSize);
@@ -131,32 +138,84 @@ function setAt(map: GameMap, hex: Axial, layer: Layer, char: string): GameMap {
   return { ...map, chunks: map.chunks.map((c) => (c === chunk ? changed : c)) };
 }
 
-function setWithin(map: GameMap, center: Axial, radius: number, layer: 'seen' | 'claimed'): GameMap {
+function setWithin(
+  map: GameMap,
+  center: Axial,
+  radius: number,
+  change: (map: GameMap, hex: Axial) => GameMap,
+): GameMap {
   for (let dq = -radius; dq <= radius; dq++) {
     for (let dr = -radius; dr <= radius; dr++) {
       const hex = add(center, { q: dq, r: dr });
-      if (distance(center, hex) <= radius) map = setAt(map, hex, layer, '1');
+      if (distance(center, hex) <= radius) map = change(map, hex);
     }
   }
   return map;
 }
 
-export const reveal = (map: GameMap, center: Axial, radius: number): GameMap =>
-  setWithin(map, center, radius, 'seen');
+const FOG = '0';
+const SEEN = '1';
+const UNREADABLE = '2';
 
-export const claimHex = (map: GameMap, hex: Axial): GameMap =>
-  reveal(setAt(map, hex, 'claimed', '1'), hex, CLAIM_SIGHT);
+/**
+ * Scans the hexes around a point. A deposit whose technology is missing stays unreadable until
+ * it is scanned again with that technology. Nothing that was read is ever forgotten.
+ */
+export const reveal = (
+  map: GameMap,
+  center: Axial,
+  radius: number,
+  techs: readonly TechId[],
+): GameMap =>
+  setWithin(map, center, radius, (m, hex) => {
+    const deposit = depositAt(m, hex);
+    if (layerAt(m, hex, 'seen') === SEEN) return m;
+    return setAt(m, hex, 'seen', deposit && !techs.includes(deposit.tech) ? UNREADABLE : SEEN);
+  });
 
-export const countHexes = (map: GameMap, layer: 'seen' | 'claimed'): number =>
-  map.chunks.reduce((sum, chunk) => sum + chunk[layer].split('1').length - 1, 0);
+export const claimHex = (map: GameMap, hex: Axial, techs: readonly TechId[]): GameMap =>
+  reveal(setAt(map, hex, 'claimed', '1'), hex, CLAIM_SIGHT, techs);
+
+/** Every hex of the region, chunk by chunk. */
+export const hexesOf = (map: GameMap): Axial[] =>
+  map.chunks.flatMap((chunk) => chunkHexes(chunk, map.chunkSize));
+
+/** Hexes out of the fog, readable or not. */
+export const countSeen = (map: GameMap): number =>
+  map.chunks.reduce((sum, c) => sum + c.seen.length - (c.seen.split(FOG).length - 1), 0);
 
 export const inMap = (map: GameMap, hex: Axial): boolean => chunkAt(map, hex) !== undefined;
-export const isSeen = (map: GameMap, hex: Axial): boolean => layerAt(map, hex, 'seen') === '1';
+export const isSeen = (map: GameMap, hex: Axial): boolean =>
+  (layerAt(map, hex, 'seen') ?? FOG) !== FOG;
 export const isClaimed = (map: GameMap, hex: Axial): boolean => layerAt(map, hex, 'claimed') === '1';
 
 /** Terrain of a hex, or undefined outside the map. */
 export const terrainAt = (map: GameMap, hex: Axial) =>
   terrainByCode(layerAt(map, hex, 'terrain') ?? '');
+
+/** What lies under a hex, whether or not the player can read it. */
+export const depositAt = (map: GameMap, hex: Axial) =>
+  depositByCode(layerAt(map, hex, 'deposits') ?? '');
+
+/** What the player knows about a hex. Anything shown to the player must come from here. */
+export type Survey =
+  | { readonly kind: 'outside' }
+  | { readonly kind: 'fog' }
+  | { readonly kind: 'unreadable' }
+  | {
+      readonly kind: 'known';
+      readonly terrain: NonNullable<ReturnType<typeof terrainAt>>;
+      readonly deposit: ReturnType<typeof depositAt>;
+    };
+
+export function survey(map: GameMap, hex: Axial): Survey {
+  const terrain = terrainAt(map, hex);
+  if (!terrain) return { kind: 'outside' };
+  const seen = layerAt(map, hex, 'seen');
+  if (seen === FOG) return { kind: 'fog' };
+  if (seen === UNREADABLE) return { kind: 'unreadable' };
+  return { kind: 'known', terrain, deposit: depositAt(map, hex) };
+}
 
 export const allowsTerrain = (kind: StructureKind, terrain: TerrainId): boolean =>
   structureDef(kind).terrain?.includes(terrain) ?? true;

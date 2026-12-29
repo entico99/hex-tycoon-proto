@@ -1,14 +1,15 @@
-import { claimCost } from './claims.ts';
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
+import { claimCost, distanceTechs, structureCost } from './expansion.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
 import {
   entries, resourceDef, scaleAmounts, sumAmounts, UNIT, type Amounts, type ResourceId,
 } from './resources.ts';
 import type { Corridor, SimState, Structure, Task } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
+import { techLabel } from './techs.ts';
 import {
-  allowsTerrain, inMap, isClaimed, isSeen, sharesHex, structureById, structuresAt, terrainAt,
+  allowsTerrain, inMap, isClaimed, sharesHex, structureById, structuresAt, survey, terrainAt,
 } from './world.ts';
 
 /** Everything a player can do. Commands run between ticks. */
@@ -28,6 +29,9 @@ export type CommandResult =
   | { readonly ok: false; readonly reason: string };
 
 export const CLAIM_MS = 2000;
+
+/** All a player is told about a gated deposit: neither what it is, nor what would read it (D16). */
+export const UNREADABLE_SIGNAL = 'Unreadable Signal';
 
 const ok = (state: SimState): CommandResult => ({ ok: true, state });
 const refuse = (reason: string): CommandResult => ({ ok: false, reason });
@@ -132,15 +136,16 @@ const HANDLERS: Handlers = {
     if (!isClaimed(state.map, hex)) return refuse('Claim this hex first');
     if (!hasRoomFor(state, hex, kind)) return refuse('This hex is taken');
     if (!allowsTerrain(kind, terrain.id)) return refuse(`Cannot stand on ${terrain.label}`);
-    const { cost, buildMs } = structureDef(kind);
-    return order(state, { type: 'build', hex, kind, workMs: buildMs }, cost);
+    const job = { type: 'build', hex, kind, workMs: structureDef(kind).buildMs } as const;
+    return order(state, job, structureCost(state.map, kind, hex));
   },
 
   claim(state, { hex }) {
-    const terrain = terrainAt(state.map, hex);
-    if (!terrain) return refuse('Outside the region');
+    const { kind } = survey(state.map, hex);
+    if (kind === 'outside') return refuse('Outside the region');
     if (isClaimed(state.map, hex)) return refuse('Already yours');
-    if (!isSeen(state.map, hex)) return refuse('Not explored yet');
+    if (kind === 'fog') return refuse('Not explored yet');
+    if (kind === 'unreadable') return refuse(UNREADABLE_SIGNAL);
     if (state.bot.tasks.some((t) => t.type === 'claim' && equals(t.hex, hex))) {
       return refuse('Already being claimed');
     }
@@ -149,6 +154,8 @@ const HANDLERS: Handlers = {
       (s) => distance(s.hex, hex) <= (structureDef(s.kind).claimRange ?? -1),
     );
     if (!inRange) return refuse('Too far from a Claim Beacon');
+    const missing = distanceTechs(hex).find((g) => g.enforced && !state.techs.includes(g.tech));
+    if (missing) return refuse(`Needs ${techLabel(missing.tech)}`);
     return order(state, { type: 'claim', hex, kind: null, workMs: CLAIM_MS }, claimCost(state.map, hex));
   },
 
@@ -220,7 +227,7 @@ const HANDLERS: Handlers = {
       credit(
         { ...state, structures, corridors },
         sumAmounts(
-          scaleAmounts(structureDef(structure.kind).cost, UNIT),
+          structure.paid,
           structure.stock,
           ...attached.map((c) => corridorValue(state, c)),
         ),

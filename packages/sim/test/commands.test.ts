@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, CLAIM_PRICING, claimCost, claimGrowth, clearances, reveal, structureById, structureDef, TERRAINS, createInitialState, DIRECTIONS, distance, equals, funds, isClaimed, isSeen,
+  applyCommand, claimCost, clearances, reveal, structureById, structureCost, createInitialState, DIRECTIONS, distance, equals, funds, isClaimed, isSeen,
   neighbors, buildingAt, terrainAt, tick, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState } from '../src/index.ts';
@@ -151,29 +151,19 @@ test('a processor in use is blocked too, a building that made no waste is not', 
   expect(applyCommand(s, { type: 'remove', structure: 3 }).ok).toBe(true);
 });
 
-test('claim price: terrain times growth per revealed hex, up to a cap', () => {
-  const { map } = rich();
-  expect(claimGrowth(map)).toBe(100);
-  const percent = terrainAt(map, NEXT_DOOR)!.claimPercent;
-  expect(claimCost(map, NEXT_DOOR)).toEqual({ metal: Math.ceil(percent / 10) });
-
-  const scouted = reveal(map, { q: 5, r: 0 }, 1);
-  const added = [{ q: 5, r: 0 }, ...neighbors({ q: 5, r: 0 })].filter((h) => !isSeen(map, h)).length;
-  expect(added).toBeGreaterThan(0);
-  expect(claimGrowth(scouted)).toBe(100 + added * CLAIM_PRICING.growthPercent);
-
-  const everything = reveal(map, HOME, 40);
-  expect(claimGrowth(everything)).toBe(CLAIM_PRICING.maxPercent);
-  const capped = Math.ceil((percent * CLAIM_PRICING.maxPercent) / 1000);
-  expect(claimCost(everything, NEXT_DOOR)).toEqual({ metal: capped });
-  expect(claimGrowth(everything, { ...CLAIM_PRICING, counts: 'claimed', free: 7 })).toBe(100);
+test('a beacon refunds what was paid for it, even after prices rose', () => {
+  const placed = run(play(rich(), { type: 'build', kind: 'beacon', hex: SCRAP }), 100);
+  const id = placed.structures.at(-1)!.id;
+  const later = { ...placed, map: reveal(placed.map, HOME, 40, []) };
+  expect(structureCost(later.map, 'beacon', SCRAP).metal).toBeGreaterThan(
+    structureCost(rich().map, 'beacon', SCRAP).metal!,
+  );
+  expect(funds(play(later, { type: 'remove', structure: id }))).toEqual(funds(rich()));
 });
 
-test('even the dearest claim fits in one yard', () => {
-  const room = structureDef('yard').slots.find((s) => s.resource === 'metal')!.capacity;
-  const dearest = Math.max(...TERRAINS.map((t) => t.claimPercent));
-  const price = (CLAIM_PRICING.base.metal! * dearest * CLAIM_PRICING.maxPercent) / 10_000;
-  expect(price).toBeLessThanOrEqual(room);
+test('what came free with the region refunds nothing', () => {
+  const s = createInitialState(SEED);
+  expect(funds(play(s, { type: 'remove', structure: 1 }))).toEqual(funds(s));
 });
 
 test('a refused or accepted command never changes its input', () => {

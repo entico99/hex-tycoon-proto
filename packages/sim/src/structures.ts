@@ -19,7 +19,7 @@ export interface Slot {
 export interface StructureDef {
   readonly id: string;
   readonly label: string;
-  /** Whole units, paid from storage when ordered. */
+  /** Whole units, paid from storage when ordered. EXPANSION.structures can replace it. */
   readonly cost: Amounts;
   readonly buildMs: number;
   /** Terrain it can stand on. Left out means any. */
@@ -92,7 +92,7 @@ export const STRUCTURES = [
   {
     id: 'beacon',
     label: 'Claim Beacon',
-    cost: { metal: 20 },
+    cost: {}, // priced by place, see EXPANSION.structures
     buildMs: 5000,
     slots: [],
     claimRange: 3,

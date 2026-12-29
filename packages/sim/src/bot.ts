@@ -6,13 +6,16 @@ import { BOT_SIGHT, claimHex, inMap, newStructure, reveal, terrainAt } from './w
 
 /** What happens when the bot finishes a task. */
 const FINISH: Readonly<Record<TaskType, (state: SimState, task: Task) => SimState>> = {
-  move: (state) => state,
-  claim: (state, task) => ({ ...state, map: claimHex(state.map, task.hex) }),
+  // Arriving is also a fresh scan, so a hex can be read again after a new technology.
+  move: (state, task) => ({
+    ...state, map: reveal(state.map, task.hex, BOT_SIGHT, state.techs),
+  }),
+  claim: (state, task) => ({ ...state, map: claimHex(state.map, task.hex, state.techs) }),
   build: (state, task) => ({
     ...state,
     nextId: state.nextId + 1,
-    map: reveal(state.map, task.hex, structureDef(task.kind!).claimRange ?? 0),
-    structures: [...state.structures, newStructure(state.nextId, task.kind!, task.hex)],
+    map: reveal(state.map, task.hex, structureDef(task.kind!).claimRange ?? 0, state.techs),
+    structures: [...state.structures, newStructure(state.nextId, task.kind!, task.hex, {}, task.paid)],
   }),
 };
 
@@ -38,7 +41,7 @@ export function runBot(state: SimState, dt: number, rng: Rng): SimState {
       left = stepMs - need;
       state = {
         ...state,
-        map: reveal(state.map, bot.next, BOT_SIGHT),
+        map: reveal(state.map, bot.next, BOT_SIGHT, state.techs),
         bot: { ...bot, hex: bot.next, next: null, stepMs: 0 },
       };
       continue;

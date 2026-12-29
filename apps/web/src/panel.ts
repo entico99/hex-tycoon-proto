@@ -1,7 +1,8 @@
 import {
-  applyCommand, buildingAt, CLAIM_MS, claimCost, claimGrowth, clearances, CORRIDOR_TIERS,
-  corridorCost, entries, equals, funds, hasRoomFor, isClaimed, isSeen, resourceDef, RESOURCES,
-  STRUCTURES, structureById, structureDef, structuresAt, terrainAt, UNIT,
+  applyCommand, buildingAt, CLAIM_MS, claimCost, clearances, CORRIDOR_TIERS,
+  corridorCost, entries, equals, funds, hasRoomFor, isClaimed, resourceDef, RESOURCES,
+  STRUCTURES, structureById, structureCost, structureDef, structuresAt, survey, UNIT,
+  UNREADABLE_SIGNAL,
   type Amounts, type Axial, type Command, type Corridor, type CorridorStatus, type SimState,
   type Structure, type StructureStatus, type Task,
 } from '@hex/sim';
@@ -159,8 +160,8 @@ export function describePanel(state: SimState, focus: Focus): Panel {
   }
 
   const { hex } = focus;
-  const terrain = hex && terrainAt(state.map, hex);
-  if (!hex || !terrain) return { view: null, intents: actions.intents };
+  const known = hex && survey(state.map, hex);
+  if (!hex || !known || known.kind === 'outside') return { view: null, intents: actions.intents };
 
   const tasks = state.bot.tasks.filter((t) => equals(t.hex, hex));
   const cancel = () => {
@@ -169,20 +170,28 @@ export function describePanel(state: SimState, focus: Focus): Panel {
     }
   };
   const move = () => actions.command('Send bot here', { type: 'move', hex });
-  const where = `${terrain.label} (${hex.q},${hex.r})`;
+  const at = `(${hex.q},${hex.r})`;
 
-  if (!isSeen(state.map, hex)) {
+  if (known.kind === 'fog') {
     cancel();
     move();
-    return panel(`Unexplored (${hex.q},${hex.r})`, ['Send the bot to see what is here.']);
+    return panel(`Unexplored ${at}`, ['Send the bot to see what is here.']);
   }
+  // Says nothing else on purpose: neither the deposit, nor what would read it (D16).
+  if (known.kind === 'unreadable') {
+    cancel();
+    move();
+    return panel(`${UNREADABLE_SIGNAL} ${at}`, []);
+  }
+  const ground = [known.terrain, known.deposit].flatMap((d) => (d ? [d.label] : [])).join(', ');
+  const where = `${ground} ${at}`;
   if (isClaimed(state.map, hex)) {
     const building = buildingAt(state, hex);
     const lines = structuresAt(state, hex).flatMap((s) => describeStructure(state, s, actions));
     cancel();
     for (const { id, label } of STRUCTURES) {
       if (!hasRoomFor(state, hex, id)) continue;
-      actions.command(label, { type: 'build', kind: id, hex }, `Build: ${price(structureDef(id).cost)}`);
+      actions.command(label, { type: 'build', kind: id, hex }, `Build: ${price(structureCost(state.map, id, hex))}`);
     }
     if (!building) move();
     return panel(building ? structureDef(building.kind).label : where, lines.length ? lines : ['Your land']);
@@ -196,8 +205,5 @@ export function describePanel(state: SimState, focus: Focus): Panel {
   );
   cancel();
   move();
-  return panel(where, [
-    'Unclaimed land',
-    `Claim price: ${claimGrowth(state.map)}% of the opening price. It rises as you reveal hexes.`,
-  ]);
+  return panel(where, ['Unclaimed land. The further from your start, the more it takes to claim.']);
 }

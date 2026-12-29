@@ -19,7 +19,8 @@ Exit criteria:
 - [x] Extractor, smelter, yard, waste processor and beacon, defined as data
 - [x] Corridors with one channel and three tiers; even split, overflow and even merge at structures
 - [x] Bottleneck, stall and venting telemetry; constant waste absorption
-- [x] Claim price grows with terrain and revealed hexes, up to a cap (D15)
+- [x] Expansion cost from distance, explored land and land type (D15)
+- [x] Deposits from the seed, shown as "Unreadable Signal" until their technology is known (D16)
 - [x] A building with waste cannot be removed; the panel shows what is left and for how long (D14)
 - [x] The loop plays: extract, smelt, store, spend to claim an adjacent hex
 - [x] Bot walks, builds and claims, deterministically
@@ -34,7 +35,10 @@ Phase 1 stops here. Phase 2 has not started.
 
 - Research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
-- Balance pass: the claim price curve (base, growth, cap, and whether revealed or claimed hexes count, D15) and all other placeholder numbers
+- Balance pass: the exact expansion curves, factors and caps (D15), deposit shares and limits (D16), and all other placeholder numbers
+- Phase 3: unlocking technologies, the late-game technology and item tables, manufactured products in expansion costs, and enforcing the distance gates (D15)
+- Long-horizon production and delivery goals for outer land (D15). Never wall-clock timers.
+- Mining deposits, and more deposit types (D16)
 - Recycling waste into something useful, and other recipes
 - Fluids and power
 - Plain junction nodes: today only structures merge and split

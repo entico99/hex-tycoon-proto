@@ -1,16 +1,18 @@
 import { CHANNELS } from './channels.ts';
 import { CORRIDOR_TIERS } from './corridors.ts';
 import type { Axial } from './hex.ts';
+import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
 import { isResourceId } from './resources.ts';
 import type {
   CorridorStatus, GameMap, SimState, StructureStatus, TaskType,
 } from './state.ts';
 import { isStructureKind, structureDef } from './structures.ts';
+import { isTechId } from './techs.ts';
 import { terrainByCode } from './terrain.ts';
-import { createInitialState, inMap } from './world.ts';
+import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -27,18 +29,69 @@ type Json = Record<string, unknown>;
 /** Upgrades a save from version N (its key) to N + 1. The runner updates `version`. */
 export type Migration = (save: Json) => Json;
 
+/**
+ * A save too old to hold a region. Migrations pass it through untouched, and once they are done
+ * it gets a new region from its seed. So no migration has to know how regions are made.
+ */
+interface NewRegion {
+  readonly newRegion: true;
+  readonly tick: unknown;
+  readonly elapsedMs: unknown;
+}
+
+const needsRegion = (state: unknown): state is NewRegion =>
+  isObject(state) && state['newRegion'] === true;
+
 /** Never edit a migration that has shipped. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
-  // Phase 0 saves held only a clock and an empty map, so they get a new region from their seed.
-  // This calls live code: before the state shape changes again, freeze what it returns today.
+  // Phase 0 saves held only a clock and an empty map.
   1: (save) => {
     const old = save['state'];
-    const seed = save['seed'];
-    if (!isObject(old) || !isUint32(seed)) throw new SaveError(DAMAGED);
+    if (!isObject(old)) throw new SaveError(DAMAGED);
     const { tick, elapsedMs } = old;
-    return { ...save, state: { ...createInitialState(seed), tick, elapsedMs } };
+    return { ...save, state: { newRegion: true, tick, elapsedMs } satisfies NewRegion };
+  },
+  // Adds deposits, what each structure was bought for, and technologies.
+  2: (save) => {
+    const { state, seed } = save;
+    if (needsRegion(state)) return save;
+    const map = isObject(state) ? state['map'] : undefined;
+    if (
+      !isObject(state) || !isUint32(seed) || !isObject(map) || !isChunkSize(map['chunkSize']) ||
+      !isListOf(map['chunks'], isChunkCoord) || !isListOf(state['structures'], isObject)
+    ) {
+      throw new SaveError(DAMAGED);
+    }
+    const chunks = map['chunks'];
+    const deposits = generateDeposits(seed, { chunkSize: map['chunkSize'], chunks }, ORIGIN);
+    return {
+      ...save,
+      state: {
+        ...state,
+        techs: [],
+        map: {
+          ...map,
+          // Land the player has already seen stays as it was.
+          chunks: chunks.map((chunk, c) => ({
+            ...chunk,
+            deposits: [...deposits[c]!]
+              .map((code, i) => (String(chunk['seen'])[i] === '0' ? code : NO_DEPOSIT))
+              .join(''),
+          })),
+        },
+        structures: state['structures'].map((s) => ({ ...s, paid: paidInVersion2(s) })),
+      },
+    };
   },
 };
+
+/** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
+function paidInVersion2({ id, kind }: Json): Json {
+  const prices: Record<string, Json> = {
+    smelter: { scrap: 30_000_000 }, yard: { scrap: 20_000_000 }, beacon: { metal: 20_000_000 },
+  };
+  return id === 1 || id === 2 ? {} : (prices[String(kind)] ?? {});
+}
 
 export class SaveError extends Error {
   override readonly name = 'SaveError';
@@ -60,7 +113,13 @@ export function deserialize(json: string): SaveFile {
   if (!isObject(raw) || raw['format'] !== SAVE_FORMAT) {
     throw new SaveError('This file is not a save from this game.');
   }
-  const save = migrate(raw);
+  let save = migrate(raw);
+  const { state, seed } = save;
+  if (needsRegion(state)) {
+    if (!isUint32(seed)) throw new SaveError(DAMAGED);
+    const { tick, elapsedMs } = state;
+    save = { ...save, state: { ...createInitialState(seed), tick, elapsedMs } };
+  }
   assertSave(save);
   return save;
 }
@@ -99,7 +158,7 @@ function assertSave(save: Json): asserts save is Json & SaveFile {
 
 function isState(state: unknown): state is SimState {
   if (!isObject(state)) return false;
-  const { map, structures, corridors, bot, nextId } = state;
+  const { map, structures, corridors, bot, nextId, techs } = state;
   if (!isCount(state['tick']) || !isCount(state['elapsedMs']) || !isCount(nextId)) return false;
   if (!isMap(map)) return false;
 
@@ -122,7 +181,7 @@ function isState(state: unknown): state is SimState {
       structureIds.add(s['id']);
       const { stock } = s;
       return (
-        isHex(s['hex']) && isAmounts(stock) &&
+        isHex(s['hex']) && isAmounts(stock) && isAmounts(s['paid']) &&
         structureDef(s['kind']).slots.every((slot) => stock[slot.resource] !== undefined) &&
         isKey(STRUCTURE_STATUS, s['status']) && isCount(s['speed']) &&
         typeof s['venting'] === 'boolean'
@@ -139,6 +198,7 @@ function isState(state: unknown): state is SimState {
         isCount(c['flow']) && isKey(CORRIDOR_STATUS, c['status'])
       );
     }) &&
+    isListOf(techs, isTechId) && new Set(techs).size === techs.length &&
     isObject(bot) && isHex(bot['hex']) &&
     (bot['next'] === null || isHex(bot['next'])) &&
     isCount(bot['stepMs']) && Array.isArray(bot['tasks']) &&
@@ -152,7 +212,7 @@ function isState(state: unknown): state is SimState {
 }
 
 function isMap(map: unknown): map is GameMap {
-  if (!isObject(map) || !isCount(map['chunkSize']) || map['chunkSize'] < 1) return false;
+  if (!isObject(map) || !isChunkSize(map['chunkSize'])) return false;
   const cells = map['chunkSize'] * map['chunkSize'];
   const isLayer = (text: unknown, valid: (char: string) => boolean) =>
     typeof text === 'string' && text.length === cells && [...text].every(valid);
@@ -161,12 +221,21 @@ function isMap(map: unknown): map is GameMap {
     Array.isArray(map['chunks']) &&
     map['chunks'].every(
       (c: unknown) =>
-        isObject(c) && isInteger(c['cq']) && isInteger(c['cr']) &&
+        isChunkCoord(c) &&
         isLayer(c['terrain'], (char) => terrainByCode(char) !== undefined) &&
-        isLayer(c['seen'], isFlag) && isLayer(c['claimed'], isFlag),
+        isLayer(c['deposits'], (char) => char === NO_DEPOSIT || depositByCode(char) !== undefined) &&
+        isLayer(c['seen'], (char) => isFlag(char) || char === '2') && isLayer(c['claimed'], isFlag),
     )
   );
 }
+
+const isChunkSize = (value: unknown): value is number => isCount(value) && value >= 1;
+
+const isChunkCoord = (value: unknown): value is Json & { cq: number; cr: number } =>
+  isObject(value) && isInteger(value['cq']) && isInteger(value['cr']);
+
+const isListOf = <T>(value: unknown, valid: (item: unknown) => item is T): value is T[] =>
+  Array.isArray(value) && value.every(valid);
 
 function isAmounts(value: unknown): value is Json {
   return isObject(value) && Object.entries(value).every(([id, n]) => isResourceId(id) && isCount(n));

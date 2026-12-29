@@ -1,6 +1,6 @@
 import {
-  chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, isSeen, neighbors,
-  sharesHex, structureDef, terrainAt,
+  chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, neighbors,
+  sharesHex, structureDef, survey, terrainAt,
   type Axial, type CorridorStatus, type SimState, type StructureKind, type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
@@ -14,6 +14,9 @@ import {
 export interface Theme {
   readonly background: string;
   readonly fog: string;
+  /** Hexes seen but not readable yet. */
+  readonly unreadable: string;
+  readonly unreadableMark: string;
   readonly terrain: Readonly<Record<TerrainId, string>>;
   readonly grid: string;
   readonly border: string;
@@ -30,6 +33,8 @@ export interface Theme {
 export const DEFAULT_THEME: Theme = {
   background: '#0d1011',
   fog: '#171c1e',
+  unreadable: '#2a2733',
+  unreadableMark: '#a493c9',
   terrain: { ash: '#444b47', scrap: '#6b5138', rock: '#2c3438' },
   grid: '#1b2122',
   border: '#6fc3b2',
@@ -94,8 +99,8 @@ export interface Renderer {
 interface Cell {
   readonly hex: Axial;
   readonly center: Point;
-  /** Undefined under fog of war. */
-  readonly terrain: TerrainId | undefined;
+  /** What the player may see here: a terrain, or why there is none. */
+  readonly ground: TerrainId | 'fog' | 'unreadable';
   /** Edges between claimed and unclaimed land. */
   readonly borders: readonly (readonly [Point, Point])[];
 }
@@ -103,11 +108,15 @@ interface Cell {
 const buildCells = (map: SimState['map']): Cell[] =>
   map.chunks.flatMap((chunk) =>
     chunkHexes(chunk, map.chunkSize).map((hex) => {
+      const known = survey(map, hex);
       const around = isClaimed(map, hex) ? neighbors(hex) : [];
       return {
         hex,
         center: hexToWorld(hex),
-        terrain: isSeen(map, hex) ? terrainAt(map, hex)!.id : undefined,
+        ground:
+          known.kind === 'known' ? known.terrain.id
+          : known.kind === 'unreadable' ? 'unreadable'
+          : 'fog',
         borders: around.flatMap((n, i) => (isClaimed(map, n) ? [] : [EDGES[i]!])),
       };
     }),
@@ -188,15 +197,35 @@ export function createRenderer(
   function drawMap(visible: readonly Cell[], detail: boolean, px: number) {
     ctx.lineWidth = 1;
     ctx.strokeStyle = theme.grid;
-    for (const { center, terrain } of visible) {
+    for (const { center, ground } of visible) {
       tracePolygon(center, HEX_CORNERS);
-      const fill = terrain ? theme.terrain[terrain] : theme.fog;
+      const fill =
+        ground === 'fog' ? theme.fog
+        : ground === 'unreadable' ? theme.unreadable
+        : theme.terrain[ground];
       ctx.fillStyle = fill;
       ctx.fill();
       // Without a grid, a stroke in the fill colour hides the seams between hexes.
       if (!detail) ctx.strokeStyle = fill;
       ctx.stroke();
     }
+    // Broken waves: something is there, but it cannot be read.
+    ctx.beginPath();
+    for (const { center, ground } of visible) {
+      if (ground !== 'unreadable') continue;
+      for (const y of [-7, 0, 7]) {
+        ctx.moveTo(center.x - 13, center.y + y);
+        for (let i = 1; i <= 6; i++) {
+          const [wx, wy] = [center.x - 13 + i * 4.3, center.y + y + (i % 2 ? -3 : 3)];
+          if (i === 3) ctx.moveTo(wx, wy);
+          else ctx.lineTo(wx, wy);
+        }
+      }
+    }
+    ctx.strokeStyle = theme.unreadableMark;
+    ctx.lineWidth = detail ? 2 : 3;
+    ctx.stroke();
+
     ctx.beginPath();
     for (const { center, borders } of visible) {
       for (const [a, b] of borders) {

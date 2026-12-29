@@ -1,5 +1,6 @@
 import {
-  applyCommand, buildingAt, createInitialState, newStructure, tick, type SimState,
+  applyCommand, buildingAt, createInitialState, depositAt, hexesOf, newStructure, reveal, tick,
+  type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { describePanel, linkTargets, stockItems } from '../src/panel.ts';
@@ -25,7 +26,7 @@ test('own land offers every structure, with a reason for each one that is not po
     { label: 'Basic Smelter', enabled: true, detail: 'Build: 30 Scrap' },
     { label: 'Storage Yard', enabled: true, detail: 'Build: 20 Scrap' },
     { label: 'Basic Waste Processor', enabled: true, detail: 'Build: Free' },
-    { label: 'Claim Beacon', enabled: false, detail: 'Needs 20 more Metal' },
+    { label: 'Claim Beacon', enabled: false, detail: 'Needs 30 more Metal' },
     { label: 'Send bot here' },
   ]);
 });
@@ -69,6 +70,17 @@ test('a building with waste shows what is left, for how long, and how to stop th
   expect(actions).toContainEqual(
     expect.objectContaining({ label: 'Remove Basic Smelter', enabled: false }),
   );
+});
+
+test('an unreadable signal shows its name and nothing that spoils it', () => {
+  const start = createInitialState(SEED);
+  const hex = hexesOf(start.map).find((h) => depositAt(start.map, h))!;
+  const state = { ...start, map: reveal(start.map, hex, 1, []) };
+  const { view } = describePanel(state, { hex, linkFrom: null });
+  expect(view).toMatchObject({
+    title: `Unreadable Signal (${hex.q},${hex.r})`, lines: [], actions: [{ label: 'Send bot here' }],
+  });
+  expect(JSON.stringify(view)).not.toMatch(/uranium|electricity|tech|metal|ash|scrap|rock/i);
 });
 
 test('the stock bar shows spendable goods in whole units', () => {
