@@ -53,7 +53,7 @@ export const DEFAULT_THEME: Theme = {
   selection: '#ffffff',
   structure: '#c9d2c8',
   structureOutline: '#171c1e',
-  corridor: { idle: '#87918b', flowing: '#8fd694', limited: '#f2b84b', blocked: '#ef7d6b' },
+  corridor: { idle: '#87918b', flowing: '#8fd694', limited: '#f2b84b', blocked: '#ef7d6b', filtered: '#a493c9' },
   warning: '#f2b84b',
   bot: '#d98a3d',
   botOutline: '#2a1a0c',
@@ -70,6 +70,7 @@ const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number]
   extractor: [[-0.42, -0.36], [0.42, -0.36], [0, 0.44]],
   smelter: [[-0.22, -0.42], [0.22, -0.42], [0.46, 0.36], [-0.46, 0.36]],
   yard: [[-0.4, -0.34], [0.4, -0.34], [0.4, 0.34], [-0.4, 0.34]],
+  depot: [[0, -0.46], [0.44, -0.1], [0.27, 0.4], [-0.27, 0.4], [-0.44, -0.1]],
   processor: [[-0.4, 0], [-0.2, -0.38], [0.2, -0.38], [0.4, 0], [0.2, 0.38], [-0.2, 0.38]],
 };
 

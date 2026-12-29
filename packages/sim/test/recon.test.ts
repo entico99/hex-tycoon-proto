@@ -16,7 +16,7 @@ const reachOf = (state: SimState, hex: Axial): number =>
 
 test('claiming shows the hex and its border, and nothing more', () => {
   const start = createInitialState(SEED);
-  const rich = { ...start, structures: base(['yard', { q: 0, r: -1 }, { metal: 200 }]).structures };
+  const rich = { ...start, expansion: { claims: 0, bankedEu: 1e9 } };
   const s = settle(play(rich, { type: 'claim', hex: east(2) }));
   for (const hex of hexesOf(s.map)) {
     // The bot walked there over land it could already see.

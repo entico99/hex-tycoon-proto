@@ -7,7 +7,7 @@ import { play, run } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 150156470;
+const GOLDEN = 2028611448;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {
@@ -35,6 +35,8 @@ function scenario(seed: number): SimState {
     { type: 'build', kind: 'yard', hex: { q: 2, r: 0 } },
     { type: 'relocate', structure: yard, hex: { q: 1, r: -1 } },
     { type: 'retool' },
+    { type: 'build', kind: 'depot', hex: { q: -1, r: 1 } },
+    { type: 'link', from: yard, to: s.nextId + 12 },
   );
 }
 
@@ -56,6 +58,8 @@ test('10,000 ticks give byte-identical output for the same seed', () => {
   expect(a.tick).toBe(TICKS + 200);
   expect(a.elapsedMs).toBe(a.tick * FIXED_STEP_MS);
   expect(a.structures.find((x) => x.kind === 'yard')!.stock.metal).toBeGreaterThan(0);
+  expect(a.expansion.claims).toBe(2);
+  expect(a.expansion.bankedEu).toBeGreaterThan(0);
 });
 
 test('10,000 ticks match the recorded result', () => {

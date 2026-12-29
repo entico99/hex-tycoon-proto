@@ -5,7 +5,7 @@ import {
   structureDef, tick, TOOL_TIERS, toolTicks, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, Job, SimState, StructureKind } from '../src/index.ts';
-import { base, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { banked, base, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -116,8 +116,8 @@ test('tools need materials, and the last tier needs a technology', () => {
 test('a job that waits for materials or land does not hold up the others', () => {
   const s = settle(
     play(
-      base(['yard', YARD, { scrap: 25 }]),
-      { type: 'claim', hex: { q: 2, r: 0 } }, // no metal
+      banked(base(['yard', YARD, { scrap: 25 }]), 0),
+      { type: 'claim', hex: { q: 2, r: 0 } }, // no EU
       build('yard', { q: 2, r: 0 }), // no land
       build('smelter', FREE), // too little scrap
       build('yard', NEAR), // possible
@@ -130,7 +130,7 @@ test('a job that waits for materials or land does not hold up the others', () =>
 
 test('every waiting job says what it waits for', () => {
   let s = play(
-    base(['yard', YARD, { scrap: 25, metal: 3 }]),
+    banked(base(['yard', YARD, { scrap: 25, metal: 3 }]), 15),
     build('yard', NEAR),
     { type: 'claim', hex: { q: 2, r: 0 } },
     build('extractor', { q: 1, r: 0 }),
@@ -141,7 +141,7 @@ test('every waiting job says what it waits for', () => {
   expect(s.jobs.map((j) => waitOf(s, j))).toEqual([
     {
       type: 'materials',
-      quote: { eu: 75, pays: { metal: 3 }, short: {}, shortEu: 60 },
+      quote: { eu: 75, fromBank: 15, pays: {}, short: {}, shortEu: 60 },
     },
     { type: 'next' },
     { type: 'earlier-job' },

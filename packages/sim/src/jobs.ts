@@ -1,7 +1,7 @@
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, corridorCost, sharedResources } from './corridors.ts';
-import { credit, funds, pay } from './economy.ts';
-import { claimEu, settle, strainOf, type Strain } from './expansion.ts';
+import { credit, funds, pay, refund } from './economy.ts';
+import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { JOB_BASE_TICKS, JOB_PERCENT, TOOL_TIERS, toolTicks } from './fleet.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
 import {
@@ -34,7 +34,7 @@ interface JobRule<J extends Job> {
   check(state: SimState, job: J, others: readonly Job[]): string | undefined;
   /** Where the bot has to stand. */
   site(state: SimState, job: J, others: readonly Job[]): Axial;
-  /** At today's prices, paid when the job starts: whole units, or EU that any goods can fill. */
+  /** At today's prices, paid when the job starts: whole units, or EU. */
   cost(state: SimState, job: J, others: readonly Job[]): Amounts | number;
   /** Base ticks, before job type and tools. */
   ticks(state: SimState, job: J, others: readonly Job[]): number;
@@ -168,7 +168,7 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     finish: (state, { hex }) => ({
       ...state,
       map: claimHex(state.map, hex, state.techs),
-      expansion: { claims: state.expansion.claims + 1 },
+      expansion: { ...state.expansion, claims: state.expansion.claims + 1 },
     }),
   },
 
@@ -302,11 +302,13 @@ export const checkJob = (state: SimState, job: Job, others: readonly Job[]): str
 export const jobSite = (state: SimState, job: Job, others = openJobs(state)): Axial =>
   ruleFor(job).site(state, job, others);
 
-/** What a job would take from storage if it started now. */
+/** What a job would take if it started now. */
 export interface Quote {
   /** The budget in EU, or null for a job with a fixed price. */
   readonly eu: number | null;
-  /** Whole units it takes. If EU are missing, all that storage can give. */
+  /** Whole EU it takes from the bank. */
+  readonly fromBank: number;
+  /** Whole units it takes from storage. */
   readonly pays: Amounts;
   /** Whole units that are missing from a fixed price. */
   readonly short: Amounts;
@@ -316,10 +318,10 @@ export interface Quote {
 export function quoteJob(state: SimState, job: Job, others = openJobs(state)): Quote {
   const cost = ruleFor(job).cost(state, job, others);
   if (typeof cost !== 'number') {
-    return { eu: null, pays: cost, short: shortfall(state, cost), shortEu: 0 };
+    return { eu: null, fromBank: 0, pays: cost, short: shortfall(state, cost), shortEu: 0 };
   }
-  const { pays, short } = settle(cost, funds(state));
-  return { eu: cost, pays, short: {}, shortEu: short };
+  const { fromBank, pays, short } = settle(cost, purseOf(state));
+  return { eu: cost, fromBank, pays, short: {}, shortEu: short };
 }
 
 const isCovered = ({ short, shortEu }: Quote): boolean =>
@@ -363,7 +365,7 @@ const isBusy = (state: SimState, job: Job): boolean =>
 /** Why a job in the queue has not started. */
 export type Wait =
   | { readonly type: 'planned' | 'next' | 'earlier-job' | 'other-bot' }
-  /** Storage does not hold the price yet. */
+  /** Storage or the bank does not hold the price yet. */
   | { readonly type: 'materials'; readonly quote: Quote }
   | { readonly type: 'blocked'; readonly reason: string };
 
@@ -391,8 +393,12 @@ export function startNextJob(state: SimState): { state: SimState; job: Job } | u
     const quote = quoteJob(state, job, []);
     if (!isCovered(quote)) continue;
     const paid = scaleAmounts(quote.pays, UNIT);
-    const after = pay(state, paid)!;
-    const started = { ...job, paid, remainingTicks: jobTicks(state, job, []) };
+    const paidEu = quote.fromBank * UNIT;
+    const { expansion } = state;
+    const after = {
+      ...pay(state, paid)!, expansion: { ...expansion, bankedEu: expansion.bankedEu - paidEu },
+    };
+    const started = { ...job, paid, paidEu, remainingTicks: jobTicks(state, job, []) };
     return { state: { ...after, jobs: state.jobs.filter((j) => j !== job) }, job: started };
   }
   return undefined;
@@ -417,17 +423,17 @@ export function pruneJobs(state: SimState): SimState {
   }
   if (open.length === 0) return state;
   const dropped = new Set(open.map((j) => j.id));
-  return credit(
+  return refund(
     {
       ...state,
       jobs: state.jobs.filter((j) => !dropped.has(j.id)),
       bots: state.bots.map((b) => (b.job && dropped.has(b.job.id) ? { ...b, job: null } : b)),
     },
-    sumAmounts(...open.map((j) => j.paid)),
+    open,
   );
 }
 
-/** A hex the player could claim next, and how its price sits with the stock. */
+/** A hex the player could claim next, and how its price sits with what there is. */
 export interface FrontierHex {
   readonly hex: Axial;
   readonly eu: number;
@@ -437,11 +443,11 @@ export interface FrontierHex {
 /** Everything that can be claimed now, or once claims in the queue are done. */
 export function claimFrontier(state: SimState): FrontierHex[] {
   const others = openJobs(state);
-  const held = funds(state);
-  const job = { id: 0, type: 'claim', staged: false, paid: FREE, remainingTicks: 0 } as const;
+  const purse = purseOf(state);
+  const job = { id: 0, type: 'claim', staged: false, paid: FREE, paidEu: 0, remainingTicks: 0 } as const;
   return hexesOf(state.map).flatMap((hex) => {
     if (checkJob(state, { ...job, hex }, others) !== undefined) return [];
     const eu = claimEu(state, hex);
-    return [{ hex, eu, strain: strainOf(settle(eu, held), held) }];
+    return [{ hex, eu, strain: strainOf(settle(eu, purse), purse) }];
   });
 }

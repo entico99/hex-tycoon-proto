@@ -1,7 +1,7 @@
 import type { ChannelId } from './channels.ts';
 import type { ChunkCoord } from './chunk.ts';
 import type { Axial } from './hex.ts';
-import type { Amounts } from './resources.ts';
+import type { Amounts, ResourceId } from './resources.ts';
 import type { StructureKind } from './structures.ts';
 import type { TechId } from './techs.ts';
 
@@ -33,6 +33,8 @@ export interface Structure {
   readonly stock: Amounts;
   /** Micro-units it was bought for. Returned when it is removed, whatever the price is by then. */
   readonly paid: Amounts;
+  /** Goods it could take but should not. Only a depot has a filter (D22). */
+  readonly refuses: readonly ResourceId[];
   /** Telemetry from the last tick. Nothing in the sim reads it. */
   readonly status: StructureStatus;
   /** Share of full speed in the last tick, 0 to 1000. */
@@ -41,8 +43,11 @@ export interface Structure {
   readonly venting: boolean;
 }
 
-/** `limited`: the corridor is the bottleneck. `blocked`: the far end has no room. */
-export type CorridorStatus = 'idle' | 'flowing' | 'limited' | 'blocked';
+/**
+ * `limited`: the corridor is the bottleneck. `blocked`: the far end has no room.
+ * `filtered`: the far end refuses what there is.
+ */
+export type CorridorStatus = 'idle' | 'flowing' | 'limited' | 'blocked' | 'filtered';
 
 /** One-way link between two structures. Never holds cargo: flow is a rate (D7). */
 export interface Corridor {
@@ -71,6 +76,8 @@ export type Job = {
   readonly staged: boolean;
   /** Micro-units paid when it started. Empty while it waits. */
   readonly paid: Amounts;
+  /** Micro-EU paid from the bank when it started. */
+  readonly paidEu: number;
   /** Work left, set when it starts. Zero while it waits. */
   readonly remainingTicks: number;
 } & (
@@ -118,11 +125,15 @@ export interface SimState {
   readonly jobs: readonly Job[];
   /** Index in TOOL_TIERS. */
   readonly tooling: number;
-  /**
-   * How many hexes the player has claimed since the start. This only ever goes up, so nothing
-   * the player does makes expansion cheaper again (D15).
-   */
-  readonly expansion: { readonly claims: number };
+  readonly expansion: {
+    /**
+     * How many hexes the player has claimed since the start. This only ever goes up, so nothing
+     * the player does makes expansion cheaper again (D15).
+     */
+    readonly claims: number;
+    /** Micro-EU in the bank, shared by the whole base. It does not depend on any depot (D22). */
+    readonly bankedEu: number;
+  };
   /** Unlocked technologies. */
   readonly techs: readonly TechId[];
 }

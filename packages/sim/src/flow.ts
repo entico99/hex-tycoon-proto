@@ -1,4 +1,5 @@
 import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
+import { reserveOf } from './eu.ts';
 import { UNIT, type ResourceId } from './resources.ts';
 import type { Corridor, CorridorStatus, Structure } from './state.ts';
 import { structureDef } from './structures.ts';
@@ -31,6 +32,9 @@ interface Lane {
   readonly corridor: number;
   readonly source: string;
   readonly target: string;
+  /** Micro-units it has to leave at the source: a yard never feeds its reserve to a depot. */
+  readonly reserve: number;
+  readonly refused: boolean;
 }
 
 const groupBy = (lanes: readonly Lane[], key: 'source' | 'target') => {
@@ -71,10 +75,17 @@ export function runCorridors(
   const capacity = corridors.map((c) => CORRIDOR_TIERS[c.tier]!.capacity * dt);
   const spare = [...capacity];
   const lanes: Lane[] = corridors.flatMap((c, corridor) =>
-    sharedResources(byId.get(c.from)!.kind, byId.get(c.to)!.kind, c.channel).map((resource) => ({
-      corridor, source: key(c.from, resource), target: key(c.to, resource),
-    })),
+    sharedResources(byId.get(c.from)!.kind, byId.get(c.to)!.kind, c.channel).map((resource) => {
+      const [from, to] = [byId.get(c.from)!, byId.get(c.to)!];
+      const guarded = structureDef(from.kind).bank && structureDef(to.kind).convertsToEu;
+      return {
+        corridor, source: key(c.from, resource), target: key(c.to, resource),
+        reserve: guarded ? reserveOf(resource) * UNIT : 0,
+        refused: to.refuses.includes(resource),
+      };
+    }),
   );
+  const offered = (l: Lane) => Math.max(0, available.get(l.source)! - l.reserve);
   const change = new Map<string, number>();
   const bump = (k: string, by: number) => change.set(k, (change.get(k) ?? 0) + by);
 
@@ -82,7 +93,7 @@ export function runCorridors(
   // so the lanes run out and the loop ends.
   for (;;) {
     const open = lanes.filter(
-      (l) => spare[l.corridor]! > 0 && available.get(l.source)! > 0 && room.get(l.target)! > 0,
+      (l) => !l.refused && spare[l.corridor]! > 0 && offered(l) > 0 && room.get(l.target)! > 0,
     );
     if (open.length === 0) break;
 
@@ -93,7 +104,7 @@ export function runCorridors(
     }
     const allowance = new Map<Lane, number>();
     for (const [corridor, group] of perCorridor) {
-      const shares = evenSplit(spare[corridor]!, group.map((l) => available.get(l.source)!));
+      const shares = evenSplit(spare[corridor]!, group.map(offered));
       group.forEach((lane, i) => allowance.set(lane, shares[i]!));
     }
     const offers = new Map<Lane, number>();
@@ -101,6 +112,11 @@ export function runCorridors(
       const limits = group.map((l) => Math.min(allowance.get(l)!, room.get(l.target)!));
       const shares = evenSplit(available.get(source)!, limits);
       group.forEach((lane, i) => offers.set(lane, shares[i]!));
+      // Several depots together may not take the reserve either.
+      const guarded = group.filter((l) => l.reserve > 0);
+      if (guarded.length === 0) continue;
+      const allowed = evenSplit(offered(guarded[0]!), guarded.map((l) => offers.get(l)!));
+      guarded.forEach((lane, i) => offers.set(lane, allowed[i]!));
     }
     let moved = 0;
     for (const [target, group] of groupBy(open, 'target')) {
@@ -127,10 +143,14 @@ export function runCorridors(
   });
   const movedCorridors = corridors.map((c, i): Corridor => {
     const own = lanes.filter((l) => l.corridor === i);
-    const waiting = own.filter((l) => available.get(l.source)! > 0);
+    const waiting = own.filter((l) => offered(l) > 0);
     const moved = capacity[i]! - spare[i]!;
     let status: CorridorStatus = moved > 0 ? 'flowing' : 'idle';
-    if (waiting.length > 0) status = spare[i] === 0 ? 'limited' : 'blocked';
+    if (waiting.length > 0) {
+      if (spare[i] === 0) status = 'limited';
+      else if (!waiting.every((l) => l.refused)) status = 'blocked';
+      else if (moved === 0) status = 'filtered';
+    }
     return { ...c, flow: Math.floor(moved / dt), status };
   });
   return { structures: movedStructures, corridors: movedCorridors };

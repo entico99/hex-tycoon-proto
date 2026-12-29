@@ -13,7 +13,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -179,6 +179,28 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // The EU bank starts empty. Goods stay in storage, where the player can send them to a depot.
+  6: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (
+      !isObject(state) || !isListOf(state['bots'], isObject) || !isListOf(state['jobs'], isObject) ||
+      !isListOf(state['structures'], isObject) || !isObject(state['expansion'])
+    ) {
+      throw new SaveError(DAMAGED);
+    }
+    const withEu = (job: unknown) => (isObject(job) ? { ...job, paidEu: 0 } : job);
+    return {
+      ...save,
+      state: {
+        ...state,
+        structures: state['structures'].map((s) => ({ ...s, refuses: [] })),
+        bots: state['bots'].map((b) => ({ ...b, job: withEu(b['job']) })),
+        jobs: state['jobs'].map(withEu),
+        expansion: { ...state['expansion'], bankedEu: 0 },
+      },
+    };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -256,7 +278,7 @@ const STRUCTURE_STATUS: Readonly<Record<StructureStatus, true>> = {
   idle: true, packed: true, running: true, 'short-input': true, 'output-full': true, 'waste-full': true,
 };
 const CORRIDOR_STATUS: Readonly<Record<CorridorStatus, true>> = {
-  idle: true, flowing: true, limited: true, blocked: true,
+  idle: true, flowing: true, limited: true, blocked: true, filtered: true,
 };
 
 type Check = (value: unknown) => boolean;
@@ -307,6 +329,7 @@ function isState(state: unknown): state is SimState {
       const { stock } = s;
       return (
         isHex(s['hex']) && isAmounts(stock) && isAmounts(s['paid']) &&
+        isListOf(s['refuses'], isResourceId) &&
         structureDef(s['kind']).slots.every((slot) => stock[slot.resource] !== undefined) &&
         isKey(STRUCTURE_STATUS, s['status']) && isCount(s['speed']) &&
         typeof s['venting'] === 'boolean'
@@ -324,7 +347,7 @@ function isState(state: unknown): state is SimState {
       );
     }) &&
     isListOf(techs, isTechId) && new Set(techs).size === techs.length &&
-    isObject(expansion) && isCount(expansion['claims']) &&
+    isObject(expansion) && isCount(expansion['claims']) && isCount(expansion['bankedEu']) &&
     isCount(tooling) && tooling < TOOL_TIERS.length &&
     isListOf(bots, isObject) && bots.length >= 1 && bots.length <= FLEET.maxBots &&
     bots.every(
@@ -350,7 +373,7 @@ function isState(state: unknown): state is SimState {
       (job) =>
         isNewId(job['id']) && isKey(JOB_FIELDS, job['type']) &&
         JOB_FIELDS[job['type'] as JobType](job, is) &&
-        typeof job['staged'] === 'boolean' && isAmounts(job['paid']) &&
+        typeof job['staged'] === 'boolean' && isAmounts(job['paid']) && isCount(job['paidEu']) &&
         isCount(job['remainingTicks']),
     );
   }

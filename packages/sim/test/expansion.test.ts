@@ -2,13 +2,13 @@ import { expect, test } from 'vitest';
 import {
   applyCommand, claimEu, claimFrontier, createInitialState, DEPOSIT_LIMITS, DEPOSITS, depositAt,
   distance, distanceBudget, equals, euOf, EXPANSION, funds, hexesOf, isClaimed, isSeen,
-  landFactor, neighbors, ORIGIN, quoteJob, reveal, structureDef, settle as settleEu, strainOf, survey,
+  landFactor, neighbors, ORIGIN, purseOf, quoteJob, reveal, structureDef, settle as settleEu, strainOf, survey,
   terrainAt, TERRAINS, UNIT, UNREADABLE_SIGNAL, volumeFactor,
 } from '../src/index.ts';
 import type {
-  Amounts, Axial, ExpansionConfig, GameMap, SimState, TerrainId,
+  Amounts, Axial, ExpansionConfig, GameMap, Purse, SimState, TerrainId,
 } from '../src/index.ts';
-import { base, ownAll, play, reasonFor, run, settle } from './helpers.ts';
+import { banked, base, ownAll, play, reasonFor, run, settle } from './helpers.ts';
 
 const SEEDS = [0, 1, 7, 42, 12345, 0xffffffff];
 const start = (seed = 7) => createInitialState(seed).map;
@@ -27,14 +27,17 @@ const flatMap = (id: TerrainId): GameMap => {
 };
 
 const flat = (id: TerrainId = 'ash', claims = 0): SimState => ({
-  ...createInitialState(7), map: flatMap(id), expansion: { claims },
+  ...createInitialState(7), map: flatMap(id), expansion: { claims, bankedEu: 0 },
 });
 
 /** Prices without a reserve, so that every unit counts. */
 const PLAIN: ExpansionConfig = {
   ...EXPANSION, values: EXPANSION.values.map(({ keep: _, ...value }) => value),
 };
-const fill = (eu: number, held: Amounts, config = PLAIN) => settleEu(eu, held, config);
+const fill = (eu: number, held: Amounts, config = PLAIN) => {
+  const { pays, short } = settleEu(eu, { bank: 0, held }, config);
+  return { pays, short };
+};
 const UNITS = (scrap: number, metal: number) => ({ scrap: scrap * UNIT, metal: metal * UNIT });
 
 // Layer 1: distance
@@ -93,7 +96,7 @@ test('land: the terrain scales the price, and a deposit scales it on top', () =>
   expect(landFactor({ ...createInitialState(7), map }, hex)).toBe((plain * DEPOSITS[0].claimPercent) / 100);
 });
 
-// Settlement
+// Settlement with goods, for when EXPANSION.storagePays is on (TBD 1)
 
 test('settlement: the most valuable goods go first, cheaper ones fill the rest', () => {
   expect(fill(52, UNITS(100, 100))).toEqual({ pays: { metal: 10, scrap: 2 }, short: 0 });
@@ -123,9 +126,9 @@ test('settlement: always covers a budget that the stock is worth, and wastes les
 
 test('settlement: a claim leaves enough scrap to build with, so nobody gets stuck', () => {
   const kept = structureDef('smelter').cost.scrap!;
-  expect(settleEu(50, UNITS(60, 0))).toEqual({ pays: { scrap: 60 - kept }, short: 50 - (60 - kept) });
-  expect(settleEu(50, UNITS(50 + kept, 0))).toEqual({ pays: { scrap: 50 }, short: 0 });
-  expect(settleEu(50, UNITS(10, 10))).toEqual({ pays: { metal: 10 }, short: 0 });
+  expect(settleEu(50, { bank: 0, held: UNITS(60, 0) })).toMatchObject({ pays: { scrap: 60 - kept }, short: 50 - (60 - kept) });
+  expect(settleEu(50, { bank: 0, held: UNITS(50 + kept, 0) })).toMatchObject({ pays: { scrap: 50 }, short: 0 });
+  expect(settleEu(50, { bank: 0, held: UNITS(10, 10) })).toMatchObject({ pays: { metal: 10 }, short: 0 });
 });
 
 test('settlement: a later product only needs a value', () => {
@@ -138,23 +141,42 @@ test('settlement: a later product only needs a value', () => {
   });
 });
 
-test('strain: a claim that takes half of the metal is heavy, a drain on scrap is not', () => {
-  const strain = (eu: number, held: Amounts) => strainOf(fill(eu, held), held);
-  expect(strain(50, UNITS(0, 21))).toBe('easy');
-  expect(strain(50, UNITS(0, 20))).toBe('heavy');
-  expect(strain(50, UNITS(50, 0))).toBe('easy');
-  expect(strain(50, UNITS(49, 0))).toBe('short');
+test('settlement: the bank goes first, and goods cover only what is missing', () => {
+  const purse = { bank: 40.9 * UNIT, held: UNITS(100, 1) };
+  expect(settleEu(50, purse, PLAIN)).toEqual({ fromBank: 40, pays: { metal: 1, scrap: 5 }, short: 0 });
+  expect(settleEu(30, purse, PLAIN)).toEqual({ fromBank: 30, pays: {}, short: 0 });
 });
 
-test('a claim takes a mix of goods when it starts, and gives the same back when cancelled', () => {
-  const owner = base(['yard', ORIGIN, { scrap: 200, metal: 6 }]);
+test('claims draw on the bank only, unless the config says otherwise', () => {
+  const state = banked(base(['yard', ORIGIN, { scrap: 200, metal: 200 }]), 20);
+  expect(EXPANSION.storagePays).toBe(false);
+  expect(purseOf(state)).toEqual({ bank: 20 * UNIT, held: {} });
+  expect(purseOf(state, { ...EXPANSION, storagePays: true }).held).toEqual(UNITS(200, 200));
+});
+
+test('strain: half of the bank, or half of the metal, is heavy', () => {
+  const strain = (eu: number, purse: Purse) => strainOf(settleEu(eu, purse, PLAIN), purse, PLAIN);
+  const bank = (eu: number) => ({ bank: eu * UNIT, held: {} });
+  expect([101, 100, 50, 49].map((eu) => strain(50, bank(eu)))).toEqual(['easy', 'heavy', 'heavy', 'short']);
+  expect(strain(50, { bank: 0, held: UNITS(0, 21) })).toBe('easy');
+  expect(strain(50, { bank: 0, held: UNITS(0, 20) })).toBe('heavy');
+  expect(strain(50, { bank: 0, held: UNITS(50, 0) })).toBe('easy');
+});
+
+test('a claim takes its EU in one go when it starts, and gives them back when cancelled', () => {
+  const owner = banked(base(['yard', ORIGIN, { scrap: 200, metal: 200 }]), 100);
   const hex = east(2);
   const eu = claimEu(owner, hex);
-  const started = run(play(owner, { type: 'claim', hex }), 1);
+  const ordered = play(owner, { type: 'claim', hex });
+  expect(ordered.expansion).toEqual(owner.expansion);
+  const started = run(ordered, 1);
   const job = started.bots[0]!.job!;
-  expect(job.paid).toEqual(UNITS(eu - 30, 6));
-  expect(funds(started)).toEqual(UNITS(200 - (eu - 30), 0));
-  expect(funds(play(started, { type: 'cancel', job: job.id }))).toEqual(funds(owner));
+  expect(job).toMatchObject({ paid: {}, paidEu: eu * UNIT });
+  expect(started.expansion.bankedEu).toBe((100 - eu) * UNIT);
+  expect(funds(started)).toEqual(funds(owner));
+  expect(play(started, { type: 'cancel', job: job.id }).expansion).toEqual(owner.expansion);
+  // Without enough EU it waits, whatever is in storage.
+  expect(run(banked(ordered, eu - 1), 5).jobs).toHaveLength(1);
 });
 
 test('the frontier is only land that can be claimed next', () => {

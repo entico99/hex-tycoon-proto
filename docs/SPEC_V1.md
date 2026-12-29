@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D21 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 and D21 are built; D19 is configuration only. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units. Two details are open, see "Open decisions". Ecology (D3, D8, D9) comes later.
+Marcin decided D1 to D22 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 to D22 are built; D19 is configuration only. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units. Two details are open, see "Open decisions". Ecology (D3, D8, D9) comes later.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -104,7 +104,7 @@ Marcin decided D1 to D21 on 2026-12-29. D1, D2, D4 to D7, D10 to D18, D20 and D2
 
 ### D15. Expansion cost: a budget in Exploration Units
 
-Every claim has a budget in Exploration Units (EU). Any mix of goods can fill it. Each good has an EU value, and goods that took more work are worth more. Three layers multiply:
+Every claim has a budget in Exploration Units (EU), paid from the EU bank that depots fill (D22). Goods that took more work are worth more EU. Three layers multiply:
 
 | Layer | Effect |
 |---|---|
@@ -113,11 +113,9 @@ Every claim has a budget in Exploration Units (EU). Any mix of goods can fill it
 | 3. Land and deposit | A multiplier per terrain and deposit. A deposit can also need a technology (D16) |
 
 - Nothing demands a certain good or technology. Far land simply has a large budget, which is easier to fill with better goods. The earlier technology gate by distance is gone.
-- The budget is settled in one go when the bot starts the claim. The most valuable goods go first, and cheaper ones fill the rest. If the last bit does not fit exactly, one more unit is taken, of the least value possible. **TBD 1 and 2** below.
-- A claim always leaves 30 Scrap in storage, enough for any first building. Without that a player could spend the last Scrap and never build again.
-- Cancelling returns exactly the goods that were taken.
-- The inspector shows the budget, what each good in storage contributes, and the EU that remain.
-- Everything is data: `EXPANSION` in `expansion.ts`, `claimPercent` in `terrain.ts` and `deposits.ts`. A new product needs one line with its EU value.
+- The budget is taken from the bank in one go when the bot starts the claim. Until then the claim waits, for example "waiting for EU (40 / 75)". Cancelling a started claim puts its EU back. **TBD 1** below.
+- The inspector shows the budget, what the bank gives and the EU that remain.
+- Everything is data: `EXPANSION` in `expansion.ts`, `EU_VALUES` in `eu.ts`, `claimPercent` in `terrain.ts` and `deposits.ts`.
 
 ### D16. Deposits and "Unreadable Signal"
 
@@ -144,7 +142,7 @@ Every claim has a budget in Exploration Units (EU). Any mix of goods can fill it
 - "Copy this block" repeats a building, its neighbours and the corridors between them somewhere else, as a plan.
 - The bot takes the first job that can start. A job that waits for land or materials is passed over and never holds up the others.
 - A job is paid when the bot starts it, so a base can be planned before the materials exist. Cancelling a started job refunds it in full, and a job that has not started has cost nothing.
-- Every waiting job says what it waits for, for example "waiting for Metal (3 / 15)", "waiting for goods (30 / 75 EU)", an earlier job, or waste to clear. Each one can be moved to the front or cancelled.
+- Every waiting job says what it waits for, for example "waiting for Metal (3 / 15)", "waiting for EU (40 / 75)", an earlier job, or waste to clear. Each one can be moved to the front or cancelled.
 - A job that can no longer happen is dropped and refunded.
 
 ### D19. More bots: one more job at a time, nothing else
@@ -164,10 +162,20 @@ Every claim has a budget in Exploration Units (EU). Any mix of goods can fill it
 ### D21. Prices on the map, by zoom
 
 - Only land that can be claimed next shows a price. Claimed land stays clear.
-- Zoomed out, chevrons show a band: one is easy, two is a heavy drain on Metal, three is more than the player has. Colour says the same.
-- Zoomed in, or in claim mode at any zoom, the exact EU show. Muted is easy, amber takes at least half of the Metal in storage, red is not affordable yet.
+- Zoomed out, chevrons show a band: one is easy, two is a heavy drain on the bank, three is more than it holds. Colour says the same.
+- Zoomed in, or in claim mode at any zoom, the exact EU show. Muted is easy, amber takes at least half of the bank, red is not affordable yet.
 - Claim mode stays on until it is switched off. A tap on a priced hex claims it.
-- Prices are worked out again when land or orders change, and at most once a second when only the stock changes. The map redraws only if a price or band changed.
+- Prices are worked out again when land or orders change, and at most once a second when only the bank changes. The map redraws only if a price or band changed.
+
+### D22. Exploration Depot: goods become EU, in one shared bank
+
+- Any good with an EU value can be sent to a depot through a corridor. It becomes EU in the same tick and goes to one bank for the whole base. A later product only needs its value in `EU_VALUES`, and every depot takes it.
+- A depot holds nothing. It can be removed or moved at any time without losing EU, and the bank stays usable with no depot at all.
+- Conversion is final. EU never turn back into goods.
+- Waste has no EU value, so a depot is no way around the trickle (D10, D11) or the removal rule (D14).
+- Each depot can allow or block each good. A new depot starts with Metal blocked, so that Metal for upgrades is never sunk by accident. **TBD 2** below.
+- A Storage Yard never gives its last 30 Scrap to depots, so there is always enough for a first building. Other buildings may still use it.
+- Several depots work side by side. Only corridors limit how fast goods arrive.
 
 ## Phase 1 rules and numbers
 
@@ -179,6 +187,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 | Basic Smelter | 30 Scrap | 2 Scrap into 1 Metal and 0.5 Waste per second |
 | Storage Yard | 20 Scrap | Holds 200 of each; what it holds pays for everything |
 | Basic Waste Processor | Free | Removes 0.05 Waste per second |
+| Exploration Depot | 20 Scrap | Turns goods into EU as fast as corridors bring them |
 
 | Corridor tier | Per second | Cost per hex of length |
 |---|---|---|
@@ -190,7 +199,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 |---|---|---|
 | Link, or upgrade a corridor | 4 per hex of length | 50% |
 | Move a building | Its build time | 50% |
-| Build | Extractor 20, smelter 40, yard 30, processor 30 | 100% |
+| Build | Extractor 20, smelter 40, yard 30, processor 30, depot 40 | 100% |
 | Scout | 5 | 100% |
 | Improve tools | 30 | 100% |
 | Claim | 20 | 150% |
@@ -219,15 +228,15 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `corri
 
 New ones go here, marked TBD, with two options and a recommendation. The option that is built stays until Marcin decides.
 
-### TBD 1. Which goods fill a claim's budget first (D15)
+### TBD 1. What a claim may be paid from (D15, D22)
 
-- **A. The most valuable first** (built, recommended). Fewest goods leave storage, and better products pay off at once. Metal needed for upgrades can be spent on a claim.
-- **B. The cheapest first.** Scrap goes first, down to the 30 that always stay, and Metal is spared for upgrades. Better products then only matter for large budgets.
+- **A. The EU bank only** (built, recommended). A depot is needed before the first claim. Goods in storage are never spent on land without the player sending them.
+- **B. The bank first, then goods from storage.** The first claims need no depot. A claim can then take Metal that was meant for upgrades, though never the last 30 Scrap. One setting turns this on: `EXPANSION.storagePays`.
 
-### TBD 2. How a claim is paid (D15)
+### TBD 2. What a new depot takes (D22)
 
-- **A. In one go when the bot starts it** (built, recommended). Same rule as every other job. A very large budget needs enough storage. The parked Exploration Depot (`PLAN.md`) would lift that limit.
-- **B. Bit by bit.** Goods flow into an open claim until its budget is full. Storage no longer limits a claim, but open claims compete with building for every delivery.
+- **A. Metal starts blocked** (built, recommended). Nothing valuable is lost by accident, but a new corridor from a smelter does nothing until the player allows Metal.
+- **B. Everything starts allowed.** Works at once, but a corridor from a yard drains all its Metal unless the player blocks it.
 
 ## Technical defaults (easy to change, no decision needed now)
 
@@ -242,4 +251,4 @@ New ones go here, marked TBD, with two options and a recommendation. The option 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. A Phase 0 save keeps its clock and gets a new region from its seed.

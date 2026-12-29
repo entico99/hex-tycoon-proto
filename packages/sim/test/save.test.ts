@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { play, run, settle } from './helpers.ts';
+import { banked, play, run, settle } from './helpers.ts';
 import {
   createInitialState,
   deserialize,
@@ -77,6 +77,9 @@ test.each([
   ['an upgrade of nothing', broken((s) => (s.jobs[2].corridor = 1))],
   ['a bot off the map', broken((s) => (s.bots[0].hex = null))],
   ['a pace of zero', broken((s) => (s.bots[0].maxStepTicks = 0))],
+  ['a bank that is no number', broken((s) => delete s.expansion.bankedEu)],
+  ['a filter for nothing', broken((s) => (s.structures[0].refuses = ['magic']))],
+  ['a job without its EU', broken((s) => delete s.jobs[0].paidEu)],
   ['no bots', broken((s) => (s.bots = []))],
   ['more bots than the fleet allows', broken((s) => (s.bots = Array(9).fill(s.bots[0])))],
   ['unknown tools', broken((s) => (s.tooling = 9))],
@@ -140,7 +143,7 @@ test('a version 3 save turns its tasks into unpaid jobs and returns the money', 
   expect(state.corridors.map((c) => c.paid)).toEqual([
     { scrap: 2 * UNIT, metal: 2 * UNIT }, { scrap: UNIT },
   ]);
-  expect(state.expansion).toEqual({ claims: 1 });
+  expect(state.expansion).toEqual({ claims: 1, bankedEu: 0 });
 });
 
 test('a version 4 save loses its beacons and gets back what they cost', () => {
@@ -151,8 +154,8 @@ test('a version 4 save loses its beacons and gets back what they cost', () => {
   // 30 for the beacon that stood and 20 for the one being built.
   expect(state.structures[0]!.stock.metal).toBe(old.structures[1].stock.metal + 50 * UNIT);
   expect(state.bots[0]!.job).toBeNull();
-  expect(state.jobs).toEqual([old.jobs[0]]); // the claim stays
-  expect(state.expansion).toEqual({ claims: 1 });
+  expect(state.jobs).toEqual([{ ...old.jobs[0], paidEu: 0 }]); // the claim stays
+  expect(state.expansion).toEqual({ claims: 1, bankedEu: 0 });
   expect(state.map).toEqual(old.map);
   expect(JSON.stringify(state)).not.toContain('beacon');
 });
@@ -162,16 +165,32 @@ test('a version 5 save drops scouts, which now have a range, and keeps the rest'
   expect(old.jobs.map((j: { type: string }) => j.type)).toEqual(['scout', 'claim']);
   const { state } = deserialize(json);
   expect(state).toEqual({
-    ...old, jobs: [old.jobs[1]], bots: [{ ...old.bots[0], maxStepTicks: null }],
+    ...old,
+    structures: old.structures.map((x: object) => ({ ...x, refuses: [] })),
+    jobs: [{ ...old.jobs[1], paidEu: 0 }],
+    bots: [{ ...old.bots[0], maxStepTicks: null, job: { ...old.bots[0].job, paidEu: 0 } }],
+    expansion: { ...old.expansion, bankedEu: 0 },
   });
   const scouting = JSON.parse(json);
   scouting.state.bots[0].job = { ...old.jobs[0], remainingTicks: 5 };
   expect(deserialize(JSON.stringify(scouting)).state.bots[0]!.job).toBeNull();
 });
 
-test.each([2, 3, 4, 5])('a version %s save plays on, and saves again', (version) => {
+test('a version 6 save starts with an empty bank, and a claim that was paid in goods stays paid', () => {
+  const { json, old } = fixture(6);
+  const { state } = deserialize(json);
+  const { job } = state.bots[0]!;
+  expect(state.expansion).toEqual({ claims: 1, bankedEu: 0 });
+  expect(state.structures.map((s) => s.stock)).toEqual(old.structures.map((s: { stock: object }) => s.stock));
+  expect(job).toEqual({ ...old.bots[0].job, paidEu: 0 });
+  const back = play(state, { type: 'cancel', job: job!.id });
+  expect(back.structures[0]!.stock.metal).toBe(old.structures[0].stock.metal + 15 * UNIT);
+  expect(back.expansion.bankedEu).toBe(0);
+});
+
+test.each([2, 3, 4, 5, 6])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
-  const later = settle(state, seed);
+  const later = settle(banked(state, 1000), seed);
   expect(later.jobs).toEqual([]);
   expect(later.expansion.claims).toBeGreaterThan(state.expansion.claims);
   expect(deserialize(serialize(later, seed)).state).toEqual(later);
@@ -181,6 +200,7 @@ test.each([
   ['Phase 0', '{"format":"hex-tycoon-save","version":1,"seed":7,"state":null}'],
   ['version 2', '{"format":"hex-tycoon-save","version":2,"seed":7,"state":{"map":{}}}'],
   ['version 3', '{"format":"hex-tycoon-save","version":3,"seed":7,"state":{"bot":{}}}'],
+  ['version 6', '{"format":"hex-tycoon-save","version":6,"seed":7,"state":{"bots":[]}}'],
   ['version 5', '{"format":"hex-tycoon-save","version":5,"seed":7,"state":{"bots":[]}}'],
   ['version 4', '{"format":"hex-tycoon-save","version":4,"seed":7,"state":{"bots":[]}}'],
 ])('a damaged %s save is refused, not migrated', (_name, json) => {

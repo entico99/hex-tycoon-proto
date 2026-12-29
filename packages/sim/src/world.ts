@@ -1,5 +1,6 @@
 import { assertChunkSize, chunkHexes, chunkOf, localIndex, type ChunkCoord } from './chunk.ts';
 import { depositByCode, generateDeposits } from './deposits.ts';
+import { EU_VALUES } from './eu.ts';
 import { FLEET } from './fleet.ts';
 import { add, distance, equals, neighbors, type Axial } from './hex.ts';
 import { mix32 } from './prng.ts';
@@ -56,7 +57,7 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
     bots: Array.from({ length: FLEET.startingBots }, () => newBot(ORIGIN)),
     jobs: [],
     tooling: 0,
-    expansion: { claims: 0 },
+    expansion: { claims: 0, bankedEu: 0 },
     techs: [],
   };
 }
@@ -75,7 +76,10 @@ export function newStructure(
   const stock = Object.fromEntries(
     structureDef(kind).slots.map((s) => [s.resource, (units[s.resource] ?? 0) * UNIT]),
   );
-  return { id, kind, hex, stock, paid, status: 'idle', speed: 0, venting: false };
+  const refuses = structureDef(kind).convertsToEu
+    ? EU_VALUES.filter((v) => v.startsBlocked).map((v) => v.resource)
+    : [];
+  return { id, kind, hex, stock, paid, refuses, status: 'idle', speed: 0, venting: false };
 }
 
 function generateMap(seed: number, { chunkSize, chunkRadius }: MapConfig): GameMap {

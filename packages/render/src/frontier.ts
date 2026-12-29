@@ -1,24 +1,24 @@
 import { claimFrontier, type FrontierHex, type SimState } from '@hex/sim';
 
-/** Prices drift with the stock. Looking again once a second of game time is soon enough. */
+/** What the player can afford drifts with the EU bank. Looking again once a second of game time is soon enough. */
 export const FRONTIER_REFRESH_MS = 1000;
 
 /** What the badges were worked out from. */
 export interface Frontier {
   readonly hexes: readonly FrontierHex[];
-  readonly from: Pick<SimState, 'map' | 'jobs' | 'expansion' | 'elapsedMs'>;
+  readonly from: Pick<SimState, 'map' | 'jobs' | 'elapsedMs'> & { readonly claims: number };
 }
 
 /**
  * The frontier for this state, or the old one while it still holds. Land and orders show at once,
- * and changes in stock at most once a second. Keeps the old list if nothing in it changed.
+ * and changes in the bank at most once a second. Keeps the old list if nothing in it changed.
  */
 export function updateFrontier(old: Frontier | undefined, state: SimState): Frontier {
-  const { map, jobs, expansion, elapsedMs } = state;
-  const from = { map, jobs, expansion, elapsedMs };
+  const { map, jobs, elapsedMs, expansion: { claims } } = state;
+  const from = { map, jobs, claims, elapsedMs };
   const age = old ? elapsedMs - old.from.elapsedMs : 0;
   if (
-    old && old.from.map === map && old.from.jobs === jobs && old.from.expansion === expansion &&
+    old && old.from.map === map && old.from.jobs === jobs && old.from.claims === claims &&
     age >= 0 && age < FRONTIER_REFRESH_MS
   ) {
     return old;
