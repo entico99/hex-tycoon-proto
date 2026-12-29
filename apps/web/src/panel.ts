@@ -1,7 +1,7 @@
 import {
-  applyCommand, buildingAt, CLAIM_MS, CORRIDOR_TIERS, corridorCost, entries, equals, funds, hasRoomFor, isClaimed, isSeen,
-  resourceDef, RESOURCES, STRUCTURES, structureById, structureDef, structuresAt,
-  terrainAt, UNIT,
+  applyCommand, buildingAt, CLAIM_MS, claimCost, claimGrowth, clearances, CORRIDOR_TIERS,
+  corridorCost, entries, equals, funds, hasRoomFor, isClaimed, isSeen, resourceDef, RESOURCES,
+  STRUCTURES, structureById, structureDef, structuresAt, terrainAt, UNIT,
   type Amounts, type Axial, type Command, type Corridor, type CorridorStatus, type SimState,
   type Structure, type StructureStatus, type Task,
 } from '@hex/sim';
@@ -40,6 +40,11 @@ const CORRIDOR_STATUS: Readonly<Record<CorridorStatus, string>> = {
 
 const number = (micro: number) => (micro / UNIT).toFixed(1);
 const rate = (milli: number) => (milli / 1000).toFixed(1);
+
+const clock = (ms: number): string => {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+};
 
 const price = (units: Amounts): string =>
   entries(units).map(([id, n]) => `${n} ${resourceDef(id).label}`).join(', ') || 'Free';
@@ -123,7 +128,15 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     actions.command(`Unlink → ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
   }
   for (const corridor of state.corridors.filter((c) => c.to === id)) {
-    describeCorridor(corridor, `← ${structureName(state, corridor.from)}`);
+    const name = structureName(state, corridor.from);
+    describeCorridor(corridor, `← ${name}`);
+    actions.command(`Unlink ← ${name}`, { type: 'unlink', corridor: corridor.id }, 'Full refund');
+  }
+  const incoming = state.corridors.some((c) => c.to === id);
+  for (const { resource, amount, etaMs } of clearances(state, structure)) {
+    const left = `${number(amount)} ${resourceDef(resource).label} left`;
+    const when = incoming ? 'after you unlink what comes in (←)' : 'from now';
+    lines.push(`To remove it, empty it first: ${left}, about ${clock(etaMs)} ${when}.`);
   }
   actions.command(`Remove ${def.label}`, { type: 'remove', structure: id }, 'Full refund');
   return lines;
@@ -179,9 +192,12 @@ export function describePanel(state: SimState, focus: Focus): Panel {
     return panel(where, ["In the bot's queue: Claim this hex"]);
   }
   actions.command(
-    'Claim', { type: 'claim', hex }, `${price(terrain.claimCost)}, ${CLAIM_MS / 1000} s of work`,
+    'Claim', { type: 'claim', hex }, `${price(claimCost(state.map, hex))}, ${CLAIM_MS / 1000} s of work`,
   );
   cancel();
   move();
-  return panel(where, ['Unclaimed land']);
+  return panel(where, [
+    'Unclaimed land',
+    `Claim price: ${claimGrowth(state.map)}% of the opening price. It rises as you reveal hexes.`,
+  ]);
 }

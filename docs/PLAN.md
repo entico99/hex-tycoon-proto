@@ -19,6 +19,8 @@ Exit criteria:
 - [x] Extractor, smelter, yard, waste processor and beacon, defined as data
 - [x] Corridors with one channel and three tiers; even split, overflow and even merge at structures
 - [x] Bottleneck, stall and venting telemetry; constant waste absorption
+- [x] Claim price grows with terrain and revealed hexes, up to a cap (D15)
+- [x] A building with waste cannot be removed; the panel shows what is left and for how long (D14)
 - [x] The loop plays: extract, smelt, store, spend to claim an adjacent hex
 - [x] Bot walks, builds and claims, deterministically
 - [x] Headless tests, including 10,000 ticks and a save round trip
@@ -32,6 +34,7 @@ Phase 1 stops here. Phase 2 has not started.
 
 - Research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
+- Balance pass: the claim price curve (base, growth, cap, and whether revealed or claimed hexes count, D15) and all other placeholder numbers
 - Recycling waste into something useful, and other recipes
 - Fluids and power
 - Plain junction nodes: today only structures merge and split

@@ -1,3 +1,5 @@
+import { claimCost } from './claims.ts';
+import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
 import {
@@ -147,7 +149,7 @@ const HANDLERS: Handlers = {
       (s) => distance(s.hex, hex) <= (structureDef(s.kind).claimRange ?? -1),
     );
     if (!inRange) return refuse('Too far from a Claim Beacon');
-    return order(state, { type: 'claim', hex, kind: null, workMs: CLAIM_MS }, terrain.claimCost);
+    return order(state, { type: 'claim', hex, kind: null, workMs: CLAIM_MS }, claimCost(state.map, hex));
   },
 
   cancel(state, { task: id }) {
@@ -208,6 +210,8 @@ const HANDLERS: Handlers = {
   remove(state, { structure: id }) {
     const structure = structureById(state, id);
     if (!structure) return refuse('That structure is gone');
+    const [blocker] = clearances(state, structure);
+    if (blocker) return refuse(`Must be empty of ${resourceDef(blocker.resource).label} first`);
     const structures = state.structures.filter((s) => s !== structure);
     if (!structures.some(isBank)) return refuse('Keep at least one Storage Yard');
     const attached = state.corridors.filter((c) => c.from === id || c.to === id);

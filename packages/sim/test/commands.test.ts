@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, createInitialState, DIRECTIONS, distance, equals, funds, isClaimed, isSeen,
+  applyCommand, CLAIM_PRICING, claimCost, claimGrowth, clearances, reveal, structureById, structureDef, TERRAINS, createInitialState, DIRECTIONS, distance, equals, funds, isClaimed, isSeen,
   neighbors, buildingAt, terrainAt, tick, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState } from '../src/index.ts';
@@ -29,7 +29,7 @@ test('the whole loop: extract, smelt, store, spend to claim an adjacent hex', ()
   );
   expect(reasonFor(s, { type: 'claim', hex: NEXT_DOOR })).toMatch(/more Metal/);
   s = run(s, 600);
-  const cost = terrainAt(s.map, NEXT_DOOR)!.claimCost.metal!;
+  const cost = claimCost(s.map, NEXT_DOOR).metal!;
   const before = funds(s).metal!;
   expect(before).toBeGreaterThanOrEqual(cost * UNIT);
   s = play(s, { type: 'claim', hex: NEXT_DOOR });
@@ -123,6 +123,57 @@ test('the last yard stays, and a removed yard hands over what it holds', () => {
   expect(reasonFor(rich(), { type: 'remove', structure: 2 })).toMatch(/at least one/);
   const two = base(['yard', YARD, { metal: 200 }], ['yard', FREE, { metal: 50 }]);
   expect(units(play(two, { type: 'remove', structure: 2 }), 1, 'metal')).toBe(250);
+});
+
+test('a building that holds waste stays until it is empty, and the estimate is right', () => {
+  let s = link(
+    base(
+      ['yard', YARD, { scrap: 100 }], ['smelter', FREE, { scrap: 10, slag: 5 }],
+      ['extractor', SCRAP],
+    ),
+    3, 2,
+  );
+  const remove = { type: 'remove', structure: 2 } as const;
+  expect(reasonFor(s, remove)).toBe('Must be empty of Waste first');
+
+  // Cut the supply. What is still in the input makes 2.5 more waste, and the trickle takes 0.1/s.
+  s = play(s, { type: 'unlink', corridor: s.corridors[0]!.id });
+  const eta = clearances(s, structureById(s, 2)!);
+  expect(eta).toEqual([{ resource: 'slag', amount: 5 * UNIT, etaMs: 75_000 }]);
+  expect(applyCommand(run(s, 749), remove).ok).toBe(false);
+  expect(applyCommand(run(s, 750), remove).ok).toBe(true);
+});
+
+test('a processor in use is blocked too, a building that made no waste is not', () => {
+  const s = base(['yard', YARD], ['processor', FREE, { slag: 3 }], ['smelter', SCRAP, { scrap: 9 }]);
+  expect(reasonFor(s, { type: 'remove', structure: 2 })).toBe('Must be empty of Waste first');
+  expect(clearances(s, structureById(s, 2)!)[0]!.etaMs).toBe(20_000);
+  expect(applyCommand(s, { type: 'remove', structure: 3 }).ok).toBe(true);
+});
+
+test('claim price: terrain times growth per revealed hex, up to a cap', () => {
+  const { map } = rich();
+  expect(claimGrowth(map)).toBe(100);
+  const percent = terrainAt(map, NEXT_DOOR)!.claimPercent;
+  expect(claimCost(map, NEXT_DOOR)).toEqual({ metal: Math.ceil(percent / 10) });
+
+  const scouted = reveal(map, { q: 5, r: 0 }, 1);
+  const added = [{ q: 5, r: 0 }, ...neighbors({ q: 5, r: 0 })].filter((h) => !isSeen(map, h)).length;
+  expect(added).toBeGreaterThan(0);
+  expect(claimGrowth(scouted)).toBe(100 + added * CLAIM_PRICING.growthPercent);
+
+  const everything = reveal(map, HOME, 40);
+  expect(claimGrowth(everything)).toBe(CLAIM_PRICING.maxPercent);
+  const capped = Math.ceil((percent * CLAIM_PRICING.maxPercent) / 1000);
+  expect(claimCost(everything, NEXT_DOOR)).toEqual({ metal: capped });
+  expect(claimGrowth(everything, { ...CLAIM_PRICING, counts: 'claimed', free: 7 })).toBe(100);
+});
+
+test('even the dearest claim fits in one yard', () => {
+  const room = structureDef('yard').slots.find((s) => s.resource === 'metal')!.capacity;
+  const dearest = Math.max(...TERRAINS.map((t) => t.claimPercent));
+  const price = (CLAIM_PRICING.base.metal! * dearest * CLAIM_PRICING.maxPercent) / 10_000;
+  expect(price).toBeLessThanOrEqual(room);
 });
 
 test('a refused or accepted command never changes its input', () => {

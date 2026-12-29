@@ -1,4 +1,6 @@
-import { applyCommand, createInitialState, buildingAt, tick, type SimState } from '@hex/sim';
+import {
+  applyCommand, buildingAt, createInitialState, newStructure, tick, type SimState,
+} from '@hex/sim';
 import { expect, test } from 'vitest';
 import { describePanel, linkTargets, stockItems } from '../src/panel.ts';
 
@@ -44,6 +46,29 @@ test('building from the panel, then linking', () => {
   const extractor = buildingAt(state, { q: 1, r: 0 })!.id;
   expect(linkTargets(state, extractor)).toEqual([{ q: 0, r: -1 }]);
   expect(describePanel(state, { hex: null, linkFrom: extractor }).view!.title).toBe('New corridor');
+});
+
+test('a building with waste shows what is left, for how long, and how to stop the supply', () => {
+  const start = createInitialState(SEED);
+  const hex = { q: -1, r: 0 };
+  const state: SimState = {
+    ...start,
+    nextId: 5,
+    structures: [...start.structures, newStructure(3, 'smelter', hex, { slag: 9 })],
+    corridors: [
+      { id: 4, from: 2, to: 3, channel: 'solids', tier: 0, flow: 0, status: 'idle' },
+    ],
+  };
+  const { lines, actions } = describePanel(state, at(-1, 0)).view!;
+  expect(lines).toContain(
+    'To remove it, empty it first: 9.0 Waste left, about 1:30 after you unlink what comes in (←).',
+  );
+  expect(actions).toContainEqual(
+    expect.objectContaining({ label: 'Unlink ← Storage Yard (0,-1)', enabled: true }),
+  );
+  expect(actions).toContainEqual(
+    expect.objectContaining({ label: 'Remove Basic Smelter', enabled: false }),
+  );
 });
 
 test('the stock bar shows spendable goods in whole units', () => {

@@ -12,6 +12,8 @@ export interface Slot {
   readonly absorption?: number;
   /** A full slot raises the overflow/venting warning (D2). */
   readonly warnsWhenFull?: boolean;
+  /** The structure cannot be removed until this slot is empty (D14). */
+  readonly blocksRemoval?: boolean;
 }
 
 export interface StructureDef {
@@ -57,7 +59,7 @@ export const STRUCTURES = [
       { resource: 'metal', capacity: 20, accepts: false, offers: true },
       {
         resource: 'slag', capacity: 30, accepts: false, offers: true,
-        absorption: WASTE_ABSORPTION, warnsWhenFull: true,
+        absorption: WASTE_ABSORPTION, warnsWhenFull: true, blocksRemoval: true,
       },
     ],
     recipe: { consumes: { scrap: 2000 }, produces: { metal: 1000, slag: 500 } },
@@ -82,7 +84,7 @@ export const STRUCTURES = [
     slots: [
       {
         resource: 'slag', capacity: 30, accepts: true, offers: false,
-        absorption: WASTE_ABSORPTION,
+        absorption: WASTE_ABSORPTION, blocksRemoval: true,
       },
     ],
     recipe: { consumes: { slag: 50 }, produces: {} },

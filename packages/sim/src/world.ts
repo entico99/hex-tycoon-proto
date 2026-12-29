@@ -34,6 +34,9 @@ const START = {
   structures: readonly { kind: StructureKind; hex: Axial; units: Amounts }[];
 };
 
+/** Hexes within START.sight, which every region begins with. */
+export const START_SEEN = 1 + 3 * START.sight * (START.sight + 1);
+
 export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP): SimState {
   const origin: Axial = { q: 0, r: 0 };
   let map = generateMap(seed, config);
@@ -143,6 +146,9 @@ export const reveal = (map: GameMap, center: Axial, radius: number): GameMap =>
 
 export const claimHex = (map: GameMap, hex: Axial): GameMap =>
   reveal(setAt(map, hex, 'claimed', '1'), hex, CLAIM_SIGHT);
+
+export const countHexes = (map: GameMap, layer: 'seen' | 'claimed'): number =>
+  map.chunks.reduce((sum, chunk) => sum + chunk[layer].split('1').length - 1, 0);
 
 export const inMap = (map: GameMap, hex: Axial): boolean => chunkAt(map, hex) !== undefined;
 export const isSeen = (map: GameMap, hex: Axial): boolean => layerAt(map, hex, 'seen') === '1';
