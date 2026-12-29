@@ -1,5 +1,6 @@
 import type { ChannelId } from './channels.ts';
 import type { ChunkCoord } from './chunk.ts';
+import type { EcologyField } from './ecology.ts';
 import type { Axial } from './hex.ts';
 import type { Amounts, ResourceId } from './resources.ts';
 import type { StructureKind } from './structures.ts';
@@ -51,7 +52,7 @@ export interface Structure {
   readonly cutOff: boolean;
   /** Telemetry from the last tick. Nothing in the sim reads it. */
   readonly status: StructureStatus;
-  /** Share of full speed in the last tick, 0 to 1000. */
+  /** Share of full speed in the last tick, 0 to 1000. Ecology follows from it (D3). */
   readonly speed: number;
   /** D2 warning: waste is backing up. Information only, it harms nothing. */
   readonly venting: boolean;
@@ -130,6 +131,8 @@ export interface SimState {
   readonly elapsedMs: number;
   readonly nextId: number;
   readonly map: GameMap;
+  /** Milli-points per hex, one list per chunk of the map in its order (D8). */
+  readonly ecology: EcologyField;
   /** In id order. */
   readonly structures: readonly Structure[];
   /** In id order. */

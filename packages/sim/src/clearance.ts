@@ -1,3 +1,4 @@
+import { absorptionAt, ecologyAt } from './ecology.ts';
 import { entries, resourceDef, type ResourceId } from './resources.ts';
 import type { SimState, Structure } from './state.ts';
 import { structureDef } from './structures.ts';
@@ -32,7 +33,7 @@ export function clearances(state: SimState, structure: Structure): Clearance[] {
     // With power or another input to wait for, only its present speed is sure.
     const speed = power?.uses || inputs.length > 1 ? structure.speed : 1000;
     const used = Math.floor(((recipe?.consumes[resource] ?? 0) * speed) / 1000);
-    const rate = absorption + used + takenAway;
+    const rate = absorptionAt(absorption, ecologyAt(state, structure.hex)) + used + takenAway;
     return [{ resource, amount, etaMs: Math.ceil((amount + made * workLeft) / rate) }];
   });
 }

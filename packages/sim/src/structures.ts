@@ -34,6 +34,8 @@ export interface StructureDef {
    * uses power, or hands it on to everything within `range` hexes.
    */
   readonly power?: { readonly makes?: number; readonly uses?: number; readonly range?: number };
+  /** Milli-points per second that it changes the ecology of its hex at full speed (D3). */
+  readonly ecology?: number;
   /** What it holds can be spent on building and claiming. */
   readonly bank?: boolean;
   /** Corridors fill it with one good only: the first to arrive, or the player's choice (D23). */
@@ -42,7 +44,7 @@ export interface StructureDef {
   readonly convertsToEu?: boolean;
 }
 
-/** D11: the same slow trickle everywhere, a fifth of what a busy smelter makes. */
+/** D11, D26: the slow trickle in neutral land, a fifth of what a busy smelter makes. */
 export const WASTE_ABSORPTION = 100;
 
 /** All numbers are placeholders for balancing. */
@@ -70,6 +72,7 @@ export const STRUCTURES = [
       },
     ],
     recipe: { consumes: { scrap: 2000 }, produces: { metal: 1000, slag: 500 } },
+    ecology: -600,
   },
   {
     id: 'yard',
@@ -123,6 +126,7 @@ export const STRUCTURES = [
     ],
     recipe: { consumes: { scrap: 1000 }, produces: { slag: 200 } },
     power: { makes: 4000 },
+    ecology: -1000,
   },
   {
     id: 'pylon',
@@ -157,6 +161,15 @@ export const STRUCTURES = [
     ],
     recipe: { consumes: { slag: 500, water: 1000 }, produces: { scrap: 250 } },
     power: { uses: 1000 },
+  },
+  {
+    id: 'wetland',
+    label: 'Wetland',
+    cost: { scrap: 20 },
+    buildTicks: 40,
+    slots: [{ resource: 'water', capacity: 20, accepts: true, offers: false }],
+    recipe: { consumes: { water: 1000 }, produces: {} },
+    ecology: 1500,
   },
 ] as const satisfies readonly StructureDef[];
 

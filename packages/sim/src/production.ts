@@ -1,3 +1,4 @@
+import { absorptionAt } from './ecology.ts';
 import { powerRange, sharePower } from './power.ts';
 import { entries, UNIT, type Amounts, type ResourceId } from './resources.ts';
 import type { Structure, StructureStatus } from './state.ts';
@@ -16,14 +17,14 @@ interface Plan {
 }
 
 /** Works out how far inputs and free room allow it to run. Packed structures only lose waste. */
-function planWork({ kind, stock: held }: Structure, dt: number, packed: boolean): Plan {
+function planWork({ kind, stock: held }: Structure, dt: number, packed: boolean, ecology: number): Plan {
   const { slots, recipe } = structureDef(kind);
   const stock: Stock = { ...held };
 
   // Absorption comes first and is never zero, so waste always clears in the end (D11).
   for (const { resource, absorption = 0 } of slots) {
     if (absorption > 0) {
-      stock[resource] = Math.max(0, stock[resource]! - absorption * dt);
+      stock[resource] = Math.max(0, stock[resource]! - absorptionAt(absorption, ecology) * dt);
     }
   }
   if (packed) return { stock, ms: 0, status: 'packed', venting: false };
@@ -65,8 +66,10 @@ export function runProduction(
   structures: readonly Structure[],
   dt: number,
   packed: ReadonlySet<number>,
+  /** Ecology of the hex a structure stands on. */
+  ecologyOf: (structure: Structure) => number,
 ): readonly Structure[] {
-  const plans = structures.map((s) => planWork(s, dt, packed.has(s.id)));
+  const plans = structures.map((s) => planWork(s, dt, packed.has(s.id), ecologyOf(s)));
   const work = new Map(structures.map((s, i) => [s.id, plans[i]!.ms]));
   const shared = sharePower(structures.filter((s) => !packed.has(s.id)), work);
 

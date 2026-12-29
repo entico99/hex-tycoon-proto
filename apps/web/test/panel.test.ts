@@ -30,6 +30,7 @@ test('own land offers every structure, with its price, time and what it waits fo
     { label: 'Power Pylon', enabled: true, detail: '10 Scrap, 2.0 s' },
     { label: 'Water Pump', enabled: true, detail: '20 Scrap, 3.0 s' },
     { label: 'Recycler', enabled: true, detail: '20 Scrap, 10 Metal, 4.0 s, waits for 10 more Metal' },
+    { label: 'Wetland', enabled: true, detail: '20 Scrap, 4.0 s' },
     { label: 'Send bot here' },
   ]);
 });

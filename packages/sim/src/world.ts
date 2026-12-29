@@ -1,5 +1,6 @@
 import { assertChunkSize, chunkHexes, chunkOf, localIndex, type ChunkCoord } from './chunk.ts';
 import { depositByCode, generateDeposits } from './deposits.ts';
+import { neutralEcology } from './ecology.ts';
 import { FLEET } from './fleet.ts';
 import { add, distance, equals, neighbors, type Axial } from './hex.ts';
 import { mix32 } from './prng.ts';
@@ -51,6 +52,7 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
     elapsedMs: 0,
     nextId: structures.length + 1,
     map,
+    ecology: neutralEcology(map),
     structures,
     corridors: [],
     bots: Array.from({ length: FLEET.startingBots }, () => newBot(ORIGIN)),
