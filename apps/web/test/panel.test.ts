@@ -22,7 +22,7 @@ test('own land offers every structure, with its price and time, or what is missi
   expect(panel.title).toBe('Scrap Field (1,0)');
   expect(panel.actions).toMatchObject([
     { label: 'Salvage Extractor', enabled: true, detail: 'Free, 2.0 s' },
-    { label: 'Grinder', enabled: true, detail: '30 Scrap, 4.0 s' },
+    { label: 'Grinder', enabled: true, detail: '30 Scrap, 4.0 s, 2 trips' },
     { label: 'Storage Yard', enabled: true, detail: '20 Scrap, 3.0 s' },
     { label: 'Basic Waste Processor', enabled: true, detail: 'Free, 3.0 s' },
     { label: 'Exploration Depot', enabled: true, detail: '20 Scrap, 4.0 s' },
@@ -302,7 +302,7 @@ test('an upgrade shows its price, then its progress, and can be cancelled with a
   }
   state = tick(state, 100, SEED);
   expect(state.jobs).toEqual([]);
-  expect(button(state).detail).toMatch(/^Upgrade ordered: 0% done, bot on its way, about \d\.\d s left$/);
+  expect(button(state).detail).toMatch(/^Upgrade ordered: fetching 1 Components, about \d\.\d s left$/);
   // The corridor works on in the meantime.
   expect(state.corridors[0]!.flow).toBeGreaterThan(0);
   const refunded = press(state, at(0, -1), cancel);
