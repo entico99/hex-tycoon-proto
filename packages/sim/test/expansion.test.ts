@@ -1,19 +1,19 @@
 import { expect, test } from 'vitest';
 import {
   applyCommand, claimCost, countSeen, createInitialState, DEPOSIT_LIMITS, DEPOSITS, depositAt,
-  distance, distanceTechs, equals, EXPANSION, expansionCost, exploredFactor, hexesOf, isClaimed,
-  landFactor, neighbors, ORIGIN, reveal, START_SEEN, structureCost, structureDef, survey,
-  terrainAt, TERRAINS, UNREADABLE_SIGNAL,
+  distance, distanceTechs, equals, EXPANSION, expansionCost, hexesOf, isClaimed,
+  landFactor, neighbors, ORIGIN, reveal, structureCost, structureDef, survey,
+  terrainAt, TERRAINS, UNREADABLE_SIGNAL, volumeFactor,
 } from '../src/index.ts';
 import type { Axial, ExpansionConfig, GameMap, Material, SimState, TerrainId } from '../src/index.ts';
-import { base, play, reasonFor, run } from './helpers.ts';
+import { base, play, reasonFor, settle } from './helpers.ts';
 
 const SEEDS = [0, 1, 7, 42, 12345, 0xffffffff];
 const start = (seed = 7) => createInitialState(seed).map;
 const east = (q: number): Axial => ({ q, r: 0 });
 
 /** The same map with one terrain everywhere, so that only distance and exploring matter. */
-const flat = (id: TerrainId = 'ash'): GameMap => {
+const flatMap = (id: TerrainId): GameMap => {
   const { code } = TERRAINS.find((t) => t.id === id)!;
   const map = start();
   return {
@@ -23,6 +23,10 @@ const flat = (id: TerrainId = 'ash'): GameMap => {
     })),
   };
 };
+
+const flat = (id: TerrainId = 'ash', claims = 0): SimState => ({
+  ...createInitialState(7), map: flatMap(id), expansion: { claims, beacons: 0 },
+});
 
 // Layer 1: distance
 
@@ -37,7 +41,7 @@ test('distance: the first ring costs the base price, and it rises smoothly from 
 });
 
 test('distance: the direction does not matter', () => {
-  const ring = hexesOf(flat()).filter((h) => distance(ORIGIN, h) === 6);
+  const ring = hexesOf(flat().map).filter((h) => distance(ORIGIN, h) === 6);
   expect(new Set(ring.map((h) => claimCost(flat(), h).metal)).size).toBe(1);
 });
 
@@ -62,22 +66,19 @@ test('distance: technology gates start at their distance, and the shipped one is
   expect(EXPANSION.techGates.every((g) => !g.enforced)).toBe(true);
 });
 
-// Layer 2: explored land
+// Layer 2: volume
 
-test('explored land: a small factor per hex, up to a cap', () => {
-  const map = flat();
-  expect(countSeen(map)).toBe(START_SEEN);
-  expect(exploredFactor(map)).toBe(1000);
-  const scouted = reveal(map, east(8), 1, []);
-  expect(exploredFactor(scouted)).toBe(1000 + 7 * EXPANSION.explored.perHex);
-  const all = reveal(map, ORIGIN, 40, []);
-  expect(countSeen(all)).toBe(576);
-  expect(exploredFactor(all)).toBe(1000 + EXPANSION.explored.max);
+test('volume: a small factor per claim and beacon, up to a cap', () => {
+  const { each, max } = EXPANSION.volume;
+  expect(volumeFactor(flat())).toBe(1000);
+  expect(volumeFactor(flat('ash', 3))).toBe(1000 + 3 * each);
+  expect(volumeFactor({ ...flat(), expansion: { claims: 3, beacons: 2 } })).toBe(1000 + 5 * each);
+  expect(volumeFactor(flat('ash', 9999))).toBe(1000 + max);
 });
 
-test('explored land: scales the amount only, never what is needed', () => {
-  const [before, after] = [flat(), reveal(flat(), ORIGIN, 40, [])];
-  for (const hex of hexesOf(before)) {
+test('volume: scales the amount only, never what is needed', () => {
+  const [before, after] = [flat(), flat('ash', 9999)];
+  for (const hex of hexesOf(before.map)) {
     const [few, many] = [claimCost(before, hex, LATE), claimCost(after, hex, LATE)];
     expect(Object.keys(many)).toEqual(Object.keys(few));
     expect(many.metal!).toBeGreaterThanOrEqual(few.metal!);
@@ -85,13 +86,13 @@ test('explored land: scales the amount only, never what is needed', () => {
   }
 });
 
-test('explored land: scouting ten hexes barely moves a nearby claim, and not the first ring', () => {
-  const map = flat();
-  const scouted = reveal(reveal(map, east(8), 1, []), { q: 0, r: 8 }, 1, []);
-  expect(countSeen(scouted) - countSeen(map)).toBeGreaterThanOrEqual(10);
-  expect(claimCost(scouted, east(2))).toEqual(claimCost(map, east(2)));
-  for (const q of [3, 4, 5]) {
-    expect(claimCost(scouted, east(q)).metal! - claimCost(map, east(q)).metal!).toBeLessThanOrEqual(1);
+test('scouting never changes a price', () => {
+  const before = flat();
+  const after = { ...before, map: reveal(before.map, ORIGIN, 40, []) };
+  expect(countSeen(after.map)).toBe(576);
+  for (const hex of hexesOf(before.map)) {
+    expect(claimCost(after, hex)).toEqual(claimCost(before, hex));
+    expect(structureCost(after, 'beacon', hex)).toEqual(structureCost(before, 'beacon', hex));
   }
 });
 
@@ -106,7 +107,7 @@ test('land: the terrain scales the price', () => {
 test('land: a deposit scales the price on top of the terrain', () => {
   const { hex, map } = gated();
   const plain = terrainAt(map, hex)!.claimPercent;
-  expect(landFactor(map, hex)).toBe((plain * DEPOSITS[0].claimPercent) / 100);
+  expect(landFactor({ ...createInitialState(7), map }, hex)).toBe((plain * DEPOSITS[0].claimPercent) / 100);
 });
 
 test('beacons use the same three layers', () => {
@@ -120,10 +121,9 @@ test('beacons use the same three layers', () => {
 test('even the dearest claim fits in one yard', () => {
   const room = structureDef('yard').slots.find((s) => s.resource === 'metal')!.capacity;
   for (const seed of SEEDS) {
-    const map = reveal(start(seed), ORIGIN, 40, []);
-    const dearest = Math.max(
-      ...hexesOf(map).filter((h) => !depositAt(map, h)).map((h) => claimCost(map, h).metal!),
-    );
+    const state = { ...createInitialState(seed), expansion: { claims: 9999, beacons: 0 } };
+    const open = hexesOf(state.map).filter((h) => !depositAt(state.map, h));
+    const dearest = Math.max(...open.map((h) => claimCost(state, h).metal!));
     expect(dearest).toBeLessThanOrEqual(room);
   }
 });
@@ -179,24 +179,23 @@ test('an unreadable signal gives nothing away and cannot be claimed', () => {
   expect(reasonFor(state, { type: 'claim', hex })).toBe(UNREADABLE_SIGNAL);
 });
 
-test('a technology resolves signals only when they are scanned again, to what was always there', () => {
+test('a technology resolves signals only through a signal job, to what was always there', () => {
   const { map, hex } = gated();
-  const before: SimState = {
-    ...base(['beacon', ORIGIN], ['yard', { q: 0, r: -1 }, { metal: 200 }]),
-    map: reveal(map, hex, 1, []),
-    bot: { hex, next: null, stepMs: 0, tasks: [] },
-  };
-  const unlocked: SimState = { ...before, techs: ['electricity'] };
-  expect(survey(run(unlocked, 50).map, hex).kind).toBe('unreadable');
+  const before: SimState = { ...createInitialState(7), map: reveal(map, hex, 1, []) };
+  const signal = { type: 'signal', hex } as const;
+  // The refusal says no more than the panel does.
+  expect(reasonFor(before, signal)).toBe(UNREADABLE_SIGNAL);
 
-  // The bot is already there: being sent again is enough.
-  const rescan = { type: 'move', hex } as const;
-  const read = run(play(unlocked, rescan), 1);
+  const unlocked: SimState = { ...before, techs: ['electricity'] };
+  const passed = settle(play(unlocked, { type: 'scout', hex }));
+  expect(survey(passed.map, hex).kind).toBe('unreadable');
+
+  const read = settle(play(unlocked, signal));
   expect(survey(read.map, hex)).toEqual({
     kind: 'known', terrain: terrainAt(map, hex), deposit: DEPOSITS[0],
   });
   expect(read.map.chunks.map((c) => c.deposits)).toEqual(map.chunks.map((c) => c.deposits));
-  expect(survey(run(play(before, rescan), 1).map, hex).kind).toBe('unreadable');
+  expect(reasonFor(read, signal)).toBe('There is no signal here');
 
   // Known from the first look if the technology comes first, and never forgotten.
   const early = reveal(map, hex, 1, ['electricity']);
@@ -213,7 +212,7 @@ test('a readable deposit can be claimed', () => {
     techs: ['electricity'],
   };
   expect(applyCommand(state, { type: 'claim', hex }).ok).toBe(true);
-  state = run(play(state, { type: 'claim', hex }), 400);
+  state = settle(play(state, { type: 'claim', hex }));
   expect(isClaimed(state.map, hex)).toBe(true);
 });
 

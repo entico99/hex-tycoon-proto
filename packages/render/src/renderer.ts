@@ -1,7 +1,8 @@
 import {
   chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, neighbors,
-  sharesHex, structureDef, survey, terrainAt,
-  type Axial, type CorridorStatus, type SimState, type StructureKind, type StructureStatus,
+  sharesHex, structureDef, stepTicks, survey,
+  jobSite, openJobs, siteById,
+  type Axial, type Bot, type CorridorStatus, type SimState, type StructureKind, type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
 import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
@@ -28,6 +29,9 @@ export interface Theme {
   readonly warning: string;
   readonly bot: string;
   readonly botOutline: string;
+  /** Jobs that are ordered, and jobs that are only planned. */
+  readonly ordered: string;
+  readonly planned: string;
 }
 
 export const DEFAULT_THEME: Theme = {
@@ -46,6 +50,8 @@ export const DEFAULT_THEME: Theme = {
   warning: '#f2b84b',
   bot: '#d98a3d',
   botOutline: '#2a1a0c',
+  ordered: '#d98a3d',
+  planned: '#7fb4e6',
 };
 
 /** Placeholder shapes in units of HEX_SIZE. An atlas can replace this table later. */
@@ -70,6 +76,7 @@ const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
   'short-input': '…',
   'output-full': '■',
   'waste-full': '!',
+  packed: '↷',
 };
 
 /** Below this zoom the map is an overview of flows. Above it, structures and bot get detail. */
@@ -123,19 +130,20 @@ const buildCells = (map: SimState['map']): Cell[] =>
   );
 
 /** Everything drawn that is not the map. Stock levels are not drawn, so they are left out. */
-const picture = ({ structures, corridors, bot }: SimState): string =>
+const picture = ({ structures, corridors, bots, jobs }: SimState): string =>
   JSON.stringify([
-    structures.map((s) => [s.id, s.status, s.venting]),
+    structures.map((s) => [s.id, s.hex, s.status, s.venting]),
     corridors.map((c) => [c.id, c.tier, c.status, c.flow]),
-    bot.hex, bot.next, bot.stepMs, bot.tasks.map((t) => t.id),
+    bots.map((b) => [b.hex, b.next, b.stepTicks, b.job?.id]),
+    jobs.map((j) => [j.id, j.staged]),
   ]);
 
 /** Where the bot is, partway along its step. */
-function botPosition({ map, bot }: SimState): Point {
+function botPosition(state: SimState, bot: Bot): Point {
   const at = hexToWorld(bot.hex);
   if (!bot.next) return at;
   const to = hexToWorld(bot.next);
-  const share = bot.stepMs / terrainAt(map, bot.next)!.stepMs;
+  const share = Math.min(1, bot.stepTicks / stepTicks(state, bot.next));
   return { x: at.x + (to.x - at.x) * share, y: at.y + (to.y - at.y) * share };
 }
 
@@ -154,8 +162,8 @@ export function createRenderer(
   let cells: readonly Cell[] = [];
   let shown = '';
   let selection: Selection = { hex: null, targets: [] };
-  /** Drawn bot position. It glides after the sim, which only moves ten times a second. */
-  let botAt: Point | undefined;
+  /** Drawn bot positions. They glide after the sim, which only moves ten times a second. */
+  let botsAt: Point[] = [];
   let debugCoords = false;
   let view = { width: 0, height: 0 };
   let frame = 0;
@@ -323,7 +331,7 @@ export function createRenderer(
     ctx.fill();
   }
 
-  function drawStructures({ structures, bot }: SimState, detail: boolean) {
+  function drawStructures({ structures }: SimState, detail: boolean) {
     for (const { hex, kind, status, venting } of structures) {
       const center = hexToWorld(hex);
       drawStructure(kind, center, detail);
@@ -344,18 +352,33 @@ export function createRenderer(
       ctx.textBaseline = 'middle';
       ctx.fillText(badge, at.x, at.y + 0.5);
     }
+  }
 
-    // Jobs in the queue: an outline of what is coming.
+  /** Ghosts: an outline of everything that is ordered or planned. */
+  function drawJobs(current: SimState, px: number) {
+    const jobs = openJobs(current);
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = theme.bot;
-    ctx.lineWidth = 2;
-    for (const { hex, kind } of bot.tasks) {
-      const center = hexToWorld(hex);
-      if (kind) {
-        tracePolygon(center, glyphPoints(kind));
-      } else {
-        tracePolygon(center, HEX_CORNERS, 0.8);
+    ctx.lineCap = 'butt';
+    for (const job of jobs) {
+      ctx.strokeStyle = job.staged ? theme.planned : theme.ordered;
+      ctx.lineWidth = 2;
+      if (job.type === 'link') {
+        const a = hexToWorld(siteById(current, job.from, jobs)!.hex);
+        const b = hexToWorld(siteById(current, job.to, jobs)!.hex);
+        ctx.lineWidth = 3 * px;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        continue;
       }
+      const center = hexToWorld(jobSite(current, job, jobs));
+      const kind =
+        job.type === 'build' ? job.kind
+        : job.type === 'relocate' ? siteById(current, job.structure, jobs)!.kind
+        : undefined;
+      if (kind) tracePolygon(center, glyphPoints(kind));
+      else tracePolygon(center, HEX_CORNERS, 0.8);
       ctx.stroke();
     }
     ctx.setLineDash([]);
@@ -409,20 +432,24 @@ export function createRenderer(
     /** One screen pixel in world units, for lines that keep their width at any zoom. */
     const px = 1 / camera.zoom;
 
-    const target = botPosition(state);
-    if (botAt) {
-      botAt = { x: botAt.x + (target.x - botAt.x) * 0.3, y: botAt.y + (target.y - botAt.y) * 0.3 };
-      if (Math.hypot(target.x - botAt.x, target.y - botAt.y) < 0.3) botAt = target;
-      else invalidate();
-    } else {
-      botAt = target;
-    }
+    const current = state;
+    botsAt = current.bots.map((bot, i) => {
+      const target = botPosition(current, bot);
+      const from = botsAt[i];
+      if (!from) return target;
+      const at = { x: from.x + (target.x - from.x) * 0.3, y: from.y + (target.y - from.y) * 0.3 };
+      if (Math.hypot(target.x - at.x, target.y - at.y) < 0.3) return target;
+      invalidate();
+      return at;
+    });
 
     drawMap(visible, detail, px);
     drawSelection(px);
     drawCorridors(state, px);
-    drawBot(botAt, detail); // under the structures, so its legs show around the one it stands on
+    // Under the structures, so its legs show around the one it stands on.
+    for (const at of botsAt) drawBot(at, detail);
     drawStructures(state, detail);
+    drawJobs(state, px);
     if (detail) drawFlowLabels(state);
     if (debugCoords && detail) {
       for (const { hex, center } of visible) {
@@ -445,7 +472,11 @@ export function createRenderer(
       const mapChanged = next.map !== state?.map;
       const nextShown = picture(next);
       // A loaded save can put the bot anywhere, so it jumps there instead of gliding.
-      if (state && distance(next.bot.hex, state.bot.hex) > 1) botAt = undefined;
+      const jumped = next.bots.some((b, i) => {
+        const before = state?.bots[i];
+        return !before || distance(b.hex, before.hex) > 1;
+      });
+      if (jumped) botsAt = [];
       state = next;
       if (mapChanged) cells = buildCells(next.map);
       if (!mapChanged && nextShown === shown) return;

@@ -4,6 +4,9 @@ export interface HudActions {
   onToggleCoords(visible: boolean): void;
   onZoom(factor: number): void;
   onRecenter(): void;
+  /** While planning, new jobs wait until the player starts them. */
+  onTogglePlanning(on: boolean): void;
+  onShowJobs(): void;
   /** A button in the panel was pressed. */
   onAction(id: string): void;
   onClosePanel(): void;
@@ -31,6 +34,8 @@ export interface StockItem {
 
 export interface Hud {
   setStock(items: readonly StockItem[]): void;
+  setJobCount(count: number): void;
+  setPlanning(on: boolean): void;
   /** Null hides the panel. Safe to call often: only text that changed is touched. */
   setPanel(view: PanelView | null): void;
   /** The part of the screen, from its top left corner, that the panel leaves free. */
@@ -83,6 +88,12 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   });
   coords.setAttribute('aria-pressed', 'false');
 
+  const jobs = button('Jobs', () => actions.onShowJobs());
+  const planning = button('Plan', () =>
+    actions.onTogglePlanning(planning.getAttribute('aria-pressed') !== 'true'),
+  );
+  planning.setAttribute('aria-pressed', 'false');
+
   const title = element('h2', 'hud-title');
   const lines = element('div', 'hud-lines');
   const buttons = element('div', 'hud-actions');
@@ -98,7 +109,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
 
   root.classList.add('hud');
   root.append(
-    element('div', 'hud-bar hud-top', stock, message),
+    element('div', 'hud-bar hud-top', stock, jobs, planning, message),
     element(
       'div',
       'hud-bottom',
@@ -145,6 +156,8 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return {
     setStock: (items) => setLines(stock, 'span', items.map((i) => `${i.label} ${i.value}`)),
+    setJobCount: (count) => setText(jobs, count > 0 ? `Jobs ${count}` : 'Jobs'),
+    setPlanning: (on) => planning.setAttribute('aria-pressed', String(on)),
     setPanel(view) {
       panel.hidden = view === null;
       if (!view) return;

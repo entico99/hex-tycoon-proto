@@ -2,8 +2,8 @@ import { entries, UNIT, type Amounts, type ResourceId } from './resources.ts';
 import type { Structure, StructureStatus } from './state.ts';
 import { structureDef } from './structures.ts';
 
-/** Runs one structure for dt, as far as its inputs and free room allow. */
-export function runStructure(structure: Structure, dt: number): Structure {
+/** Runs one structure for dt, as far as its inputs and free room allow. Packed ones only lose waste. */
+export function runStructure(structure: Structure, dt: number, packed = false): Structure {
   const { slots, recipe } = structureDef(structure.kind);
   if (slots.length === 0) return structure;
   const stock: Partial<Record<ResourceId, number>> = { ...structure.stock };
@@ -12,7 +12,8 @@ export function runStructure(structure: Structure, dt: number): Structure {
   for (const { resource, absorption = 0 } of slots) {
     if (absorption > 0) stock[resource] = Math.max(0, stock[resource]! - absorption * dt);
   }
-  if (!recipe) return { ...structure, stock };
+  if (packed) return { ...structure, stock, status: 'packed', speed: 0, venting: false };
+  if (!recipe) return { ...structure, stock, status: 'idle' };
 
   // Work is counted in whole milliseconds, so rate * work is always a whole number.
   let work = dt;

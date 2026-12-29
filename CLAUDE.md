@@ -26,11 +26,12 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 ## Rules for changes
 
 - `tick(state, dt, seed)` is pure. `dt` is whole milliseconds. Randomness comes only from `rngForTick`.
+- Bot work is a `Job`: one entry per type in `RULES` in `jobs.ts`, with its ticks in `fleet.ts`. Only removing and unlinking are instant.
 - Player actions are `Command`s, run by the pure `applyCommand`. The UI asks it, through a dry run, what is allowed; it never repeats a rule.
 - Amounts are whole micro-units (`UNIT`) and rates are milli-units per second. Keep sim math in integers.
 - What a player may know about a hex comes only from `survey`. Never show the type or the technology of an unreadable deposit (D16).
 - Sim state is plain JSON. If its shape changes, raise `SAVE_VERSION`, add a migration and test it with an old save.
 - If the recorded value in `determinism.test.ts` changes, sim behaviour changed. Update it only on purpose.
-- Gameplay content is data (see `STRUCTURES`, `CORRIDOR_TIERS`, `TERRAINS`, `DEPOSITS`, `EXPANSION`), not `if` chains on ids.
+- Gameplay content is data (see `STRUCTURES`, `CORRIDOR_TIERS`, `TERRAINS`, `DEPOSITS`, `EXPANSION`, `JOB_PERCENT`, `TOOL_TIERS`), not `if` chains on ids.
 - Do not resolve a TBD yourself. Give Marcin two options worded to paste to Gemini, and wait for the answer.
 - Anything outside the current phase goes in the Parking Lot in `docs/PLAN.md`, not into code.

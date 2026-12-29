@@ -3,7 +3,7 @@ import {
   CORRIDOR_TIERS, evenSplit, structureDef, UNIT, WASTE_ABSORPTION,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
-import { base, link, play, run, units } from './helpers.ts';
+import { base, link, play, run, settle, units } from './helpers.ts';
 
 const A = { q: 0, r: 0 };
 const B = { q: 1, r: 0 };
@@ -82,7 +82,7 @@ test('deadlock recovery: a full smelter picks up speed once a processor is linke
   const stuck = run(s, 10 * SECOND);
   expect(structure(stuck, 2)).toMatchObject({ status: 'waste-full', speed: 200, venting: true });
 
-  const linked = play(stuck, { type: 'link', from: 2, to: 3 });
+  const linked = settle(play(stuck, { type: 'link', from: 2, to: 3 }));
   expect(linked.corridors.at(-1)!.channel).toBe('waste');
   const relieved = run(linked, 5 * SECOND);
   expect(structure(relieved, 2)).toMatchObject({ status: 'running', speed: 1000, venting: false });

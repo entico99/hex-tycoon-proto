@@ -1,9 +1,10 @@
 import { assertChunkSize, chunkHexes, chunkOf, localIndex, type ChunkCoord } from './chunk.ts';
 import { depositByCode, generateDeposits } from './deposits.ts';
+import { FLEET } from './fleet.ts';
 import { add, distance, equals, neighbors, type Axial } from './hex.ts';
 import { mix32 } from './prng.ts';
 import { UNIT, type Amounts } from './resources.ts';
-import type { GameMap, MapChunk, SimState, Structure } from './state.ts';
+import type { Bot, GameMap, MapChunk, SimState, Structure } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
 import type { TechId } from './techs.ts';
 import { terrainByCode, TERRAINS, type TerrainId } from './terrain.ts';
@@ -56,10 +57,17 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
     map,
     structures,
     corridors: [],
-    bot: { hex: ORIGIN, next: null, stepMs: 0, tasks: [] },
+    bots: Array.from({ length: FLEET.startingBots }, () => newBot(ORIGIN)),
+    jobs: [],
+    tooling: 0,
+    expansion: { claims: 0, beacons: 0 },
     techs: [],
   };
 }
+
+export const newBot = (hex: Axial): Bot => ({
+  hex, next: null, stepTicks: 0, spareMs: 0, job: null,
+});
 
 export function newStructure(
   id: number,
@@ -158,8 +166,8 @@ const SEEN = '1';
 const UNREADABLE = '2';
 
 /**
- * Scans the hexes around a point. A deposit whose technology is missing stays unreadable until
- * it is scanned again with that technology. Nothing that was read is ever forgotten.
+ * Lifts the fog around a point. A deposit whose technology is missing becomes an unreadable
+ * signal, and stays one until a signal job reads it. Nothing that was read is ever forgotten.
  */
 export const reveal = (
   map: GameMap,
@@ -168,10 +176,13 @@ export const reveal = (
   techs: readonly TechId[],
 ): GameMap =>
   setWithin(map, center, radius, (m, hex) => {
+    if (isSeen(m, hex)) return m;
     const deposit = depositAt(m, hex);
-    if (layerAt(m, hex, 'seen') === SEEN) return m;
     return setAt(m, hex, 'seen', deposit && !techs.includes(deposit.tech) ? UNREADABLE : SEEN);
   });
+
+/** Makes a signal readable. The deposit is the one the seed put there. */
+export const readSignal = (map: GameMap, hex: Axial): GameMap => setAt(map, hex, 'seen', SEEN);
 
 export const claimHex = (map: GameMap, hex: Axial, techs: readonly TechId[]): GameMap =>
   reveal(setAt(map, hex, 'claimed', '1'), hex, CLAIM_SIGHT, techs);

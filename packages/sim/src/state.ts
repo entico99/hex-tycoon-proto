@@ -23,7 +23,7 @@ export interface GameMap {
 }
 
 /** Why a structure ran below full speed in the last tick. */
-export type StructureStatus = 'idle' | 'running' | 'short-input' | 'output-full' | 'waste-full';
+export type StructureStatus = 'idle' | 'packed' | 'running' | 'short-input' | 'output-full' | 'waste-full';
 
 export interface Structure {
   readonly id: number;
@@ -52,33 +52,51 @@ export interface Corridor {
   readonly channel: ChannelId;
   /** Index in CORRIDOR_TIERS. */
   readonly tier: number;
+  /** Micro-units it was bought for, upgrades included. Returned when it is unlinked. */
+  readonly paid: Amounts;
   /** Telemetry from the last tick: milli-units per second. Nothing in the sim reads it. */
   readonly flow: number;
   readonly status: CorridorStatus;
 }
 
-export type TaskType = 'move' | 'build' | 'claim';
+export type JobType = Job['type'];
 
-export interface Task {
+/**
+ * One thing for a bot to do. A build job passes its id on to the structure, and a link job to the
+ * corridor, so that jobs in a plan can refer to things that do not exist yet.
+ */
+export type Job = {
   readonly id: number;
-  readonly type: TaskType;
-  readonly hex: Axial;
-  /** What to build. Null unless type is 'build'. */
-  readonly kind: StructureKind | null;
-  /** Micro-units already paid, returned if the task is cancelled. */
+  /** Planned, but not to be started yet. */
+  readonly staged: boolean;
+  /** Micro-units paid when it started. Empty while it waits. */
   readonly paid: Amounts;
-  /** Work left once the bot is there. */
-  readonly workMs: number;
-}
+  /** Work left, set when it starts. Zero while it waits. */
+  readonly remainingTicks: number;
+} & (
+  | { readonly type: 'scout' | 'signal' | 'claim'; readonly hex: Axial }
+  | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind }
+  | { readonly type: 'relocate'; readonly structure: number; readonly hex: Axial }
+  | {
+      readonly type: 'link';
+      readonly from: number;
+      readonly to: number;
+      readonly channel: ChannelId;
+    }
+  | { readonly type: 'upgrade'; readonly corridor: number }
+  | { readonly type: 'retool' }
+);
 
 export interface Bot {
   readonly hex: Axial;
   /** The neighbour it is stepping onto. */
   readonly next: Axial | null;
-  /** Time spent on that step so far. */
-  readonly stepMs: number;
-  /** Done in order. The first one is active. */
-  readonly tasks: readonly Task[];
+  /** Ticks spent on that step so far. */
+  readonly stepTicks: number;
+  /** Time that did not fill a whole job tick yet. */
+  readonly spareMs: number;
+  /** What it is working on. */
+  readonly job: Job | null;
 }
 
 /** Plain JSON data only: no classes, Maps, functions or undefined. */
@@ -93,7 +111,16 @@ export interface SimState {
   readonly structures: readonly Structure[];
   /** In id order. */
   readonly corridors: readonly Corridor[];
-  readonly bot: Bot;
+  readonly bots: readonly Bot[];
+  /** Jobs no bot has started, in order. */
+  readonly jobs: readonly Job[];
+  /** Index in TOOL_TIERS. */
+  readonly tooling: number;
+  /**
+   * How often the player has expanded. These only ever go up, so taking something down and
+   * building it again never makes expansion cheaper (D15).
+   */
+  readonly expansion: { readonly claims: number; readonly beacons: number };
   /** Unlocked technologies. */
   readonly techs: readonly TechId[];
 }

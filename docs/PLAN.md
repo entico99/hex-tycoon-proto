@@ -19,11 +19,13 @@ Exit criteria:
 - [x] Extractor, smelter, yard, waste processor and beacon, defined as data
 - [x] Corridors with one channel and three tiers; even split, overflow and even merge at structures
 - [x] Bottleneck, stall and venting telemetry; constant waste absorption
-- [x] Expansion cost from distance, explored land and land type (D15)
+- [x] Expansion cost from distance, claims and beacons, and land type (D15, D17)
 - [x] Deposits from the seed, shown as "Unreadable Signal" until their technology is known (D16)
 - [x] A building with waste cannot be removed; the panel shows what is left and for how long (D14)
 - [x] The loop plays: extract, smelt, store, spend to claim an adjacent hex
-- [x] Bot walks, builds and claims, deterministically
+- [x] Bot walks and works through a job queue, deterministically, with job and tool multipliers (D18)
+- [x] Staged plans with ghosts, moving buildings, and copying a block (D18)
+- [x] Rules for more bots, as configuration only (D19)
 - [x] Headless tests, including 10,000 ticks and a save round trip
 - [x] Map shows terrain, fog, corridors, structures and bot, with less detail when zoomed out
 - [x] Touch and click controls to inspect, build, link, upgrade and claim
@@ -35,7 +37,7 @@ Phase 1 stops here. Phase 2 has not started.
 
 - Research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
-- Balance pass: the exact expansion curves, factors and caps (D15), deposit shares and limits (D16), and all other placeholder numbers
+- Balance pass: the exact expansion curves, factors and caps (D15), deposit shares and limits (D16), job ticks and tool tiers (D18), and all other placeholder numbers
 - Phase 3: unlocking technologies, the late-game technology and item tables, manufactured products in expansion costs, and enforcing the distance gates (D15)
 - Long-horizon production and delivery goals for outer land (D15). Never wall-clock timers.
 - Mining deposits, and more deposit types (D16)
@@ -46,11 +48,14 @@ Phase 1 stops here. Phase 2 has not started.
 - Ecology field, diffusion and drift (D3, D8, D9)
 - Seasonal drift shifts, safe for offline catch-up
 - "Regional Charter" prestige and new-seed runs (after v1)
-- Builder bot salvage and legged animation; more than one bot
+- Builder bot salvage and legged animation
+- Getting a second bot in play, through a Regional Charter or a purchase (D19)
+- A library of saved, named or shared blueprints; copying a larger block; undoing a released plan
 - Sub-grid bunker factories
 - Choosing a region or seed, saves in several slots, autosave, cloud saves
 - Offline catch-up
-- Cosmetics: skins, themes, bot chassis; any store or payment code
+- Cosmetics: skins, themes, bot chassis, rigs and dock badges
+- Store, billing and entitlement code and screens
 - Sound, tutorial, localization
 - Final name, app id and icon. The app id must be chosen before the first store upload.
 - Generated native projects in git. They stay out until the app id is final, because the id is written into many of their files.

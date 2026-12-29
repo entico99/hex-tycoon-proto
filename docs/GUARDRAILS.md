@@ -21,4 +21,6 @@ These hold for all of v1. Changing one is Marcin's decision.
 
 - Cosmetics first: skins, themes and bot chassis. They never change a stat or throughput, so the sim never reads them. The renderer's `Theme` is the hook.
 - Offline catch-up is opt-in and capped, and it honors bottlenecks: it may only produce what the running factory could have produced.
-- Nothing here is implemented yet.
+- An extra bot slot only adds one more job at a time (D19). It is permanent, never rented or timed, and the limit is the same whether it was earned or bought.
+- Job timers run on game ticks, never on a clock.
+- Only the `FLEET` configuration exists. No store, billing or offline catch-up is implemented.

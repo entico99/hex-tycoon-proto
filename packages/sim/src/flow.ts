@@ -52,6 +52,8 @@ export function runCorridors(
   structures: readonly Structure[],
   corridors: readonly Corridor[],
   dt: number,
+  /** Structures about to be moved. They take no deliveries. */
+  packed: ReadonlySet<number> = new Set(),
 ): { structures: readonly Structure[]; corridors: readonly Corridor[] } {
   if (corridors.length === 0) return { structures, corridors };
 
@@ -63,7 +65,7 @@ export function runCorridors(
     for (const slot of structureDef(s.kind).slots) {
       const held = s.stock[slot.resource]!;
       available.set(key(s.id, slot.resource), held);
-      room.set(key(s.id, slot.resource), Math.max(0, slot.capacity * UNIT - held));
+      room.set(key(s.id, slot.resource), packed.has(s.id) ? 0 : Math.max(0, slot.capacity * UNIT - held));
     }
   }
   const capacity = corridors.map((c) => CORRIDOR_TIERS[c.tier]!.capacity * dt);

@@ -1,0 +1,67 @@
+import type { Amounts } from './resources.ts';
+import type { TechId } from './techs.ts';
+
+/** Bots count work in ticks of this many milliseconds, whatever step the sim runs at. */
+export const JOB_TICK_MS = 100;
+
+/**
+ * What a kind of job costs in time, as a percentage of its base ticks (D18). Rearranging what is
+ * already there is cheap, pushing into new land is not.
+ */
+export const JOB_PERCENT = {
+  link: 50,
+  upgrade: 50,
+  relocate: 50,
+  build: 100,
+  scout: 100,
+  retool: 100,
+  claim: 150,
+  signal: 200,
+} as const;
+
+/** Base ticks of jobs that do not depend on a structure. */
+export const JOB_BASE_TICKS = {
+  scout: 5,
+  claim: 20,
+  signal: 40,
+  retool: 30,
+  /** Per hex of corridor, for linking and upgrading. */
+  corridorPerHex: 4,
+} as const;
+
+export interface ToolTier {
+  readonly id: string;
+  readonly label: string;
+  /** Of the ticks for work and for walking. Every step still takes at least one tick. */
+  readonly percent: number;
+  /** Whole units, to reach this tier from the one before. */
+  readonly cost: Amounts;
+  readonly tech?: TechId;
+}
+
+/** In upgrade order. SimState.tooling is the index. All bots share it. Placeholder numbers. */
+export const TOOL_TIERS: readonly ToolTier[] = [
+  { id: 'salvaged', label: 'Salvaged tools', percent: 100, cost: {} },
+  { id: 'reforged', label: 'Reforged tools', percent: 50, cost: { metal: 40 } },
+  { id: 'powered', label: 'Powered tools', percent: 10, cost: { metal: 120 }, tech: 'electricity' },
+];
+
+/** Ticks something takes with these tools. Never less than one. */
+export const toolTicks = (base: number, percent: number, tooling: number): number =>
+  Math.max(1, Math.ceil((base * percent * TOOL_TIERS[tooling]!.percent) / 10_000));
+
+/**
+ * Rules for more bots. Stub: a game has one bot, and nothing in the game adds another yet.
+ *
+ * A bot only adds one more job at a time. Production, corridors and tools never read the number
+ * of bots. An extra slot is permanent and does the same however it was obtained, so a save holds
+ * only the bots, never where a slot came from.
+ */
+export const FLEET = {
+  startingBots: 1,
+  maxBots: 2,
+  extraSlots: [
+    { source: 'charter', bots: 1, permanent: true },
+    { source: 'purchase', bots: 1, permanent: true },
+  ],
+} as const;

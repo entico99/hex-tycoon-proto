@@ -1,10 +1,11 @@
 import { CHANNELS } from './channels.ts';
 import { CORRIDOR_TIERS } from './corridors.ts';
-import type { Axial } from './hex.ts';
 import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
-import { isResourceId } from './resources.ts';
+import { FLEET, JOB_TICK_MS, TOOL_TIERS } from './fleet.ts';
+import { distance, type Axial } from './hex.ts';
+import { isResourceId, sumAmounts, type Amounts } from './resources.ts';
 import type {
-  CorridorStatus, GameMap, SimState, StructureStatus, TaskType,
+  CorridorStatus, GameMap, JobType, SimState, StructureStatus,
 } from './state.ts';
 import { isStructureKind, structureDef } from './structures.ts';
 import { isTechId } from './techs.ts';
@@ -12,7 +13,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -83,6 +84,45 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // One bot with paid tasks became bots with a shared queue, where a job is paid when it starts.
+  3: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state)) throw new SaveError(DAMAGED);
+    const { bot, structures, corridors, map, ...rest } = state;
+    if (
+      !isObject(bot) || !isListOf(bot['tasks'], isObject) || !isListOf(structures, isObject) ||
+      !isListOf(corridors, isObject) || !isObject(map) || !isListOf(map['chunks'], isObject)
+    ) {
+      throw new SaveError(DAMAGED);
+    }
+    const refund = bot['tasks'].map((t) => t['paid']).filter(isAmounts) as Amounts[];
+    const yard = structures.find((s) => s['kind'] === 'yard');
+    const claimed = map['chunks'].map((c) => String(c['claimed'])).join('').split('1').length - 1;
+    const beacons = structures.filter((s) => s['kind'] === 'beacon').length;
+    return {
+      ...save,
+      state: {
+        ...rest,
+        map,
+        structures: structures.map((s) =>
+          s === yard && isAmounts(s['stock'])
+            ? { ...s, stock: sumAmounts(s['stock'] as Amounts, ...refund) }
+            : s,
+        ),
+        corridors: corridors.map((c) => ({ ...c, paid: paidInVersion3(c, structures) })),
+        bots: [{ hex: bot['hex'], next: bot['next'], stepTicks: 0, spareMs: 0, job: null }],
+        jobs: bot['tasks'].map(({ id, type, hex, kind }) => ({
+          id, hex, staged: false, paid: {}, remainingTicks: 0,
+          type: type === 'move' ? 'scout' : type,
+          ...(type === 'build' ? { kind } : {}),
+        })),
+        tooling: 0,
+        // The region opens with 7 hexes and one beacon.
+        expansion: { claims: Math.max(0, claimed - 7), beacons: Math.max(0, beacons - 1) },
+      },
+    };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -91,6 +131,18 @@ function paidInVersion2({ id, kind }: Json): Json {
     smelter: { scrap: 30_000_000 }, yard: { scrap: 20_000_000 }, beacon: { metal: 20_000_000 },
   };
   return id === 1 || id === 2 ? {} : (prices[String(kind)] ?? {});
+}
+
+/** Corridor prices of version 3 per hex, tier by tier, in micro-units. */
+function paidInVersion3({ from, to, tier }: Json, structures: readonly Json[]): Amounts {
+  const [a, b] = [from, to].map((id) => structures.find((s) => s['id'] === id)?.['hex']);
+  if (!isAxial(a) || !isAxial(b) || !isCount(tier)) throw new SaveError(DAMAGED);
+  const length = distance(a, b);
+  const metal = [0, 1, 4][tier] ?? 0;
+  return {
+    scrap: length * 1_000_000,
+    ...(metal > 0 ? { metal: metal * length * 1_000_000 } : {}),
+  };
 }
 
 export class SaveError extends Error {
@@ -145,12 +197,29 @@ export function migrate(
 }
 
 const STRUCTURE_STATUS: Readonly<Record<StructureStatus, true>> = {
-  idle: true, running: true, 'short-input': true, 'output-full': true, 'waste-full': true,
+  idle: true, packed: true, running: true, 'short-input': true, 'output-full': true, 'waste-full': true,
 };
 const CORRIDOR_STATUS: Readonly<Record<CorridorStatus, true>> = {
   idle: true, flowing: true, limited: true, blocked: true,
 };
-const TASK_TYPES: Readonly<Record<TaskType, true>> = { move: true, build: true, claim: true };
+
+type Check = (value: unknown) => boolean;
+
+/** What each type of job has to carry. Ids may point to structures that are still planned. */
+const JOB_FIELDS: Readonly<
+  Record<JobType, (job: Json, is: Record<'hex' | 'site' | 'structure' | 'corridor', Check>) => boolean>
+> = {
+  scout: (job, is) => is.hex(job['hex']),
+  signal: (job, is) => is.hex(job['hex']),
+  claim: (job, is) => is.hex(job['hex']),
+  build: (job, is) => is.hex(job['hex']) && isStructureKind(job['kind']),
+  relocate: (job, is) => is.hex(job['hex']) && is.structure(job['structure']),
+  link: ({ from, to, channel }, is) => is.site(from) && is.site(to) && isChannel(channel),
+  upgrade: (job, is) => is.corridor(job['corridor']),
+  retool: () => true,
+};
+
+const isChannel = (value: unknown): boolean => CHANNELS.some(({ id }) => id === value);
 
 function assertSave(save: Json): asserts save is Json & SaveFile {
   if (!isUint32(save['seed']) || !isState(save['state'])) throw new SaveError(DAMAGED);
@@ -158,14 +227,14 @@ function assertSave(save: Json): asserts save is Json & SaveFile {
 
 function isState(state: unknown): state is SimState {
   if (!isObject(state)) return false;
-  const { map, structures, corridors, bot, nextId, techs } = state;
+  const { map, structures, corridors, bots, jobs, tooling, expansion, nextId, techs } = state;
   if (!isCount(state['tick']) || !isCount(state['elapsedMs']) || !isCount(nextId)) return false;
   if (!isMap(map)) return false;
 
   const isHex = (hex: unknown): hex is Axial =>
-    isObject(hex) && isInteger(hex['q']) && isInteger(hex['r']) &&
-    inMap(map, { q: hex['q'], r: hex['r'] });
-  const structureIds = new Set<number>();
+    isAxial(hex) && inMap(map, hex);
+  const structureIds = new Set<unknown>();
+  const corridorIds = new Set<unknown>();
   const taken = new Set<number>();
   /** Ids are unique and below nextId, so a new one can never collide. */
   const isNewId = (id: unknown): id is number => {
@@ -190,25 +259,44 @@ function isState(state: unknown): state is SimState {
     Array.isArray(corridors) &&
     corridors.every((c: unknown) => {
       if (!isObject(c) || !isNewId(c['id'])) return false;
+      corridorIds.add(c['id']);
       const { from, to, channel, tier } = c;
       return (
-        isCount(from) && structureIds.has(from) && isCount(to) && structureIds.has(to) &&
-        CHANNELS.some(({ id }) => id === channel) &&
-        isCount(tier) && tier < CORRIDOR_TIERS.length &&
+        structureIds.has(from) && structureIds.has(to) && isChannel(channel) &&
+        isCount(tier) && tier < CORRIDOR_TIERS.length && isAmounts(c['paid']) &&
         isCount(c['flow']) && isKey(CORRIDOR_STATUS, c['status'])
       );
     }) &&
     isListOf(techs, isTechId) && new Set(techs).size === techs.length &&
-    isObject(bot) && isHex(bot['hex']) &&
-    (bot['next'] === null || isHex(bot['next'])) &&
-    isCount(bot['stepMs']) && Array.isArray(bot['tasks']) &&
-    bot['tasks'].every(
-      (t: unknown) =>
-        isObject(t) && isNewId(t['id']) && isKey(TASK_TYPES, t['type']) && isHex(t['hex']) &&
-        (t['type'] === 'build' ? isStructureKind(t['kind']) : t['kind'] === null) &&
-        isAmounts(t['paid']) && isCount(t['workMs']),
-    )
+    isObject(expansion) && isCount(expansion['claims']) && isCount(expansion['beacons']) &&
+    isCount(tooling) && tooling < TOOL_TIERS.length &&
+    isListOf(bots, isObject) && bots.length >= 1 && bots.length <= FLEET.maxBots &&
+    bots.every(
+      (bot) =>
+        isHex(bot['hex']) && (bot['next'] === null || isHex(bot['next'])) &&
+        isCount(bot['stepTicks']) && isCount(bot['spareMs']) && bot['spareMs'] < JOB_TICK_MS,
+    ) &&
+    isListOf(jobs, isObject) &&
+    areJobs([...bots.flatMap((bot) => (bot['job'] === null ? [] : [bot['job']])), ...jobs])
   );
+
+  function areJobs(list: unknown[]): boolean {
+    if (!isListOf(list, isObject)) return false;
+    const planned = new Set(list.filter((j) => j['type'] === 'build').map((j) => j['id']));
+    const is = {
+      hex: isHex,
+      structure: (id: unknown) => structureIds.has(id),
+      site: (id: unknown) => structureIds.has(id) || planned.has(id),
+      corridor: (id: unknown) => corridorIds.has(id),
+    };
+    return list.every(
+      (job) =>
+        isNewId(job['id']) && isKey(JOB_FIELDS, job['type']) &&
+        JOB_FIELDS[job['type'] as JobType](job, is) &&
+        typeof job['staged'] === 'boolean' && isAmounts(job['paid']) &&
+        isCount(job['remainingTicks']),
+    );
+  }
 }
 
 function isMap(map: unknown): map is GameMap {
@@ -228,6 +316,9 @@ function isMap(map: unknown): map is GameMap {
     )
   );
 }
+
+const isAxial = (value: unknown): value is Axial =>
+  isObject(value) && isInteger(value['q']) && isInteger(value['r']);
 
 const isChunkSize = (value: unknown): value is number => isCount(value) && value >= 1;
 

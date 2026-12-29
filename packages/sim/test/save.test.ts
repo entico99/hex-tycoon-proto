@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { play, run } from './helpers.ts';
+import { play, run, settle } from './helpers.ts';
 import {
   createInitialState,
   deserialize,
@@ -13,14 +13,23 @@ import {
   UNIT,
 } from '../src/index.ts';
 
-/** Mid-build and mid-step, with a corridor, so every part of the state is in the save. */
+/** Mid-step, with a corridor, an active job and most kinds of waiting ones, so every part of the state is in the save. */
 const busy = () =>
   run(
     play(
-      run(play(createInitialState(7), { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 } }), 30),
-      { type: 'link', from: 4, to: 2 },
+      settle(
+        play(
+          createInitialState(7),
+          { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 } },
+          { type: 'link', from: 3, to: 2 },
+        ),
+      ),
       { type: 'build', kind: 'smelter', hex: { q: -1, r: 0 } },
-      { type: 'move', hex: { q: 5, r: 5 } },
+      { type: 'scout', hex: { q: 5, r: 5 } },
+      { type: 'link', from: 2, to: 5, staged: true },
+      { type: 'upgrade', corridor: 4, staged: true },
+      { type: 'relocate', structure: 3, hex: { q: 0, r: 1 }, staged: true },
+      { type: 'retool' },
     ),
     3,
   );
@@ -33,7 +42,8 @@ const broken = (change: (state: any) => void) => {
 
 test('round trip', () => {
   const state = busy();
-  expect(state.bot.next).not.toBeNull();
+  expect(state.bots[0]!.next).not.toBeNull();
+  expect(state.bots[0]!.job).not.toBeNull();
   expect(state.corridors).toHaveLength(1);
   const loaded = deserialize(serialize(state, 7));
   expect(loaded).toEqual({ format: 'hex-tycoon-save', version: SAVE_VERSION, seed: 7, state });
@@ -61,8 +71,16 @@ test.each([
   ['an unknown technology', broken((s) => (s.techs = ['magic']))],
   ['no purchase price', broken((s) => delete s.structures[2].paid)],
   ['a repeated id', broken((s) => (s.corridors[0].id = 1))],
-  ['a bad task', broken((s) => (s.bot.tasks[0].kind = null))],
-  ['a bot off the map', broken((s) => (s.bot.hex = null))],
+  ['a job of an unknown type', broken((s) => (s.jobs[0].type = 'raid'))],
+  ['a job without its kind', broken((s) => delete s.bots[0].job.kind)],
+  ['a planned corridor to nowhere', broken((s) => (s.jobs[1].to = 99))],
+  ['an upgrade of nothing', broken((s) => (s.jobs[2].corridor = 1))],
+  ['a bot off the map', broken((s) => (s.bots[0].hex = null))],
+  ['no bots', broken((s) => (s.bots = []))],
+  ['more bots than the fleet allows', broken((s) => (s.bots = Array(9).fill(s.bots[0])))],
+  ['unknown tools', broken((s) => (s.tooling = 9))],
+  ['a negative claim index', broken((s) => (s.expansion.claims = -1))],
+  ['a corridor without a price', broken((s) => delete s.corridors[0].paid)],
 ])('rejects %s', (_name, json) => {
   expect(() => deserialize(json)).toThrow(SaveError);
 });
@@ -87,27 +105,55 @@ test('a Phase 0 save gets a region from its seed and keeps its clock', () => {
   expect(deserialize(old).state).toEqual({ ...createInitialState(7), tick: 42, elapsedMs: 4200 });
 });
 
-test('a Phase 1 save from before deposits keeps everything and stays playable', () => {
-  const json = readFileSync(join(import.meta.dirname, 'fixtures/save-v2.json'), 'utf8');
-  const old = JSON.parse(json).state;
+const fixture = (version: number) => {
+  const json = readFileSync(join(import.meta.dirname, `fixtures/save-v${version}.json`), 'utf8');
+  return { json, old: JSON.parse(json).state };
+};
+
+test('a version 2 save gets deposits, but never under land that was already seen', () => {
+  const { json, old } = fixture(2);
   const { state, seed } = deserialize(json);
   expect(state.techs).toEqual([]);
   expect(state.structures.map((s) => s.paid)).toEqual([{}, {}, {}, { scrap: 30 * UNIT }]);
-  expect(state).toMatchObject({ ...old });
-
-  // Deposits come from the seed, but never under land that was already seen.
+  expect(state).toMatchObject({ tick: old.tick, nextId: old.nextId });
   const fresh = createInitialState(seed).map;
   state.map.chunks.forEach((chunk, c) => {
+    expect(chunk).toMatchObject(old.map.chunks[c]);
     [...chunk.deposits].forEach((code, i) => {
       expect(code).toBe(chunk.seen[i] === '0' ? fresh.chunks[c]!.deposits[i] : NO_DEPOSIT);
     });
   });
-  expect(deserialize(serialize(run(state, 500), seed)).state).toEqual(run(state, 500));
+});
+
+test('a version 3 save turns its tasks into unpaid jobs and returns the money', () => {
+  const { json, old } = fixture(3);
+  const { state } = deserialize(json);
+  expect(state.map).toEqual(old.map);
+  expect(state.bots).toEqual([
+    { hex: { q: 2, r: 0 }, next: { q: 2, r: -1 }, stepTicks: 0, spareMs: 0, job: null },
+  ]);
+  expect(state.jobs.map((j) => [j.id, j.type])).toEqual([
+    [10, 'claim'], [11, 'scout'], [12, 'build'],
+  ]);
+  expect(state.structures[1]!.stock.metal).toBe(old.structures[1].stock.metal + 15 * UNIT);
+  expect(state.corridors.map((c) => c.paid)).toEqual([
+    { scrap: 2 * UNIT, metal: 2 * UNIT }, { scrap: UNIT },
+  ]);
+  expect(state.expansion).toEqual({ claims: 1, beacons: 0 });
+});
+
+test.each([2, 3])('a version %s save plays on, and saves again', (version) => {
+  const { state, seed } = deserialize(fixture(version).json);
+  const later = settle(state, seed);
+  expect(later.jobs).toEqual([]);
+  expect(later.expansion.claims).toBeGreaterThan(state.expansion.claims);
+  expect(deserialize(serialize(later, seed)).state).toEqual(later);
 });
 
 test.each([
   ['Phase 0', '{"format":"hex-tycoon-save","version":1,"seed":7,"state":null}'],
-  ['Phase 1', '{"format":"hex-tycoon-save","version":2,"seed":7,"state":{"map":{}}}'],
+  ['version 2', '{"format":"hex-tycoon-save","version":2,"seed":7,"state":{"map":{}}}'],
+  ['version 3', '{"format":"hex-tycoon-save","version":3,"seed":7,"state":{"bot":{}}}'],
 ])('a damaged %s save is refused, not migrated', (_name, json) => {
   expect(() => deserialize(json)).toThrow(SaveError);
 });

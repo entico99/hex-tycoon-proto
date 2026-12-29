@@ -5,17 +5,17 @@ export interface TerrainDef {
   readonly code: string;
   /** Percent of the region. The shares add up to 100. */
   readonly share: number;
-  /** Time the bot needs to step onto this hex. */
-  readonly stepMs: number;
+  /** Job ticks a bot needs to step onto this hex, before tools. */
+  readonly stepTicks: number;
   /** Price of a claim here, as a percentage of the base price (D15). */
   readonly claimPercent: number;
 }
 
 /** Listed from the lowest to the highest value of the terrain noise. Numbers are placeholders. */
 export const TERRAINS = [
-  { id: 'rock', label: 'Basalt Rock', code: 'r', share: 20, stepMs: 900, claimPercent: 80 },
-  { id: 'ash', label: 'Ash Flat', code: 'a', share: 55, stepMs: 400, claimPercent: 100 },
-  { id: 'scrap', label: 'Scrap Field', code: 's', share: 25, stepMs: 600, claimPercent: 150 },
+  { id: 'rock', label: 'Basalt Rock', code: 'r', share: 20, stepTicks: 9, claimPercent: 80 },
+  { id: 'ash', label: 'Ash Flat', code: 'a', share: 55, stepTicks: 4, claimPercent: 100 },
+  { id: 'scrap', label: 'Scrap Field', code: 's', share: 25, stepTicks: 6, claimPercent: 150 },
 ] as const satisfies readonly TerrainDef[];
 
 export type TerrainId = (typeof TERRAINS)[number]['id'];

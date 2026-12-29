@@ -19,9 +19,10 @@ export interface Slot {
 export interface StructureDef {
   readonly id: string;
   readonly label: string;
-  /** Whole units, paid from storage when ordered. EXPANSION.structures can replace it. */
+  /** Whole units, paid from storage when the bot starts. EXPANSION.structures can replace it. */
   readonly cost: Amounts;
-  readonly buildMs: number;
+  /** Job ticks to build it, before tools. */
+  readonly buildTicks: number;
   /** Terrain it can stand on. Left out means any. */
   readonly terrain?: readonly TerrainId[];
   readonly slots: readonly Slot[];
@@ -44,7 +45,7 @@ export const STRUCTURES = [
     id: 'extractor',
     label: 'Salvage Extractor',
     cost: {}, // free, so a game can always be restarted from nothing
-    buildMs: 2000,
+    buildTicks: 20,
     terrain: ['scrap'],
     slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { scrap: 2000 } },
@@ -53,7 +54,7 @@ export const STRUCTURES = [
     id: 'smelter',
     label: 'Basic Smelter',
     cost: { scrap: 30 },
-    buildMs: 4000,
+    buildTicks: 40,
     slots: [
       { resource: 'scrap', capacity: 20, accepts: true, offers: false },
       { resource: 'metal', capacity: 20, accepts: false, offers: true },
@@ -68,7 +69,7 @@ export const STRUCTURES = [
     id: 'yard',
     label: 'Storage Yard',
     cost: { scrap: 20 },
-    buildMs: 3000,
+    buildTicks: 30,
     slots: [
       { resource: 'scrap', capacity: 200, accepts: true, offers: true },
       { resource: 'metal', capacity: 200, accepts: true, offers: true },
@@ -80,7 +81,7 @@ export const STRUCTURES = [
     id: 'processor',
     label: 'Basic Waste Processor',
     cost: {},
-    buildMs: 3000,
+    buildTicks: 30,
     slots: [
       {
         resource: 'slag', capacity: 30, accepts: true, offers: false,
@@ -93,7 +94,7 @@ export const STRUCTURES = [
     id: 'beacon',
     label: 'Claim Beacon',
     cost: {}, // priced by place, see EXPANSION.structures
-    buildMs: 5000,
+    buildTicks: 50,
     slots: [],
     claimRange: 3,
     sharesHex: true,
