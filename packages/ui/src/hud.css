@@ -22,6 +22,11 @@
   margin-left: auto;
 }
 
+/* As wide as its longest name, so nothing moves while stepping through. */
+.hud .hud-lens {
+  min-width: 132px;
+}
+
 .hud-bottom {
   display: flex;
   flex-direction: column;

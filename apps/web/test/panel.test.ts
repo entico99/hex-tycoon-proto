@@ -1,8 +1,8 @@
 import {
-  applyCommand, buildingAt, createInitialState, depositAt, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
+  applyCommand, buildingAt, CHANNELS, createInitialState, depositAt, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { describePanel, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus } from '../src/panel.ts';
+import { describePanel, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus } from '../src/panel.ts';
 
 const SEED = 7;
 const at = (q: number, r: number): Focus => ({ ...NO_FOCUS, hex: { q, r } });
@@ -26,10 +26,10 @@ test('own land offers every structure, with its price, time and what it waits fo
     { label: 'Storage Yard', enabled: true, detail: '20 Scrap, 3.0 s' },
     { label: 'Basic Waste Processor', enabled: true, detail: 'Free, 3.0 s' },
     { label: 'Exploration Depot', enabled: true, detail: '20 Scrap, 4.0 s' },
-    { label: 'Scrap Burner', enabled: true, detail: '20 Scrap, 4.0 s' },
+    { label: 'Scrap Burner', enabled: true, detail: '20 Scrap, 4.0 s, no pylon in reach yet' },
     { label: 'Power Pylon', enabled: true, detail: '10 Scrap, 2.0 s' },
-    { label: 'Water Pump', enabled: true, detail: '20 Scrap, 3.0 s' },
-    { label: 'Recycler', enabled: true, detail: '20 Scrap, 10 Metal, 4.0 s, waits for 10 more Metal' },
+    { label: 'Water Pump', enabled: true, detail: '20 Scrap, 3.0 s, no pylon in reach yet' },
+    { label: 'Recycler', enabled: true, detail: '20 Scrap, 10 Metal, 4.0 s, waits for 10 more Metal, no pylon in reach yet' },
     { label: 'Wetland', enabled: true, detail: '20 Scrap, 4.0 s' },
     { label: 'Send bot here' },
   ]);
@@ -231,6 +231,31 @@ test('a cut is shown at both ends until it is dismissed', () => {
   const marked = { ...state, structures: state.structures.map((s) => ({ ...s, cutOff: s.id === 2 })) };
   expect(describePanel(marked, at(1, 0)).view!.lines.join()).toMatch(/was cut/);
   expect(press(marked, at(1, 0), 'Hide the warning')).toEqual(state);
+});
+
+test('the inspector names the missing input and shows the grid', () => {
+  const power: Parameters<typeof factory>[0] = [
+    ['pylon', 0, 0], ['burner', 1, 0, { scrap: 20 }], ['recycler', -1, 0, { slag: 10 }], ['pump', 0, 1],
+  ];
+  const lines = (state: SimState, q: number, r: number) => describePanel(state, at(q, r)).view!.lines;
+  const state = tick(factory(power, []), 100, SEED);
+  expect(lines(state, -1, 0).slice(0, 4)).toEqual([
+    'Short of Water (0% speed)', 'Needs 1 Water, 0.5 Waste, 1 Power per s.', 'Makes 0.25 Scrap per s.',
+    'Grid power: 1.0 made, up to 4.0 possible, 2.0 needed at full speed.',
+  ]);
+  expect(lines(state, 1, 0)).toEqual(expect.arrayContaining([
+    'Running: makes only what its grid uses (25% speed)', 'Makes 0.2 Waste, 4 Power per s.',
+    'Lowers ecology while it runs. Ecology: 50 of 100. Waste clears at 100% of the normal rate here.',
+  ]));
+  expect(lines(state, 0, 0)).toContain('Its grid: 1 pylon, 3 buildings.');
+  const alone = tick(factory(power.slice(1), []), 100, SEED);
+  expect(lines(alone, 0, 1)).toEqual(expect.arrayContaining([
+    'No Power Pylon reaches it (0% speed)', 'Build a Power Pylon within reach of it.',
+  ]));
+});
+
+test('the lens steps through the normal map and every channel', () => {
+  expect(LENSES.map((l) => l.channel)).toEqual([null, ...CHANNELS.map((c) => c.id)]);
 });
 
 test('claim mode offers the frontier, and a tap there claims', () => {

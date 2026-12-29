@@ -1,14 +1,17 @@
 import {
-  botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, distance, equals, isClaimed, neighbors,
-  resourceDef, structureDef, survey,
+  botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
+  isClaimed, neighbors, powerRange, resourceDef, structureDef, survey,
   jobSite, openJobs, siteById,
-  type Axial, type Bot, type CorridorStatus, type SimState, type Strain, type StructureKind,
+  type Axial, type Bot, type ChannelId, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
   type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
 import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
 import { badgeStyle, compactEu, updateFrontier, type BadgeStyle, type Frontier } from './frontier.ts';
 import { attachCameraInput } from './input.ts';
+import {
+  concerns, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, shownFlow, type Lens,
+} from './lens.ts';
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
 } from './layout.ts';
@@ -30,6 +33,11 @@ export interface Theme {
   readonly structure: string;
   readonly structureOutline: string;
   readonly corridor: Readonly<Record<CorridorStatus, string>>;
+  /** Overhead wires and rings of a grid that makes power, and of one that does not. */
+  readonly power: string;
+  readonly powerOff: string;
+  /** Land above and below neutral ecology. */
+  readonly ecology: { readonly good: string; readonly neutral: string; readonly bad: string };
   readonly warning: string;
   readonly bot: string;
   readonly botOutline: string;
@@ -54,6 +62,9 @@ export const DEFAULT_THEME: Theme = {
   structure: '#c9d2c8',
   structureOutline: '#171c1e',
   corridor: { idle: '#87918b', flowing: '#8fd694', limited: '#f2b84b', blocked: '#ef7d6b', filtered: '#a493c9' },
+  power: '#f3e27a',
+  powerOff: '#87918b',
+  ecology: { good: '#3fae86', neutral: '#3a4144', bad: '#c4482f' },
   warning: '#f2b84b',
   bot: '#d98a3d',
   botOutline: '#2a1a0c',
@@ -61,6 +72,15 @@ export const DEFAULT_THEME: Theme = {
   planned: '#7fb4e6',
   strain: { easy: '#aebbb1', heavy: '#f2b84b', short: '#ef7d6b' },
 };
+
+/** Dashes tell the channel of a corridor apart from its status colour. In line widths. */
+const CHANNEL_DASH: Readonly<Partial<Record<ChannelId, readonly number[]>>> = {
+  fluids: [4, 2.5],
+  waste: [0.1, 2],
+};
+
+/** How visible things stay that have nothing to do with the lens. */
+const FADED = 0.22;
 
 /** Chevrons in the overview. The count says the same as the colour. */
 const CHEVRONS: Readonly<Record<Strain, number>> = { easy: 1, heavy: 2, short: 3 };
@@ -115,6 +135,8 @@ export interface Renderer {
   setSelection(selection: Selection): void;
   /** Moves the view just enough to bring a hex into the top left part of this size. */
   bringIntoView(hex: Axial, area: Size): void;
+  /** Points out one channel. The drift shows on the ecology lens. */
+  setLens(lens: Lens, drift: Drift): void;
   setDebugCoords(visible: boolean): void;
   zoomBy(factor: number): void;
   recenter(): void;
@@ -150,10 +172,11 @@ const buildCells = (state: SimState): Cell[] => {
 };
 
 /** Everything drawn that is not the map. Stock levels are not drawn, so they are left out. */
-const picture = ({ structures, corridors, bots, jobs }: SimState): string =>
+const picture = ({ structures, corridors, bots, jobs, ecology }: SimState, lens: Lens): string =>
   JSON.stringify([
-    structures.map((s) => [s.id, s.hex, s.status, s.venting, s.stores, s.cutOff]),
-    corridors.map((c) => [c.id, c.from, c.to, c.tier, c.status, c.flow]),
+    lens === 'ecology' ? ecology.map((levels) => levels.map(ecologyPoints)) : null,
+    structures.map((s) => [s.id, s.hex, s.status, s.venting, s.stores, s.cutOff, s.speed > 0]),
+    corridors.map((c) => [c.id, c.from, c.to, c.tier, c.status, shownFlow(c.flow)]),
     bots.map((b) => [b.hex, b.next, b.stepTicks, b.job?.id]),
     jobs.map((j) => [j.id, j.staged]),
   ]);
@@ -186,6 +209,8 @@ export function createRenderer(
   /** Drawn bot positions. They glide after the sim, which only moves ten times a second. */
   let botsAt: Point[] = [];
   let debugCoords = false;
+  let lens: Lens = null;
+  let drift: Drift | undefined;
   let view = { width: 0, height: 0 };
   let frame = 0;
 
@@ -321,28 +346,124 @@ export function createRenderer(
     }
   }
 
+  /** Tints land by its ecology. What lies under the fog stays hidden. */
+  function drawEcology(current: SimState, visible: readonly Cell[], detail: boolean) {
+    for (const { hex, center, ground } of visible) {
+      if (ground === 'fog') continue;
+      const level = ecologyAt(current, hex);
+      const tint = ecologyTint(level);
+      tracePolygon(center, HEX_CORNERS);
+      // Hides most of the terrain colour, so that every tint means the same everywhere.
+      ctx.globalAlpha = 0.8;
+      ctx.fillStyle = theme.ecology.neutral;
+      ctx.fill();
+      ctx.globalAlpha = 0.1 + 0.75 * Math.abs(tint);
+      ctx.fillStyle = tint < 0 ? theme.ecology.bad : theme.ecology.good;
+      if (tint !== 0) ctx.fill();
+      ctx.globalAlpha = 1;
+      if (detail) text(String(ecologyPoints(level)), center.x, center.y - HEX_SIZE * 0.68, 8);
+    }
+  }
+
+  /** One arrow at the left edge of the screen, in screen pixels. */
+  function drawDrift({ direction }: Drift) {
+    const to = hexToWorld(DIRECTIONS[direction]!);
+    const ratio = canvas.width / view.width;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const [x, y] = [40, view.height * 0.42];
+    text('Drift', x, y + 34, 13);
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(to.y, to.x));
+    ctx.beginPath();
+    for (const [px, py] of [[22, 0], [2, -13], [2, -5], [-20, -5], [-20, 5], [2, 5], [2, 13]] as const) ctx.lineTo(px, py);
+    ctx.closePath();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = theme.background;
+    ctx.stroke();
+    ctx.fillStyle = theme.label;
+    ctx.fill();
+  }
+
+  /** What pylons reach: all of them on the power lens, else only the selected one. */
+  function drawRings({ structures }: SimState, px: number) {
+    const pylons = structures.filter(
+      (s) => powerRange(s) > 0 && (lens === 'power' || (selection.hex && equals(s.hex, selection.hex))),
+    );
+    if (pylons.length === 0) return;
+    ctx.fillStyle = theme.power;
+    ctx.strokeStyle = theme.power;
+    ctx.lineWidth = 2 * px;
+    const ring = powerRing(pylons);
+    ctx.globalAlpha = 0.12;
+    for (const { hex } of ring) {
+      tracePolygon(hexToWorld(hex), HEX_CORNERS);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    for (const { hex, edges } of ring) {
+      const { x, y } = hexToWorld(hex);
+      for (const i of edges) {
+        const [a, b] = EDGES[i]!;
+        ctx.moveTo(x + a.x, y + a.y);
+        ctx.lineTo(x + b.x, y + b.y);
+      }
+    }
+    ctx.stroke();
+  }
+
+  /** Overhead wires hang a little, so they never look like a corridor. */
+  function drawWires({ structures }: SimState, px: number) {
+    ctx.globalAlpha = lens === null || lens === 'power' ? 1 : FADED;
+    ctx.lineWidth = (lens === 'power' ? 2.5 : 1.5) * px;
+    ctx.lineCap = 'round';
+    for (const { from, to, live } of powerWires(structures)) {
+      const [a, b] = [hexToWorld(from), hexToWorld(to)];
+      ctx.strokeStyle = live ? theme.power : theme.powerOff;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 + HEX_SIZE * 0.4, b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Two corridors between the same buildings run side by side, each to the right of its own way. */
+  function sideStep({ corridors }: SimState, from: number, to: number, angle: number): Point {
+    const isTwoWay = corridors.some((c) => c.from === to && c.to === from);
+    const by = isTwoWay ? HEX_SIZE * 0.2 : 0;
+    return { x: -Math.sin(angle) * by, y: Math.cos(angle) * by };
+  }
+
   /** One line with fixed arrows. Cargo itself is never drawn. */
-  function drawCorridors({ structures, corridors }: SimState, px: number) {
+  function drawCorridors(current: SimState, px: number) {
+    const { structures, corridors } = current;
     const hexes = new Map(structures.map((s) => [s.id, s.hex]));
-    for (const { from, to, tier, status } of corridors) {
+    for (const { from, to, channel, tier, status } of corridors) {
+      ctx.globalAlpha = lens === null || lens === channel ? 1 : FADED;
       const [fromHex, toHex] = [hexes.get(from)!, hexes.get(to)!];
       const [start, end] = [hexToWorld(fromHex), hexToWorld(toHex)];
       const angle = Math.atan2(end.y - start.y, end.x - start.x);
       // Stop short of the structures, so the arrows stay clear of them.
       const [trimX, trimY] = [Math.cos(angle) * END_GAP, Math.sin(angle) * END_GAP];
-      const a = { x: start.x + trimX, y: start.y + trimY };
-      const b = { x: end.x - trimX, y: end.y - trimY };
+      const side = sideStep(current, from, to, angle);
+      const a = { x: start.x + trimX + side.x, y: start.y + trimY + side.y };
+      const b = { x: end.x - trimX + side.x, y: end.y - trimY + side.y };
       const color = theme.corridor[status];
       const width = (2 + 2 * tier) * px;
       ctx.lineCap = 'round';
       for (const [stroke, extra] of [[theme.background, 3 * px], [color, 0]] as const) {
         ctx.strokeStyle = stroke;
         ctx.lineWidth = width + extra;
+        const dash = extra === 0 ? (CHANNEL_DASH[channel] ?? []) : [];
+        ctx.setLineDash(dash.map((part) => part * width));
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
       }
+
+      ctx.setLineDash([]);
 
       const steps = distance(fromHex, toHex);
       const size = Math.min(width + 5 * px, HEX_SIZE * 0.3);
@@ -366,16 +487,20 @@ export function createRenderer(
         ctx.restore();
       }
     }
+    ctx.globalAlpha = 1;
   }
 
   /** Drawn last, so that no structure hides a number. */
-  function drawFlowLabels({ structures, corridors }: SimState) {
+  function drawFlowLabels(current: SimState) {
+    const { structures, corridors } = current;
     const hexes = new Map(structures.map((s) => [s.id, s.hex]));
-    for (const { from, to, tier, status, flow } of corridors) {
-      if (status === 'idle') continue;
+    for (const { from, to, channel, tier, status, flow } of corridors) {
+      if (status === 'idle' || (lens !== null && lens !== channel)) continue;
       const [a, b] = [hexToWorld(hexes.get(from)!), hexToWorld(hexes.get(to)!)];
-      const rate = `${(flow / 1000).toFixed(1)}/${CORRIDOR_TIERS[tier]!.capacity / 1000}`;
-      text(rate, (a.x + b.x) / 2, (a.y + b.y) / 2 - 13, 8, theme.corridor[status]);
+      // Clear of a corridor that runs the other way: its label goes to its own side.
+      const side = sideStep(current, from, to, Math.atan2(b.y - a.y, b.x - a.x));
+      const rate = `${flowPrefix(channel)}${shownFlow(flow)}/${CORRIDOR_TIERS[tier]!.capacity / 1000}`;
+      text(rate, (a.x + b.x) / 2 + side.x * 2, (a.y + b.y) / 2 + (side.y ? side.y * 2.2 : -13), 8, theme.corridor[status]);
     }
   }
 
@@ -392,6 +517,7 @@ export function createRenderer(
   function drawStructures({ structures }: SimState, detail: boolean) {
     for (const { hex, kind, status, venting, stores, cutOff } of structures) {
       const center = hexToWorld(hex);
+      ctx.globalAlpha = concerns(kind, lens) ? 1 : FADED;
       drawStructure(kind, center, detail);
       if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
       // What a yard stores, so that a route can be read off the map.
@@ -412,6 +538,7 @@ export function createRenderer(
       ctx.textBaseline = 'middle';
       ctx.fillText(badge, at.x, at.y + 0.5);
     }
+    ctx.globalAlpha = 1;
   }
 
   /** Ghosts: an outline of everything that is ordered or planned. */
@@ -504,11 +631,15 @@ export function createRenderer(
     });
 
     drawMap(visible, detail, px);
-    if (frontier) {
+    if (lens === 'ecology') drawEcology(current, visible, detail);
+    drawRings(current, px);
+    // Prices next to ecology points would be two numbers per hex.
+    if (frontier && (lens !== 'ecology' || selection.claiming)) {
       drawFrontier(frontier, badgeStyle(camera.zoom, DETAIL_ZOOM, selection.claiming), px);
     }
     drawSelection(px);
     drawCorridors(state, px);
+    drawWires(state, px);
     // Under the structures, so its legs show around the one it stands on.
     for (const at of botsAt) drawBot(at, detail);
     drawStructures(state, detail);
@@ -519,6 +650,7 @@ export function createRenderer(
         text(`${hex.q},${hex.r}`, center.x, center.y - HEX_SIZE * 0.68, 6);
       }
     }
+    if (lens === 'ecology' && drift) drawDrift(drift);
   }
 
   const detachInput = attachCameraInput(canvas, {
@@ -536,7 +668,7 @@ export function createRenderer(
       const nextFrontier = updateFrontier(frontier, next);
       const pricesChanged = nextFrontier.hexes !== frontier?.hexes;
       frontier = nextFrontier;
-      const nextShown = picture(next);
+      const nextShown = picture(next, lens);
       // A loaded save can put the bot anywhere, so it jumps there instead of gliding.
       const jumped = next.bots.some((b, i) => {
         const before = state?.bots[i];
@@ -566,6 +698,12 @@ export function createRenderer(
       const dx = Math.min(0, area.width - margin - x);
       const dy = Math.min(0, area.height - margin - y);
       if (dx !== 0 || dy !== 0) setCamera(pan(camera, dx, dy));
+    },
+    setLens(next, nextDrift) {
+      if (next === lens && nextDrift.direction === drift?.direction) return;
+      lens = next;
+      drift = nextDrift;
+      invalidate();
     },
     setDebugCoords(visible) {
       debugCoords = visible;
