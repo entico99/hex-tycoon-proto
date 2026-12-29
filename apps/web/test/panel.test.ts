@@ -26,11 +26,6 @@ test('own land offers every structure, with its price and time, or what is missi
     { label: 'Storage Yard', enabled: true, detail: '20 Scrap, 3.0 s' },
     { label: 'Basic Waste Processor', enabled: true, detail: 'Free, 3.0 s' },
     { label: 'Exploration Depot', enabled: true, detail: '20 Scrap, 4.0 s' },
-    { label: 'Scrap Burner', enabled: true, detail: '20 Scrap, 4.0 s, no pylon in reach yet' },
-    { label: 'Power Pylon', enabled: false, detail: 'Costs 5 Components. Missing: 5 Components' },
-    { label: 'Water Pump', enabled: false, detail: 'Costs 10 Components. Missing: 10 Components' },
-    { label: 'Recycler', enabled: false, detail: 'Costs 20 Components. Missing: 20 Components' },
-    { label: 'Wetland', enabled: false, detail: 'Costs 10 Components. Missing: 10 Components' },
     { label: 'Send bot here' },
   ]);
 });
@@ -94,14 +89,21 @@ test('waiting jobs can be moved up or cancelled, with a refund', () => {
   expect(left.expansion.bankedEu).toBe(125 * UNIT);
 });
 
+test('the power chain is not offered before PR 4, and a base that has it keeps it', () => {
+  const offered = labels(createInitialState(SEED), at(1, 0)).map(([label]) => label);
+  expect(offered).toEqual([
+    'Salvage Extractor', 'Grinder', 'Storage Yard', 'Basic Waste Processor', 'Exploration Depot', 'Send bot here',
+  ]);
+  const state = factory([['pylon', 0, 0]], []);
+  expect(labels(state, at(0, 0))).toContainEqual(['Move Power Pylon', true]);
+});
+
 test('while planning, everything can be ordered, and the plan says what it still needs', () => {
   const start = createInitialState(SEED);
   const button = (state: SimState, focus: Focus, label: string, planning = false) =>
     describePanel(state, focus, planning).view!.actions.find((a) => a.label === label)!;
-  expect(button(start, at(1, 0), 'Recycler')).toMatchObject({ enabled: false });
-  expect(button(start, at(1, 0), 'Recycler', true)).toMatchObject({
-    enabled: true, detail: '20 Components, 4.0 s, no pylon in reach yet',
-  });
+  expect(button(start, at(2, 0), 'Claim')).toMatchObject({ enabled: false });
+  expect(button(start, at(2, 0), 'Claim', true)).toMatchObject({ enabled: true, detail: '75 EU, 3.0 s' });
   let state = start;
   const plan = [['smelter', -1, 0], ['yard', 0, 0], ['depot', 0, 1]] as const;
   for (const [kind, q, r] of plan) {
@@ -287,12 +289,13 @@ test('an upgrade shows its price, then its progress, and can be cancelled with a
   expect(lines(state).join()).not.toContain('Upgrade to');
 });
 
-test('building on a corridor says beforehand what happens to it', () => {
+test('building on a corridor is off until it is unlinked', () => {
   const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], [[2, 3]]);
   const detail = (label: string) =>
     describePanel(state, at(0, 0)).view!.actions.find((a) => a.label === label)!.detail;
-  expect(detail('Storage Yard')).toBe('20 Scrap, 3.0 s, joins 1 corridor');
-  expect(detail('Exploration Depot')).toBe('Unlink Salvage Extractor (1,0) → Grinder (-1,0) first');
+  for (const label of ['Storage Yard', 'Exploration Depot']) {
+    expect(detail(label)).toBe('Unlink Salvage Extractor (1,0) → Grinder (-1,0) first');
+  }
   expect(labels(state, at(0, 0))).toContainEqual(['Exploration Depot', false]);
   expect(describePanel(state, at(0, 1)).view!.actions.find((a) => a.label === 'Storage Yard')!.detail).toBe('20 Scrap, 3.0 s');
 });

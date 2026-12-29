@@ -291,8 +291,8 @@ export function deserialize(json: string): SaveFile {
   assertSave(save);
   // Before version 8 a corridor could run through a building (D24).
   if ((raw['version'] as number) >= 8) return save;
-  const { state: clear, spliced, cut } = resolveCrossings(save.state);
-  return spliced + cut > 0 ? { ...save, state: pruneJobs(clear) } : save;
+  const { state: clear, cut } = resolveCrossings(save.state);
+  return cut > 0 ? { ...save, state: pruneJobs(clear) } : save;
 }
 
 /** The last two arguments exist so tests can exercise migrations before one ships. */

@@ -81,7 +81,7 @@ const nameOf = ({ kind }: Keeps): string => structureDef(kind).label;
 
 /**
  * Reasons to refuse an order that would be fine later on. A job already in the queue is never
- * dropped for these: its corridor is joined or cut when it is done, and shows what stops it.
+ * dropped for these: its corridor then shows what stops it.
  */
 export function checkOrder(state: SimState, job: Job, others: readonly Job[]): string | undefined {
   if (job.type === 'link') {
@@ -104,33 +104,22 @@ export function checkOrder(state: SimState, job: Job, others: readonly Job[]): s
   return undefined;
 }
 
-/** Corridors across a hex, ordered ones included, that do not start or end at this structure. */
-function corridorsAcross(state: SimState, hex: Axial, id: number, others: readonly Job[]) {
-  const at = new Map(sitesOf(state, others).map((s) => [s.id, s]));
-  return [...state.corridors, ...others.filter((j) => j.type === 'link')].flatMap((c) => {
-    const [from, to] = [at.get(c.from), at.get(c.to)];
-    if (!from || !to || from.id === id || to.id === id || !crosses(from.hex, to.hex, hex)) return [];
-    return [{ from, to, channel: c.channel, ordered: 'type' in c }];
+/** Nothing is placed on a hex that a corridor crosses, ordered ones included (D24). */
+function checkCrossings(state: SimState, hex: Axial, id: number, others: readonly Job[]): string | undefined {
+  const links = [...state.corridors, ...others.filter((j) => j.type === 'link')];
+  if (links.length === 0) return undefined;
+  const blocker = links.find((c) => {
+    if (c.from === id || c.to === id) return false;
+    const [from, to] = [siteById(state, c.from, others), siteById(state, c.to, others)];
+    return from !== undefined && to !== undefined && crosses(from.hex, to.hex, hex);
   });
-}
-
-/** How many corridors a new building would join (D24). */
-export const joinsAt = (state: SimState, hex: Axial): number =>
-  corridorsAcross(state, hex, state.nextId, openJobs(state)).length;
-
-/** A corridor that goods could not pass on through this structure has to go first (D24). */
-function checkCrossings(state: SimState, hex: Axial, site: Keeps & { id: number }, others: readonly Job[]) {
-  const linked = (from: number, to: number, channel: string) =>
-    state.corridors.some((c) => c.channel === channel && c.from === from && c.to === to);
-  const blocker = corridorsAcross(state, hex, site.id, others).find(
-    ({ from, to, channel }) =>
-      linkGoods(from, site, channel).length === 0 || linkGoods(site, to, channel).length === 0 ||
-      linked(site.id, from.id, channel) || linked(to.id, site.id, channel),
-  );
   if (!blocker) return undefined;
-  const name = (s: Keeps & { hex: Axial }) => `${nameOf(s)} (${s.hex.q},${s.hex.r})`;
+  const name = (end: number) => {
+    const site = siteById(state, end, others)!;
+    return `${nameOf(site)} (${site.hex.q},${site.hex.r})`;
+  };
   const way = `${name(blocker.from)} → ${name(blocker.to)}`;
-  return blocker.ordered ? `Cancel the link ${way} first` : `Unlink ${way} first`;
+  return 'type' in blocker ? `Cancel the link ${way} first` : `Unlink ${way} first`;
 }
 
 const willBeClaimed = (state: SimState, hex: Axial, others: readonly Job[]): boolean =>
@@ -150,7 +139,7 @@ function checkPlacement(
   if (!willBeClaimed(state, hex, others)) return 'Claim this hex first';
   if (!hasRoom(state, hex, others)) return 'This hex is taken';
   if (!allowsTerrain(kind, terrain.id)) return `Cannot stand on ${terrain.label}`;
-  return checkCrossings(state, hex, site, others);
+  return checkCrossings(state, hex, site.id, others);
 }
 
 /** Everything about a move except waste, which clears by itself (D14). */
@@ -352,20 +341,15 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       const [a, b] = [siteById(state, from, others)!.hex, siteById(state, to, others)!.hex];
       return JOB_BASE_TICKS.corridorPerHex * distance(a, b);
     },
-    finish(state, { id, from, to, channel, paid }) {
-      const [a, b] = [structureById(state, from)!.hex, structureById(state, to)!.hex];
-      const [used, left] = spend(paid, corridorValue(a, b, 0));
-      const linked: SimState = {
-        ...state,
-        structures: state.structures.map((s) =>
-          s.cutOff && (s.id === from || s.id === to) ? { ...s, cutOff: false } : s,
-        ),
-        corridors: byId([
-          ...state.corridors, { id, from, to, channel, tier: 0, paid: used, flow: 0, status: 'idle' },
-        ]),
-      };
-      return credit(linked, left);
-    },
+    finish: (state, { id, from, to, channel, paid }) => ({
+      ...state,
+      structures: state.structures.map((s) =>
+        s.cutOff && (s.id === from || s.id === to) ? { ...s, cutOff: false } : s,
+      ),
+      corridors: byId([
+        ...state.corridors, { id, from, to, channel, tier: 0, paid, flow: 0, status: 'idle' },
+      ]),
+    }),
   },
 
   upgrade: {
@@ -386,16 +370,12 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       const length = distance(structureById(state, from)!.hex, structureById(state, to)!.hex);
       return JOB_BASE_TICKS.corridorPerHex * length;
     },
-    finish(state, { corridor: id, paid }) {
-      const { from, to, tier } = corridorById(state, id);
-      const cost = corridorCost(structureById(state, from)!.hex, structureById(state, to)!.hex, tier + 1);
-      // Shorter than when it was ordered, if a building has joined it since.
-      const [used, left] = spend(paid, scaleAmounts(cost, UNIT));
-      const corridors = state.corridors.map((c) =>
-        c.id === id ? { ...c, tier: tier + 1, paid: sumAmounts(c.paid, used) } : c,
-      );
-      return credit({ ...state, corridors }, left);
-    },
+    finish: (state, { corridor, paid }) => ({
+      ...state,
+      corridors: state.corridors.map((c) =>
+        c.id === corridor ? { ...c, tier: c.tier + 1, paid: sumAmounts(c.paid, paid) } : c,
+      ),
+    }),
   },
 
   retool: {
@@ -497,9 +477,10 @@ export const jobTicks = (state: SimState, job: Job, others = openJobs(state)): n
 export function finishJob(state: SimState, job: Job): SimState {
   const done = ruleFor(job).finish(state, job);
   if (done.structures === state.structures && done.corridors === state.corridors) return done;
-  const { state: clear, cut, spliced } = resolveCrossings(done);
+  // Only a building ordered in an older save can still end up on a corridor.
+  const { state: clear, cut } = resolveCrossings(done);
   // A corridor that is gone takes jobs about it along.
-  return cut + spliced > 0 ? pruneJobs(clear) : clear;
+  return cut > 0 ? pruneJobs(clear) : clear;
 }
 
 /** Whole units of a cost that storage cannot cover right now. */

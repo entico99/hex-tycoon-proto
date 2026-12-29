@@ -106,13 +106,6 @@ test('cancelling a move takes along what was priced for the new place', () => {
   expect(funds(left).scrap).toBe(80 * UNIT);
 });
 
-test('an upgrade that got shorter on the way returns the difference', () => {
-  const start = link(base(['yard', YARD, { scrap: 100, metal: 9 }], ['yard', { q: 0, r: 1 }]), 1, 2);
-  const s = settle(play(start, build('yard', HOME), { type: 'upgrade', corridor: 3 }));
-  expect(s.corridors.map((c) => [c.tier, c.paid])).toEqual([[1, { metal: UNIT }], [0, {}]]);
-  expect(funds(s).metal).toBe(8 * UNIT);
-});
-
 // The plan
 
 test('a plan costs nothing, and starts as far as the stock goes', () => {

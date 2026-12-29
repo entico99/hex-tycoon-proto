@@ -1,6 +1,6 @@
 import {
   absorptionAt, applyCommand, blockedByWaste, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
-  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, joinsAt, openJobs, powerGrids, quoteJob,
+  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, openJobs, powerGrids, quoteJob,
   powerRange, refusedGoods, reportPower, resourceDef, RESOURCES, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   survey, ticksLeft, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
@@ -127,6 +127,13 @@ export function modeTargets(state: SimState, mode: Mode, planning = false): Axia
 }
 
 const seconds = (ticks: number): string => `${((ticks * JOB_TICK_MS) / 1000).toFixed(1)} s`;
+
+/**
+ * Left out of the build list until PR 4 brings the base core and its power ring. The first four only
+ * work through a Power Pylon, and the Wetland needs water from a pump. The sim keeps all of them, so
+ * bases that have them run on.
+ */
+const NOT_OFFERED: ReadonlySet<StructureKind> = new Set(['burner', 'pylon', 'pump', 'recycler', 'wetland']);
 
 /** Collects buttons. Whether one is enabled always comes from the sim, through a dry run. */
 class Actions {
@@ -480,16 +487,15 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     return `${jobLabel(state, job)}: ${jobStatus(state, job)}`;
   });
   const offerBuildings = () => {
-    const joins = joinsAt(state, hex);
-    const effect = joins > 0 ? `, joins ${count(joins, 'corridor')}` : '';
     const grids = powerGrids(state.structures);
     const isPowered =
       grids.some((g) => g.pylons.some((p) => distance(p.hex, hex) <= powerRange(p))) ||
       openJobs(state).some((j) => j.type === 'build' && distance(j.hex, hex) <= powerRange(j));
     for (const { id, label } of STRUCTURES) {
+      if (NOT_OFFERED.has(id)) continue;
       const { power } = structureDef(id);
       const alone = power && !power.range && !isPowered ? ', no pylon in reach yet' : '';
-      actions.order(label, { type: 'build', kind: id, hex }, effect + alone);
+      actions.order(label, { type: 'build', kind: id, hex }, alone);
     }
   };
   const scout = () => actions.order('Send bot here', { type: 'scout', hex });
