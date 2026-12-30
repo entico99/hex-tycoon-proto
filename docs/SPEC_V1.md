@@ -5,7 +5,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 ## Fixed
 
 - Grounded, near-present post-apocalyptic salvage. No combat.
-- Runs in the browser, as an installable PWA, and on phones and tablets through Capacitor.
+- PC first: desktop, with Steam as the target (Marcin, 2026-12-30). It is played with mouse and keyboard. The browser version stays for development and playtests. Phones and tablets are in the Parking Lot.
 - Low-burn 2D.
 - Five channels: Solids, Liquids/Gases, Power, Waste, Ecology. Solids, liquids and waste travel through corridors, Power spreads through pylons (D25), and Ecology is a field on the map (D3).
 - Builder: a non-human, six-legged salvage and construction bot, inspired by Rocky from *Project Hail Mary*. Its legs align with the six hex edges.

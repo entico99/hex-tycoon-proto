@@ -19,7 +19,7 @@ Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and t
 - `packages/render`: Canvas 2D map, camera and input. Reads sim state, never changes it.
 - `packages/ui`: HUD shell and panel in plain DOM. Knows nothing about sim or render.
 - `apps/web`: wires the packages together; `panel.ts` turns state into panel text and buttons; owns the clock, storage and PWA.
-- `apps/mobile`: Capacitor wrapper around `apps/web/dist`.
+- `apps/mobile`: Capacitor wrapper around `apps/web/dist`. Parked: the game is PC first.
 
 Packages are consumed as TypeScript source, so there is no per-package build step. Relative imports include the `.ts` extension.
 
@@ -42,4 +42,5 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - Ids are older than some names: `smelter` is the Grinder, `metal` is Components (D29), `depot` is the Exploration Depot and `hub` is the Supply Depot. Keep the ids, saves use them.
 - Gameplay content is data (see `STRUCTURES`, `CORRIDOR_TIERS`, `TERRAINS`, `DEPOSITS`, `EXPANSION`, `EU_VALUES`, `JOB_PERCENT`, `TOOL_TIERS`, `RECON_TIERS`, `ECOLOGY`, `TECHS`, `CORE`), not `if` chains on ids.
 - Do not resolve a TBD yourself. Give Marcin two options worded to paste to Gemini, and wait for the answer.
+- Design for mouse, keyboard and a desktop screen. The next work is the PC vertical slice in `docs/PLAN.md`, one step per pull request.
 - Anything outside the current phase goes in the Parking Lot in `docs/PLAN.md`, not into code.

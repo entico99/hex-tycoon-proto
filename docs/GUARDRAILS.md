@@ -16,6 +16,8 @@ These hold for all of v1. Changing one is Marcin's decision.
 - `packages/sim` has no runtime dependencies and cannot see the DOM or Node (a compile error). Trigonometry and similar `Math` functions are also blocked, because their results may differ between browsers.
 - Dependencies point one way: `sim` ← `render` ← `apps/web` → `ui`.
 - Low-burn 2D: no 3D, heavy shaders or shadows. The map redraws only when something changed.
+- Large bases stay responsive. The limits are in the PC vertical slice in `PLAN.md`.
+- PC first: design for mouse, keyboard and a desktop screen. No compromise for phone screens.
 
 ## Monetization boundary (documentation only)
 

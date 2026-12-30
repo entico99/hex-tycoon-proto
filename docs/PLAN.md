@@ -76,7 +76,34 @@ After the follow-ups:
 
 Next, once Marcin says so: the research tree.
 
+## List 1: PC vertical slice (comes before the research tree)
+
+Marcin decided on 2026-12-30: the game is PC first, for desktop and Steam. The next goal is a session of 30 to 60 minutes that plays well with mouse and keyboard. The slice adds no building and no resource.
+
+One pull request each, in this order. Step 1 starts after the corridor pieces are merged.
+
+- [ ] Step 1, PC controls: hover tooltips, keys (rotate, cancel, pick a building, claim, pan), and faster drawing of large bases
+- [ ] Step 2, drag to route: draw corridor pieces by dragging from a building or an open end. It gives the same order as clicking
+- [ ] Step 3, lenses: Power, Throughput and Blockers, with totals. Unpowered, power deficit, missing input, output full and waste full each have a mark of their own
+- [ ] Step 4, pace: steeper claims, the value of Components and three waste unlocks
+- [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
+- [ ] Marcin has played it for 30 to 60 minutes and approved it
+
+Steps 1 to 3 change no game rule, so the recorded value in `determinism.test.ts` stays the same.
+
+Proposed limits on a base of 400 buildings at 1920 x 1080. Every step keeps them:
+
+- A game step with its panel takes at most 5 ms, and a redraw at most 8 ms.
+- Nothing is redrawn while nothing visible changes. Hover and drag previews never redraw the map.
+
+Still open, waiting for Marcin: what ends the slice (step 5), what pays for the waste unlocks (step 4), and how the game is packaged for Steam (after the slice).
+
 ## List 2: Parking Lot (no code)
+
+- Phones and tablets: touch layout, phone checks and Capacitor builds. `apps/mobile` stays as it is, and nothing new is built for it
+- Steam build, after the PC vertical slice
+- Pause and game speed
+- Power Pylons on corners between hexes, after the PC vertical slice
 
 - Research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
