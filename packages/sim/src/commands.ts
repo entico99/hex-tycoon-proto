@@ -5,15 +5,16 @@ import { credit, isBank } from './economy.ts';
 import type { ChannelId } from './channels.ts';
 import { add, distance, equals, type Axial } from './hex.ts';
 import {
-  blockedByWaste, cancelJob, checkLine, checkSides, isCovered, joinUp, linesOf, moveToFront, openJobs, orderedJobs, payForJob,
+  blockedByReserve, blockedByWaste, cancelJob, checkLine, checkSides, isCovered, joinUp, linesOf, mendSources, moveToFront, openJobs, orderedJobs, payForJob,
   priceReason, pruneJobs, quoteJob, siteById, sumQuotes, type Quote,
 } from './jobs.ts';
 import { hexAfter, oppositeSide, sideToward } from './lines.ts';
 import { addJob, checkAll, type JobOrder } from './orders.ts';
 import { canRotate, isStorage } from './ports.ts';
 import { sumAmounts, type ResourceId } from './resources.ts';
-import type { Job, SimState, Structure } from './state.ts';
-import { structureDef, type PortWay, type StructureKind } from './structures.ts';
+import { pickupMode } from './sourcing.ts';
+import type { SimState, Structure } from './state.ts';
+import { structureDef, type PickupMode, type PortWay, type StructureKind } from './structures.ts';
 import { structureById } from './world.ts';
 
 /** Everything a player can do. Commands run between ticks. */
@@ -78,6 +79,8 @@ export type Command =
     }
   /** Sets the one good a yard stores, or null for the first that arrives. It must hold no other. */
   | { readonly type: 'assign'; readonly structure: number; readonly resource: ResourceId | null }
+  /** Lets robots fetch goods for construction from a type of building, or not (D45). At once, without a bot. */
+  | { readonly type: 'pickup'; readonly kind: StructureKind; readonly mode: PickupMode }
   /** The player has seen that a corridor was cut here. */
   | { readonly type: 'dismiss'; readonly structure: number };
 
@@ -96,19 +99,22 @@ const change = (state: SimState, structure: Structure, by: Partial<Structure>): 
 
 /** Orders jobs all together or not at all: one check of the whole price, then it is paid (D18). */
 function orderAll(state: SimState, requests: readonly (() => JobOrder)[]): CommandResult {
-  const bill: [Job, Quote][] = [];
+  const bill: Quote[] = [];
   for (const request of requests) {
     const added = addJob(state, request());
     if (typeof added === 'string') return refuse(added);
     ({ state } = added);
-    if (!added.job.staged) bill.push([added.job, quoteJob(state, added.job)]);
+    if (added.job.staged) continue;
+    // Paid one by one, so that no two jobs count on the same goods.
+    const quote = quoteJob(state, added.job);
+    bill.push(quote);
+    state = payForJob(state, added.job, quote);
   }
   if (bill.length === 0) return ok(state);
-  const total = sumQuotes(state, bill.map(([, quote]) => quote));
+  const total = sumQuotes(bill);
   if (!isCovered(total)) return { ok: false, reason: priceReason(total), short: true };
-  const paid = bill.reduce((s, [job, quote]) => payForJob(s, job, quote), state);
   // What was planned in the same place gives way.
-  return ok(paid.jobs.some((j) => j.staged) ? pruneJobs(paid) : paid);
+  return ok(state.jobs.some((j) => j.staged) ? pruneJobs(state) : state);
 }
 
 const order = (state: SimState, request: JobOrder): CommandResult => orderAll(state, [() => request]);
@@ -123,6 +129,7 @@ type Handlers = {
 const HANDLERS: Handlers = {
   scout: order,
   signal: order,
+  gather: order,
   claim: order,
   build: order,
   relocate: order,
@@ -285,8 +292,14 @@ const HANDLERS: Handlers = {
     const fits = resource === null || slots.some((s) => s.accepts && s.resource === resource);
     if (!storesOneGood(structure) || !fits) return refuse('It cannot store that');
     if (structure.stores === resource) return refuse('It does that already');
-    const goods = blockedByGoods(structure, resource);
+    const goods = blockedByGoods(structure, resource) ?? blockedByReserve(state, structure, resource);
     return goods ? refuse(goods) : ok(change(state, structure, { stores: resource }));
+  },
+
+  pickup(state, { kind, mode }) {
+    if (!structureDef(kind).pickup) return refuse('Nothing is ever fetched there');
+    if (pickupMode(state, kind) === mode) return refuse('It does that already');
+    return ok({ ...state, pickup: { ...state.pickup, [kind]: mode } });
   },
 
   dismiss(state, { structure: id }) {
@@ -302,7 +315,8 @@ const HANDLERS: Handlers = {
     if (waste) return refuse(waste);
     const structures = state.structures.filter((s) => s !== structure);
     // A hub can fill up with waste, so it cannot be the only place for Scrap.
-    if (!structures.some((s) => isBank(s) && storesOneGood(s))) return refuse('Keep at least one Storage Yard');
+    const isYard = (s: Structure) => isBank(s) && storesOneGood(s);
+    if (isYard(structure) && !structures.some(isYard)) return refuse('Keep at least one Storage Yard');
     const corridors = state.corridors.filter((c) => c.from !== id && c.to !== id);
     const refund = sumAmounts(structure.paid, structure.stock);
     return ok(pruneJobs(credit({ ...state, structures, corridors }, refund)));
@@ -313,5 +327,5 @@ const HANDLERS: Handlers = {
 export function applyCommand(state: SimState, command: Command): CommandResult {
   const handler = HANDLERS[command.type] as (s: SimState, c: Command) => CommandResult;
   const result = handler(state, command);
-  return result.ok ? ok(joinUp(result.state)) : result;
+  return result.ok ? ok(mendSources(joinUp(result.state))) : result;
 }

@@ -26,6 +26,7 @@ export * from './clearance.ts';
 export * from './fleet.ts';
 export * from './economy.ts';
 export * from './paths.ts';
+export * from './sourcing.ts';
 export * from './jobs.ts';
 export * from './blueprint.ts';
 export * from './backpack.ts';

@@ -1,10 +1,9 @@
 import { expect, test } from 'vitest';
-import {
-  createInitialState, distance, hexesOf, isClaimed, isNearClaim, isSeen, MAX_WALK_TICKS, ORIGIN,
+import { distance, hexesOf, isClaimed, isNearClaim, isSeen, MAX_WALK_TICKS, ORIGIN,
   RECON_TIERS, reconTier, scoutRange, tick,
 } from '../src/index.ts';
 import type { Axial, SimState, TechId } from '../src/index.ts';
-import { base, ownAll, play, reasonFor, run, SEED, settle } from './helpers.ts';
+import { base, ownAll, play, reasonFor, run, SEED, settle, opened } from './helpers.ts';
 
 const east = (q: number): Axial => ({ q, r: 0 });
 const scout = (hex: Axial) => ({ type: 'scout', hex }) as const;
@@ -15,7 +14,7 @@ const reachOf = (state: SimState, hex: Axial): number =>
   Math.min(...hexesOf(state.map).filter((h) => isClaimed(state.map, h)).map((h) => distance(h, hex)));
 
 test('claiming shows the hex and its border, and nothing more', () => {
-  const start = createInitialState(SEED);
+  const start = opened(SEED);
   const rich = { ...start, expansion: { claims: 0, bankedEu: 1e9 } };
   const s = settle(play(rich, { type: 'claim', hex: east(2) }));
   for (const hex of hexesOf(s.map)) {
@@ -25,7 +24,7 @@ test('claiming shows the hex and its border, and nothing more', () => {
 });
 
 test('the sim itself refuses to scout beyond the range', () => {
-  const s = createInitialState(SEED);
+  const s = opened(SEED);
   expect(reasonFor(s, scout(east(4)))).toBe(TOO_FAR);
   expect(reasonFor(s, scout(east(99)))).toBe('Outside the region');
   const seen = settle(play(s, scout(east(3))));
@@ -48,7 +47,7 @@ test('the range counts from any claimed hex, and grows with each claim', () => {
 });
 
 test('research extends the range, 2 to 3 to 4', () => {
-  const start = createInitialState(SEED);
+  const start = opened(SEED);
   const steps: TechId[][] = [[], ['improved-sensors'], ['improved-sensors', 'long-range-sensors']];
   expect(steps.map((techs) => scoutRange({ techs }))).toEqual([2, 3, 4]);
   expect(steps.map(reconTier)).toEqual([0, 1, 2]);
@@ -62,7 +61,7 @@ test('research extends the range, 2 to 3 to 4', () => {
 });
 
 test('a scout trip has a longest time, however far the walk and however bad the ground', () => {
-  const start = ownAll(createInitialState(SEED));
+  const start = ownAll(opened(SEED));
   const far = hexesOf(start.map).reduce((a, b) => (distance(ORIGIN, b) > distance(ORIGIN, a) ? b : a));
   expect(distance(ORIGIN, far)).toBeGreaterThan(20);
   let s = play(start, scout(far));
@@ -73,7 +72,7 @@ test('a scout trip has a longest time, however far the walk and however bad the 
 });
 
 test('a scout can be recalled on the way, and the bot takes its next job', () => {
-  const s = run(play(ownAll(createInitialState(SEED)), scout({ q: 9, r: 3 }), scout(east(1))), 10);
+  const s = run(play(ownAll(opened(SEED)), scout({ q: 9, r: 3 }), scout(east(1))), 10);
   const { job } = s.bots[0]!;
   expect(job).toMatchObject({ type: 'scout', hex: { q: 9, r: 3 } });
   const back = play(s, { type: 'cancel', job: job!.id });

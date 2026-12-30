@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33, D35 to D44 and D46 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D47 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -70,7 +70,7 @@ Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The pr
 
 ### D10. Avoiding a waste deadlock: two fallbacks
 
-- A basic waste processor is free to build and needs nothing but 0.5 Power per second (D40).
+- A basic waste processor costs 5 Components (D46) and needs nothing but 0.5 Power per second (D40).
 - The environment also absorbs a trickle of waste. D11 defines it.
 - Both must stay too slow to replace real recycling. The rates are data.
 
@@ -229,13 +229,13 @@ D42 replaces how a corridor lies: one longer than a touch is a line of pieces, a
 
 ### D28. A base can always restart
 
-- The Salvage Extractor costs nothing but time. It needs power, and the core always reaches the first Scrap Fields (D40).
+- The robot can always gather Scrap by hand, which costs nothing but time (D45). That pays for a new Salvage Extractor, which is not free any more (D46). The core always reaches the first Scrap Fields (D40).
 - Every corridor is free too (D41). So a base with no Scrap and no Components can always earn Scrap again.
 
 ### D29. Scrap ends at the Grinder
 
 - The Grinder, called Basic Smelter before, breaks salvage into Components and Waste. Components were called Metal before. Both keep their old ids in the code and in saves (`smelter`, `metal`), so no save has to change.
-- Scrap pays for Storage Yards, the Grinder and the Exploration Depot. Everything after that costs Components.
+- Scrap pays for Salvage Extractors (D46), Storage Yards, the Grinder and the Exploration Depot. Everything after that costs Components.
 - A depot still turns Scrap into EU, and the Recycler still returns Scrap.
 
 ### D30. Crystal power
@@ -252,9 +252,9 @@ D42 replaces how a corridor lies: one longer than a touch is a line of pieces, a
 
 - The robot carries the materials of its job: it walks to a yard, loads, brings them to the site, and works once everything is there.
 - The backpack holds 20 units of goods (`BACKPACK_UNITS` in `fleet.ts`, a placeholder). A job that needs more takes several trips, so a large job takes longer and is never impossible (P5).
-- It loads at the yard nearest to the site that keeps those goods, or at the nearest yard if none does. A yard that no claimed path joins to the site does not count (D39).
-- Paying does not change (D18): goods leave storage on the click and are set aside for the job. So a yard never runs short halfway, and cancelling at any moment gives back everything, also what is in the backpack or at the site.
-- Scouting, claims and free buildings need no goods, so the robot goes straight there.
+- It loads where the goods were set aside when the job was ordered (D45), and can stop at several places on one trip.
+- Paying does not change (D18): goods are set aside for the job on the click. So a source never runs short halfway, and cancelling at any moment gives back everything, also what is in the backpack or at the site.
+- Scouting, claims, gathering and corridor pieces need no goods, so the robot goes straight there.
 - The panel shows the stage, the goods and the trip, for example "fetching 20 Scrap, trip 1 of 2". The robot shows a crate while it carries something.
 - The robot carries goods for one job at a time. There are no haul or dispatch queues (Parking Lot).
 
@@ -340,7 +340,7 @@ Marcin decided this on 2026-12-30.
 
 - For building, moving, linking, upgrading and improving tools, the robot walks only over claimed land. It never crosses fog, land that is explored but not claimed, or water, even claimed water. It takes the shortest way round.
 - These trips lift no fog, and neither does the walk to a claim. A finished claim still shows its border (D20).
-- If no claimed land joins the site to storage, the order is refused with "No claimed path" and costs nothing. A job that is already in the queue shows the same words, stays paid, holds up nothing and starts by itself once claims make a way. It can be cancelled for a full refund.
+- If no claimed land joins the site to storage, the order is refused with "No claimed path" and costs nothing. A job that is already in the queue shows the same words, or "Source unavailable" if it has goods set aside (D45). It stays paid, holds up nothing and starts by itself once claims make a way. It can be cancelled for a full refund.
 - Scouting and re-scanning go straight there over any ground, as before. A claim goes over claimed hexes, water too, and then onto the new hex.
 - Land that only a claimed strip of water joins to the rest can be claimed, but not built on until bridges are unlocked (Marcin, 2026-12-30). In 40 of 200 regions tested there is a little such land: at most 14 hexes, never within 6 hexes of the start.
 - After such a trip the robot may stand outside. For its next job it first goes back to its land by the short way, without lifting fog. From there on it stays on claimed land.
@@ -414,7 +414,32 @@ Step 1 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule. T
 - R turns the ghost, or else the building or piece under the mouse. It passes over rotations that a corridor rules out, like the button.
 - Hover and ghosts of buildings are drawn on a canvas above the map, so moving them never redraws it.
 
-### D46. Drag to route
+### D45. Where construction gets its goods, and gathering by hand
+
+Marcin decided this on 2026-12-30. It sharpens D18, D31 and D39. Points marked (Claude) are Claude's readings.
+
+- **Sources.** An order sets its goods aside at certain buildings, on the click. Only buildings count that claimed land joins to the site. Storage comes first, then machines, the nearest first. What is already in the backpack goes before both (Claude).
+- `pickup` in `structures.ts` gives each type its role: `storage` (Storage Yard, Supply Depot) or `buffer` (Salvage Extractor, Grinder, Recycler). A machine gives only what it has made, never its input or its waste (Claude).
+- **Allow Build Pickup** is one switch for each type of building, on at first. Switched off, robots take nothing for construction there. Corridors are not affected. Goods that are already set aside are still fetched (Claude). The switch is in the panel of such a building and in the job list.
+- **Preview.** Before an order, the panel names every source with its amount, and what a switch or a missing path leaves out. It comes from the same `quoteJob` that the order uses. A refusal says the same.
+- **Cancelling.** What was not picked up goes back to its source. What is at the site already goes to storage at once. What the robot carries it brings to the nearest storage that takes such goods, before its next job. If no storage has room, it keeps the goods and works on, and the next order can use them.
+- **A source that breaks.** If the building goes, or no claimed path leads there any more, the job gets other goods at once, as long as they cover all that is missing. If not, it says "Source unavailable", holds up nothing, and starts again by itself once there are enough (Claude). What was brought already stays at the site.
+- Goods set aside still lie in their building. So a Supply Depot cannot move while it holds some (D32), and a yard cannot switch to another good (D23).
+- **Gathering by hand** is a job on any claimed Scrap Field: 20 Scrap, a full backpack, in 200 base ticks (placeholders). It is slower than an Extractor and keeps the robot busy. A field never runs out. The amount is `byHand` in `terrain.ts`.
+- **A new game starts with nothing** (Marcin): no yard and no Scrap. The robot gathers 20 Scrap, keeps them in its backpack, and builds the first yard from them. The last Storage Yard still cannot be removed.
+- Later (Phase B, Parking Lot): buildings that offer or ask for goods, and logistics networks. `PICKUP_ROLES` and `PICKUP_MODES` are where such roles and modes would be added.
+
+### D46. No building is free
+
+Marcin decided this on 2026-12-30. It replaces the free Extractor of D28 and the free processor of D10. The numbers and the points marked (Claude) are Claude's.
+
+- A Salvage Extractor costs 20 Scrap: one trip of gathering by hand, the same as a Storage Yard. It costs no Components, because they only come from a Grinder, which needs Scrap first (Claude).
+- A Basic Waste Processor costs 5 Components, because nothing beyond the Grinder costs Scrap (D29). A Grinder always makes that many before its waste can stop it, and a jam also clears slowly by itself (D11) (Claude).
+- So every building has a price, set aside at its sources on the click and subject to Allow Build Pickup (D45). Corridors and moves stay free (D41).
+- **Always a way back.** Every region starts with at least three claimed Scrap Fields that the robot reaches over its own land. Fields never run out, and the robot can gather on one even if a building stands on it.
+- Buildings in older saves stay. An Extractor that was built or ordered for free gives nothing back.
+
+### D47. Drag to route
 
 Step 2 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule: a drag gives the same order as clicking hex after hex (D42). The details are Claude's choice.
 
@@ -431,11 +456,11 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 
 | Structure | Cost | Does |
 |---|---|---|
-| Salvage Extractor | Free | 2 Scrap per second, on Scrap Fields only |
+| Salvage Extractor | 20 Scrap | 2 Scrap per second, on Scrap Fields only |
 | Grinder | 30 Scrap | 2 Scrap into 1 Component and 0.5 Waste per second |
 | Storage Yard | 20 Scrap | Holds 200 of one good; what it holds pays for everything but land |
 | Supply Depot | 25 Components | 6 slots for Scrap, Components and Waste (D32) |
-| Basic Waste Processor | Free | Removes 0.05 Waste per second |
+| Basic Waste Processor | 5 Components | Removes 0.05 Waste per second |
 | Exploration Depot | 20 Scrap | Turns goods into EU as fast as corridors bring them |
 | Base core | Part of the first land | 2 Power per second within 1 hex |
 | Crystal Focus | 15 Components, and the Power Network | 2 Power per second |
@@ -464,6 +489,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Move a building | Its build time | 50% |
 | Build | Extractor 20, Grinder 40, yard 30, processor 30, depot 40, focus 40, pylon 20, pump 30, recycler 40, wetland 40 | 100% |
 | Scout | 5 | 100% |
+| Gather by hand | 200 | 100% |
 | Improve tools | 30 | 100% |
 | Claim | 20 | 150% |
 | Re-scan a signal | 40 | 200% |
@@ -484,9 +510,9 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 - Distance curve, where x is the distance beyond 2: 50 + 2.5x + 0.45x² EU.
 - Volume factor: +300% x claims / (claims + 200). That is +33% after 25 claims, +100% after 100 and +214% after 500.
 - A Uranium deposit doubles the price of its hex. It covers up to 4% of the region.
-- Every region starts the same way: 9 claimed hexes (D40), a yard with 60 Scrap, at least three Scrap Fields, and two water tiles in sight.
+- Every region starts the same way: 9 claimed hexes (D40), no buildings and no goods (D45), at least three Scrap Fields, and two water tiles in sight.
 - The bot walks a shortest path over the ground its job allows (D39), and the seeded generator picks between equal ones.
-- Removing a structure or cancelling a job refunds everything that was paid (D14 can delay a removal). Extractors and corridors are free (D28, D41). Together these mean that a player cannot run out of moves.
+- Removing a structure or cancelling a job refunds everything that was paid (D14 can delay a removal). Scrap can always be gathered by hand (D45, D46), and corridors are free (D41). Together these mean that a player cannot run out of moves.
 
 ## Open decisions
 
@@ -531,4 +557,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.

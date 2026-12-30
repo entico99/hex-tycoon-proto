@@ -1,15 +1,17 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, buildingAt, claimHex, createInitialState, equals, funds, hexesOf, isClaimed, JOB_TRAVEL, neighbors,
-  newStructure, NO_CLAIMED_PATH, openJobs, packedStructures, terrainAt, ticksLeft, UNIT, waitOf, yardFor,
+  applyCommand, buildingAt, claimHex, equals, funds, hexesOf, isClaimed, JOB_TRAVEL, neighbors,
+  newStructure, NO_CLAIMED_PATH, openJobs, packedStructures, terrainAt, ticksLeft, UNIT, waitOf, goalOf, SOURCE_UNAVAILABLE,
 } from '../src/index.ts';
-import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { base, island, link, play, reasonFor, run, settle } from './helpers.ts';
+import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
+import { base, island, link, play, reasonFor, run, settle, opened } from './helpers.ts';
 
 const YARD = { q: 0, r: -1 };
 const build = (kind: StructureKind, hex: Axial, staged = false) => ({ type: 'build', kind, hex, staged }) as const;
 const claim = (q: number, r = 0) => ({ type: 'claim', hex: { q, r } }) as const;
 const scout = (q: number, r = 0) => ({ type: 'scout', hex: { q, r } }) as const;
+
+const lay = (hex: Axial) => ({ type: 'lay', hex, in: 3, out: 0, channel: 'solids' }) as const;
 
 const own = (state: SimState, ...hexes: Axial[]): SimState => ({
   ...state, map: hexes.reduce((map, hex) => claimHex(map, hex, []), state.map),
@@ -77,17 +79,19 @@ test('no order is taken, and nothing paid, where only water joins the land to st
   expect(isClaimed(settle(play(s, claim(5))).map, { q: 5, r: 0 })).toBe(true);
 });
 
-/** The same order, paid for, on land that water parts from storage. */
-function stuck(): SimState {
+/** The same order, on land that water parts from storage. A yard has its price set aside, and a piece is free. */
+function stuck(order: Command = build('yard', BEHIND)): SimState {
   const s = across();
   const dry = s.map.chunks.map((c) => ({ ...c, terrain: c.terrain.replaceAll('w', 'a') }));
-  const ordered = play({ ...s, map: { ...s.map, chunks: dry } }, build('yard', BEHIND));
+  const ordered = play({ ...s, map: { ...s.map, chunks: dry } }, order);
   return { ...ordered, map: s.map };
 }
 
-test('a job in the queue that cannot be reached says so, holds up nothing, and can be cancelled', () => {
-  const s = stuck();
-  const blocked = { type: 'blocked', reason: 'No claimed path' };
+test.each([
+  ['piece', lay(BEHIND), 'No claimed path'], ['yard', build('yard', BEHIND), 'Source unavailable'],
+] as const)('a %s in the queue that cannot be reached says so, holds up nothing, and can be cancelled', (_, order, reason) => {
+  const s = stuck(order);
+  const blocked = { type: 'blocked', reason };
   expect(waitOf(s, s.jobs[0]!)).toEqual(blocked);
   const later = settle(play(s, build('processor', { q: 1, r: 0 })));
   expect(buildingAt(later, { q: 1, r: 0 })?.kind).toBe('processor');
@@ -121,16 +125,16 @@ test('goods come from storage that a claimed path joins to the site, not from ne
   const s = across();
   const two = { ...s, nextId: 3, structures: [...s.structures, newStructure(2, 'yard', BEHIND, { scrap: 100 })] };
   const near = play(two, build('yard', { q: 1, r: 0 }));
-  expect(yardFor(near, near.jobs[0]!)).toEqual(YARD);
+  expect(goalOf(near, near.jobs[0]!)).toEqual(YARD);
   const there = play(two, build('yard', { q: 4, r: 0 }));
-  expect(yardFor(there, there.jobs[0]!)).toEqual(BEHIND);
+  expect(goalOf(there, there.jobs[0]!)).toEqual(BEHIND);
   // When that storage goes, the job goes back to the queue, still paid.
   const active = run(there, 8);
   expect(active.bots[0]!.job).not.toBeNull();
   expect(ticksLeft(active, active.bots[0]!)).toBeGreaterThan(0);
   const gone = run(play(active, { type: 'remove', structure: 2 }), 20);
   expect(gone.bots[0]!.job).toBeNull();
-  expect(waitOf(gone, gone.jobs[0]!)).toEqual({ type: 'blocked', reason: NO_CLAIMED_PATH });
+  expect(waitOf(gone, gone.jobs[0]!)).toEqual({ type: 'blocked', reason: SOURCE_UNAVAILABLE });
   expect(funds(play(gone, { type: 'cancel', job: gone.jobs[0]!.id })).scrap).toBe(300 * UNIT);
 });
 
@@ -150,12 +154,12 @@ test('after scouting or a claim, the bot goes back to its land the short way and
   // Out in the open.
   const scouted = settle(play(island({}), scout(3)));
   expect(scouted.bots[0]!.hex).toEqual({ q: 3, r: 0 });
-  const back = walk(play(scouted, build('processor', { q: -1, r: 0 })));
+  const back = walk(play(scouted, lay({ q: -1, r: 0 })));
   expect(back.hexes.map((hex) => isDry(back.state, hex))).toEqual([false, false, true, true, true]);
   expect(back.state.map).toEqual(scouted.map);
   // On a water tile, and on land behind water.
   const wet = settle(play(island({ 2: 'w' }), claim(2)));
-  const ashore = walk(play(wet, build('processor', { q: -1, r: 0 })));
+  const ashore = walk(play(wet, lay({ q: -1, r: 0 })));
   expect(ashore.hexes.map((hex) => isDry(wet, hex))).toEqual([false, true, true, true]);
   const over = settle(play(wet, claim(3)));
   expect(over.bots[0]!.hex).toEqual(BEHIND);
@@ -166,7 +170,7 @@ test('after scouting or a claim, the bot goes back to its land the short way and
 
 test('in any region, a bot on its land never leaves it to haul or build', () => {
   for (let seed = 0; seed < 25; seed++) {
-    let s: SimState = { ...createInitialState(seed), expansion: { claims: 0, bankedEu: 1e10 } };
+    let s: SimState = { ...opened(seed), expansion: { claims: 0, bankedEu: 1e10 } };
     s = { ...s, structures: s.structures.map((x) => ({ ...x, stock: { ...x.stock, scrap: 1e9 } })) };
     for (let round = 0; round < 8; round++) {
       const front = hexesOf(s.map).filter((h) => !isClaimed(s.map, h) && neighbors(h).some((n) => isClaimed(s.map, n)));
@@ -190,6 +194,7 @@ test('in any region, a bot on its land never leaves it to haul or build', () => 
 });
 
 test('a fresh base still builds and expands from nothing', () => {
-  const s = settle(play(base(['yard', YARD]), build('extractor', { q: 1, r: -1 }), { type: 'link', from: 2, to: 1 }));
+  const gathered = settle(play(base(['yard', YARD]), { type: 'gather', hex: { q: 1, r: -1 } }));
+  const s = settle(play(gathered, build('extractor', { q: 1, r: -1 }), { type: 'link', from: gathered.nextId, to: 1 }));
   expect(s.corridors).toHaveLength(1);
 });
