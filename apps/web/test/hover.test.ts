@@ -1,6 +1,6 @@
 import { applyCommand, buildingAt, tick, UNIT, type Command, type SimState } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { opened } from '../../../packages/sim/test/helpers.ts';
+import { lit, opened } from '../../../packages/sim/test/helpers.ts';
 import { describeHover } from '../src/hover.ts';
 import { buildItems, describePanel, moveGhost, NO_FOCUS, placeMode, rotateAt, tapMode, type Mode } from '../src/panel.ts';
 
@@ -29,7 +29,7 @@ test('the tooltip tells what stands on a hex, and what land costs', () => {
 });
 
 test('a running building shows its state and its corridors', () => {
-  const state = run(order(START, { type: 'place', kind: 'extractor', hex: { q: 1, r: -1 }, facing: 0, connect: true }), 100);
+  const state = run(order(lit(START), { type: 'place', kind: 'extractor', hex: { q: 1, r: -1 }, facing: 0, connect: true }), 100);
   expect(lines(state, { q: 1, r: -1 })![0]).toMatch(/^Running.*\(\d+% speed\)$/);
   expect(lines(state, { q: 1, r: -1 })!.some((l) => l.startsWith('→ Storage Yard (0,-1): Haul'))).toBe(true);
 });
@@ -88,5 +88,5 @@ test('the build bar has a key for every building, and says what is still locked'
   const items = buildItems(START, null);
   expect(items.every((i) => i.key !== '')).toBe(true);
   expect(items[0]).toMatchObject({ key: '1', label: 'Salvage Extractor', detail: '20 Scrap', enabled: true });
-  expect(items.find((i) => i.id === 'focus')).toMatchObject({ enabled: false, detail: 'Needs Power Network: claim 5 more hexes' });
+  expect(items.find((i) => i.id === 'pylon')).toMatchObject({ enabled: false, detail: 'Needs Power Network: claim 5 more hexes' });
 });

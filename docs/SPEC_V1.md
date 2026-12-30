@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D47 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D48 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -97,7 +97,7 @@ Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The pr
 - The player can unlink incoming corridors from the same panel, so that no new waste is made.
 - Moving a building follows the same rule. The move cannot be ordered while the building holds waste.
 - Once a move can start, the building stops working and takes no more deliveries, so it cannot fill up with waste again. While the move still waits for land, the building works on. A move that is only planned changes nothing, and a plan cannot start it while the building holds waste.
-- A moved building keeps its goods. Links that do not fit its new place come apart (D42). Moving is free (D41).
+- A moved building keeps its goods. A move that would break a corridor is refused (D48). Moving is free (D41).
 - Removing and unlinking are instant and need no bot, so a stuck factory can always be freed.
 - A misplaced building can be undone for a full refund as long as it has made or received no waste.
 - Why: waste stays a real constraint, and rebuilding does not dodge the stall (D2).
@@ -210,7 +210,7 @@ D42 replaces how a corridor lies: one longer than a touch is a line of pieces, a
 - Joined pylons form one grid. No hex is ever in two grids.
 - Power is made and used in the same tick. It is never stored, carried by a corridor or turned into EU.
 - In a shortage every user in the grid slows by the same share (D38). Nothing breaks. With more power than needed, every maker gives the same share.
-- The core never runs out and the Crystal Focus needs neither power nor fuel, so a base can always start again (D28, D40).
+- The Crystal Focus needs neither power nor fuel, and its price can be made by hand, so a base can always start again (D28, D48).
 - For power this replaces D1, D3 and D5, which had it travel through corridors.
 - Distributed grids and underground lines are later unlocks (Parking Lot).
 
@@ -229,7 +229,7 @@ D42 replaces how a corridor lies: one longer than a touch is a line of pieces, a
 
 ### D28. A base can always restart
 
-- The robot can always gather Scrap by hand, which costs nothing but time (D45). That pays for a new Salvage Extractor, which is not free any more (D46). The core always reaches the first Scrap Fields (D40).
+- The robot can always gather Scrap by hand, which costs nothing but time (D45). That pays for a new Salvage Extractor, which is not free any more (D46). Grinding by hand gives the Components for a Crystal Focus, the first power (D48).
 - Every corridor is free too (D41). So a base with no Scrap and no Components can always earn Scrap again.
 
 ### D29. Scrap ends at the Grinder
@@ -240,22 +240,21 @@ D42 replaces how a corridor lies: one longer than a touch is a line of pieces, a
 
 ### D30. Crystal power
 
-- The core of the crash site lies under the middle of the first land. It powers every building within 1 hex, with 2 Power per second (P6, D40). It takes no hex, never moves with the robot and never runs out.
-- The core is a node of the power grid like a pylon (D25): more users share its power, and a pylon or a Crystal Focus up to 3 hexes away joins it by wire (D43).
+- The base core, which gave the first power, is gone. The first power comes from a Crystal Focus that the robot builds from Components made by hand (D48).
 - The Crystal Focus, which bundles starlight, replaces the Scrap Burner. It needs no fuel and no corridors, makes no waste and leaves ecology alone, at half the output.
-- The Power Network is the first discovery. It comes by itself with the fifth claimed hex (a placeholder) and unlocks the Crystal Focus and the Power Pylon. Until then their buttons say how many claims are missing.
-- Water Pump, Recycler and Wetland need no discovery, because they can run from the core.
+- The Power Network is the first discovery. It comes by itself with the fifth claimed hex (a placeholder) and unlocks the Power Pylon. Until then its button says how many claims are missing.
+- Crystal Focus, Water Pump, Recycler and Wetland need no discovery (D48).
 - A Scrap Burner in an older save becomes a Crystal Focus. Its fuel and what its corridors cost go back to storage. What was paid for the burner stays on the building and comes back if it is removed.
 - A base that had a pylon or a burner, built, ordered or planned, or that has claimed 5 hexes, knows the Power Network already.
 
 ### D31. Robot backpack
 
 - The robot carries the materials of its job: it walks to a yard, loads, brings them to the site, and works once everything is there.
-- The backpack holds 20 units of goods (`BACKPACK_UNITS` in `fleet.ts`, a placeholder). A job that needs more takes several trips, so a large job takes longer and is never impossible (P5).
+- The backpack has 4 slots (D48). A job that needs more takes several trips, so a large job takes longer and is never impossible (P5).
 - It loads where the goods were set aside when the job was ordered (D45), and can stop at several places on one trip.
 - Paying does not change (D18): goods are set aside for the job on the click. So a source never runs short halfway, and cancelling at any moment gives back everything, also what is in the backpack or at the site.
 - Scouting, claims, gathering and corridor pieces need no goods, so the robot goes straight there.
-- The panel shows the stage, the goods and the trip, for example "fetching 20 Scrap, trip 1 of 2". The robot shows a crate while it carries something.
+- The panel shows the stage, the goods and the trip, for example "fetching 20 Scrap", and the trip if there is more than one. The robot shows a crate while it carries something.
 - The robot carries goods for one job at a time. There are no haul or dispatch queues (Parking Lot).
 
 ### D32. Storage tiers
@@ -275,7 +274,7 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 - A Grinder and a Recycler have three IN sides next to each other and three OUT sides across from them. Every corridor obeys them, also one that the player links by hand.
 - A corridor uses the side that faces the other building. A line that runs right between two sides may use either.
 - Two corridors between the same two buildings, one each way, are the exception: the one back may use the side right next to the first one. So one depot can still serve a Grinder's whole loop (D32).
-- Turning a building is free and happens at once. Turning is refused if a corridor would end on a wrong side. The refusal names that corridor. A move is not refused: links that do not fit the new place come apart (D42).
+- Turning a building is free and happens at once. Turning is refused if a corridor would end on a wrong side. The refusal names that corridor. A move that would break a corridor is refused, too (D48).
 - "Link to…" marks only what a right side faces. A refusal names the side and says to rotate.
 - Extractors and Pumps only give, and Waste Processors and Wetlands only take. All their sides are alike, so they do not turn. Neither does storage (D35).
 - A copied block keeps how its buildings are turned, but not the forced sides of storage.
@@ -285,7 +284,7 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 
 - Water is a terrain that shows on the map. Nothing can stand on it, and no deposit lies under it.
 - A Water Pump stands on land next to water that the player has seen. This is checked when it is ordered, built, moved or copied. A refusal never gives away water in the fog.
-- Every region opens with two water tiles in sight, beside land that the base core powers (D30). So a first pump always has a place. The first 9 hexes are always dry.
+- Every region opens with two water tiles in sight, beside the first land. So a first pump always has a place. The first 9 hexes are always dry.
 - The rest of the water, 8% of a region (a placeholder), fills the lowest basins of the Basalt Rock. It is walked and priced like that rock.
 - **Only the shoreline is open (Marcin, 2026-12-29).** Water shows only next to land the player has explored, and can be claimed only next to land the player has claimed. Water next to other water does not count. What lies further out stays in the fog, and a bot is not sent there. Later research may open it (Parking Lot).
 - Claiming water one tile wide shows the land behind it, and that land can be claimed. Where a wider lake would cut land off for good, the region is made with less water, so every hex of land stays within reach of claims.
@@ -352,18 +351,17 @@ Marcin decided the numbers on 2026-12-30. They are for a base of 2 to 3 Extracto
 
 | Makes, per second | | Uses, per second | |
 |---|---|---|---|
-| Base core, ring of 1 hex | 2.0 | Salvage Extractor | 1.0 |
-| Crystal Focus, with a ring of 2 hexes of its own (D43) | 2.0 | Grinder | 1.5 |
+| Crystal Focus, with a ring of 2 hexes of its own (D43) | 2.0 | Salvage Extractor | 1.0 |
+| | | Grinder | 1.5 |
 | | | Basic Waste Processor | 0.5 |
 | | | Storage Yard, Supply Depot, Exploration Depot | 0 |
 
-- On the core alone, 2 Extractors, Grinder and Processor run at 50% (2.0 of 4.0), and with a third Extractor at 40%. The first Focus raises that to 100% and 80%.
+- On one Focus, 2 Extractors, Grinder and Processor run at 50% (2.0 of 4.0), and with a third Extractor at 40%. A second Focus raises that to 100% and 80%.
 - Range is local: a user that no ring reaches stands still, with "No power reaches it". Pylons and Focuses join by wire (D25, D43). There is no wiring along hex edges.
 - The tighter limit names the state of a building. A Grinder held at 20% by its waste stays "Waste is full" in a shortage, and also carries the mark of the shortage. A jam lowers the demand, because demand counts only what could work (D38).
-- A new region has 9 claimed hexes: the ring of the core, plus two dry hexes just outside it for storage. A third Scrap Field lies in the ring, and one more hex there stays free for the first Focus.
+- A new region has 9 claimed hexes: the middle and the 6 around it, plus two dry hexes just outside for storage. At least three are Scrap Fields. A Focus in the middle reaches all 9.
 - Placing a building that uses power shows all rings, and what the grid would have and need.
-- Claude's readings, not confirmed by Marcin: Water Pump and Recycler stay at 1.0 and the Wetland at 0. The Focus stays behind five claims (D30). Saves from before keep their land and buildings, and nothing is removed. A building of theirs that no ring reaches stands still until it is moved or a pylon reaches it.
-- A base with nothing left restarts on the first Scrap Fields, which the core always powers.
+- Claude's readings, not confirmed by Marcin: Water Pump and Recycler stay at 1.0 and the Wetland at 0. Saves from before keep their land and buildings, and nothing is removed. A building of theirs that no ring reaches stands still until it is moved or a pylon reaches it.
 
 ### D41. Links are free, and touching bays join by themselves
 
@@ -387,7 +385,7 @@ Marcin decided this on 2026-12-30: "longer corridors are placed on hex grid like
 - A piece is free. The robot lays it, over claimed land (D39), on claimed land that is not water. So each piece is a job, at the ticks of one hex.
 - **Laying:** "Link to…" marks the hexes around the building. Tap a building side by side to link at once, or tap free hexes one by one, then a building to finish. Tapping a piece that is drawn takes it back, with all after it. A line can also stay open and go on later. A single piece is in the build list.
 - Turning a piece, changing its shape or its cargo, and taking pieces away are free and happen at once. "Unlink" on a line takes its pieces away.
-- Moving a building leaves pieces where they lie. Links and lines that do not fit its new place come apart, and lines there can join it.
+- Moving a building leaves pieces where they lie. A move that would break a line is refused (D48), and lines at the new place can join it.
 - A copied block takes its pieces along.
 - **Older saves:** each long corridor becomes a line of pieces on the shortest free way over claimed land, the oldest first. It keeps its tier. Where there is no way it is cut, and both buildings say so. A long link that was only ordered is dropped with the same warning.
 - Later, from research (Parking Lot): pieces with 2 IN and 1 OUT, 1 IN and 2 OUT, 3 IN and 1 OUT, and bridges.
@@ -400,8 +398,8 @@ Marcin decided this on 2026-12-30. It changes D30 and D40.
 - Power is only for running. Anything can be built where no ring reaches. It stands idle until power gets there, and the build button and the ghost say so.
 - A Crystal Focus makes power, so it needs none in reach, neither to build nor to run. It has a ring of its own of 2 hexes, and serves every building there.
 - The ring covers only hexes that are explored. More of it shows as the fog lifts. Nothing can stand in the fog, so this is only about what the map shows.
-- Its ring joins those of the core, pylons and other Focuses by wire where they can meet, as D25 says for pylons.
-- It still comes with the Power Network and costs the same.
+- Its ring joins those of pylons and other Focuses by wire where they can meet, as D25 says for pylons.
+- It costs the same, and needs no discovery since D48.
 
 ### D44. Mouse and keyboard
 
@@ -425,7 +423,7 @@ Marcin decided this on 2026-12-30. It sharpens D18, D31 and D39. Points marked (
 - **Cancelling.** What was not picked up goes back to its source. What is at the site already goes to storage at once. What the robot carries it brings to the nearest storage that takes such goods, before its next job. If no storage has room, it keeps the goods and works on, and the next order can use them.
 - **A source that breaks.** If the building goes, or no claimed path leads there any more, the job gets other goods at once, as long as they cover all that is missing. If not, it says "Source unavailable", holds up nothing, and starts again by itself once there are enough (Claude). What was brought already stays at the site.
 - Goods set aside still lie in their building. So a Supply Depot cannot move while it holds some (D32), and a yard cannot switch to another good (D23).
-- **Gathering by hand** is a job on any claimed Scrap Field: 20 Scrap, a full backpack, in 200 base ticks (placeholders). It is slower than an Extractor and keeps the robot busy. A field never runs out. The amount is `byHand` in `terrain.ts`.
+- **Gathering by hand** is a job on any claimed Scrap Field: 20 Scrap in 200 base ticks (placeholders). It is slower than an Extractor and keeps the robot busy. A field never runs out. The amount is `byHand` in `terrain.ts`.
 - **A new game starts with nothing** (Marcin): no yard and no Scrap. The robot gathers 20 Scrap, keeps them in its backpack, and builds the first yard from them. The last Storage Yard still cannot be removed.
 - Later (Phase B, Parking Lot): buildings that offer or ask for goods, and logistics networks. `PICKUP_ROLES` and `PICKUP_MODES` are where such roles and modes would be added.
 
@@ -450,6 +448,20 @@ Step 2 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule: a
 - A building that gives several kinds of goods uses the first kind that fits at the end. "Link Waste to…" picks one beforehand.
 - `pieceWay` in the sim finds the way. `route.ts` in the web app turns the drag into the drawing.
 
+### D48. Slots, grinding by hand, and power from nothing
+
+Marcin decided this on 2026-12-30. It replaces the base core of D30 and D40, the 20 units of D31 and the free moves of D42. All numbers here and the points marked (Claude) are Claude's.
+
+- **The robot has 4 slots.** A slot holds one stack of one good: 50 Scrap, 100 Components or 50 Waste, the same as in a Supply Depot (Claude). A job that needs more takes several trips.
+- Whatever is in the backpack takes slots: goods for the job, goods left over, and goods in it that are set aside for an order. So what an order set aside in the backpack always fits back after a cancel.
+- If the backpack has no slot for what a job needs, and no storage takes what is in it, the job waits and says "The backpack is full and no storage has room". It keeps what was paid, and other jobs go on.
+- **A Storage Yard has 4 slots too**, and still keeps one good, which can only be switched while it is empty (D23). So it holds 200 Scrap or 400 Components. The panel draws the slots.
+- **Grinding by hand** is a job on any claimed land (Claude): 20 Scrap into 5 Components in 100 base ticks. The Scrap is a price like any other: set aside on the click, from allowed sources, and given back on a cancel. A Grinder is twice as fast and gets twice as much out of the same Scrap. By hand there is no Waste (Claude). The name is a placeholder. The numbers are `HAND_GRIND` in `fleet.ts`.
+- Better tools do not speed up gathering or grinding by hand, so a machine always wins (Claude).
+- **No power at the start.** The base core is gone. A Crystal Focus still costs 15 Components, needs no power and now needs no discovery either. By hand that is 60 Scrap, so 3 trips of gathering and 3 of grinding. Power Pylons still come with the Power Network (Claude).
+- **Older saves:** a base with any building that uses power gets the 15 Components for a Crystal Focus once, in storage or in the backpack (Claude). What only the core reached stands still until the Focus is built.
+- **A move that would break a corridor is refused (Q2-B).** That covers lines of pieces, touching bays, and links that are only ordered or planned. The refusal names the corridor and says to unlink it first. A move after which every corridor still fits is allowed.
+
 ## Rules and numbers
 
 All numbers are placeholders for balancing. They live in `structures.ts`, `ecology.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
@@ -458,12 +470,11 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 |---|---|---|
 | Salvage Extractor | 20 Scrap | 2 Scrap per second, on Scrap Fields only |
 | Grinder | 30 Scrap | 2 Scrap into 1 Component and 0.5 Waste per second |
-| Storage Yard | 20 Scrap | Holds 200 of one good; what it holds pays for everything but land |
+| Storage Yard | 20 Scrap | 4 slots for one good: 200 Scrap or 400 Components (D48); what it holds pays for everything but land |
 | Supply Depot | 25 Components | 6 slots for Scrap, Components and Waste (D32) |
 | Basic Waste Processor | 5 Components | Removes 0.05 Waste per second |
 | Exploration Depot | 20 Scrap | Turns goods into EU as fast as corridors bring them |
-| Base core | Part of the first land | 2 Power per second within 1 hex |
-| Crystal Focus | 15 Components, and the Power Network | 2 Power per second |
+| Crystal Focus | 15 Components | 2 Power per second within 2 hexes |
 | Power Pylon | 5 Components, and the Power Network | Shares power within 2 hexes |
 | Water Pump | 10 Components | 1 Power into 2 Water per second, on land next to water |
 | Recycler | 20 Components | 0.5 Waste, 1 Water and 1 Power into 0.25 Scrap per second |
@@ -489,7 +500,8 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Move a building | Its build time | 50% |
 | Build | Extractor 20, Grinder 40, yard 30, processor 30, depot 40, focus 40, pylon 20, pump 30, recycler 40, wetland 40 | 100% |
 | Scout | 5 | 100% |
-| Gather by hand | 200 | 100% |
+| Gather by hand: 20 Scrap | 200, whatever the tools | 100% |
+| Grind by hand: 20 Scrap into 5 Components (D48) | 100, whatever the tools | 100% |
 | Improve tools | 30 | 100% |
 | Claim | 20 | 150% |
 | Re-scan a signal | 40 | 200% |
@@ -500,7 +512,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Reforged | 50% | 40 Components |
 | Powered | 10%, so 10 ticks become 1 | 120 Components, and Electricity |
 
-- The backpack holds 20 units of goods, so a Grinder takes 2 trips.
+- The backpack has 4 slots of 50 Scrap, 100 Components or 50 Waste.
 - The walk to a scout or re-scan job takes at most 60 ticks in total.
 - Walking one hex takes 4 ticks on Ash Flat, 6 on Scrap Field and 9 on Basalt Rock and Water. Tools shorten this too.
 
@@ -557,4 +569,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.

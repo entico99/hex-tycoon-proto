@@ -46,13 +46,12 @@ test('all five channels run together, and the loop holds for 10,000 ticks', () =
   expect(new Set(state.corridors.map((c) => c.channel))).toEqual(new Set(['solids', 'waste', 'fluids']));
   const grid = powerGrids(state.structures);
   expect(grid).toHaveLength(1);
-  expect(grid[0]!.hasCore).toBe(true);
   const s = run(state, LONG);
   const at = (site: Site) => structureById(s, id(site))!;
   // The recycler keeps the smelter clear of waste. Without one it would run at 20%.
   expect(at('recycler').speed).toBeGreaterThan(0);
   expect(at('smelter').venting).toBe(false);
-  // Core and Focus make 4.0. Users slow down, and none of them ever stops for want of power.
+  // The Focus makes 2.0. Users slow down, and none of them ever stops for want of power.
   expect(['running', 'spare-power']).toContain(at('focus').status);
   expect(ecologyAt(s, SITES.wetland)).toBeGreaterThan(ecologyAt(s, SITES.extractor));
   expect(ecologyAt(s, SITES.smelter)).toBeLessThan(50_000);

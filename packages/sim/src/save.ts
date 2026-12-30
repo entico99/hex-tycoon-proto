@@ -8,7 +8,7 @@ import { FLEET, JOB_TICK_MS, TOOL_TIERS } from './fleet.ts';
 import { distance, type Axial } from './hex.ts';
 import { credit } from './economy.ts';
 import { joinUp, mendSources, pruneJobs } from './jobs.ts';
-import { isResourceId, sumAmounts, type Amounts } from './resources.ts';
+import { isResourceId, scaleAmounts, sumAmounts, UNIT, type Amounts } from './resources.ts';
 import type {
   CorridorStatus, GameMap, JobType, SimState, StructureStatus,
 } from './state.ts';
@@ -18,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 19;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -455,6 +455,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // The core of the crash site gives no power any more (D48). `deserialize` pays for a Crystal Focus instead.
+  18: (save) => save,
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -536,6 +538,10 @@ export function deserialize(json: string): SaveFile {
   loaded = joinUp(loaded);
   // Before version 18 nobody noted where goods for a job came from. The place it got may not reach the site (D45).
   if (version < 18) loaded = mendSources(loaded);
+  // Before version 19 the core made power. A base that used any gets the price of a Crystal Focus, so it never stands still for good (D48).
+  if (version < 19 && loaded.structures.some((s) => structureDef(s.kind).power?.uses)) {
+    loaded = credit(loaded, scaleAmounts(structureDef('focus').cost, UNIT));
+  }
   return { format, version: SAVE_VERSION, seed: world, state: loaded };
 }
 
@@ -576,6 +582,7 @@ const JOB_FIELDS: Readonly<
   scout: (job, is) => is.hex(job['hex']),
   signal: (job, is) => is.hex(job['hex']),
   gather: (job, is) => is.hex(job['hex']),
+  grind: (job, is) => is.hex(job['hex']),
   claim: (job, is) => is.hex(job['hex']),
   build: (job, is) => is.hex(job['hex']) && isStructureKind(job['kind']) && isSide(job['facing']),
   lay: ({ hex, in: takes, out, channel }, is) => is.hex(hex) && isBend(takes, out) && isChannel(channel),

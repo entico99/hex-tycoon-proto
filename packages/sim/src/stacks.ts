@@ -1,9 +1,19 @@
 import { entries, resourceDef, UNIT, type Amounts, type ResourceId } from './resources.ts';
 import type { StructureKind } from './structures.ts';
-import { structureDef } from './structures.ts';
+import { structureDef, YARD_SLOTS } from './structures.ts';
 
 /** Micro-units of one full stack. */
 const stackOf = (resource: ResourceId): number => resourceDef(resource).stack * UNIT;
+
+/** How many slots these goods take. Goods share no slot. */
+export const slotsTaken = (goods: Amounts): number =>
+  entries(goods).reduce((sum, [id, n]) => sum + Math.ceil(n / stackOf(id)), 0);
+
+/** Micro-units of a good that still fit into some slots beside what they hold. */
+export function roomInSlots(slots: number, held: Amounts, resource: ResourceId): number {
+  const { [resource]: own = 0, ...others } = held;
+  return Math.max(0, (slots - slotsTaken(others)) * stackOf(resource) - own);
+}
 
 /** One storage slot of a hub (D32): a stack of one good, or empty. */
 export interface Stack {
@@ -14,6 +24,12 @@ export interface Stack {
   readonly size: number;
 }
 
+/** How many slots a storage building has: a hub for any goods, a yard for one good (D32, D48). */
+const slotsOf = (kind: StructureKind): number => {
+  const { storageSlots, singleItem } = structureDef(kind);
+  return storageSlots ?? (singleItem ? YARD_SLOTS : 0);
+};
+
 /** What lies in each storage slot. Goods share no slot, and each keeps all but one of its slots full. */
 export function stacksOf(kind: StructureKind, stock: Amounts): Stack[] {
   const stacks = entries(stock).flatMap(([resource, held]) => {
@@ -22,7 +38,7 @@ export function stacksOf(kind: StructureKind, stock: Amounts): Stack[] {
       resource, amount: Math.min(size, held - i * size), size,
     }));
   });
-  const free = Math.max(0, (structureDef(kind).storageSlots ?? 0) - stacks.length);
+  const free = Math.max(0, slotsOf(kind) - stacks.length);
   return [...stacks, ...Array<Stack>(free).fill({ resource: null, amount: 0, size: 0 })];
 }
 
@@ -33,8 +49,5 @@ export function roomFor(kind: StructureKind, stock: Amounts, resource: ResourceI
   if (!slot) return 0;
   const held = stock[resource] ?? 0;
   if (storageSlots === undefined) return Math.max(0, slot.capacity * UNIT - held);
-  const others = entries(stock).reduce(
-    (sum, [id, n]) => (id === resource ? sum : sum + Math.ceil(n / stackOf(id))), 0,
-  );
-  return Math.max(0, (storageSlots - others) * stackOf(resource) - held);
+  return roomInSlots(storageSlots, stock, resource);
 }

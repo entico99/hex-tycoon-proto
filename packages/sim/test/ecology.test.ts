@@ -4,7 +4,7 @@ import {
   structureById, structureDef, WASTE_ABSORPTION, tick,
 } from '../src/index.ts';
 import type { EcologyField, SimState } from '../src/index.ts';
-import { base, run, SEED, units, opened } from './helpers.ts';
+import { litBase as base, run, SEED, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const SECOND = 10;

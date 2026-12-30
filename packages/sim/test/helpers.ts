@@ -49,6 +49,18 @@ export function base(...list: [StructureKind, Axial, Amounts?][]): SimState {
   };
 }
 
+/**
+ * Power for everything around the start, for tests that are not about power. Its Crystal Focus stands
+ * between the hexes, so it takes the place of nothing. For a save it needs a real hex.
+ */
+export const lit = (state: SimState, hex?: Axial): SimState => ({
+  ...state,
+  nextId: hex ? 901 : state.nextId,
+  structures: [...state.structures, newStructure(900, 'focus', hex ?? { q: 0.2, r: 0.2 })],
+});
+
+export const litBase = (...list: Parameters<typeof base>): SimState => lit(base(...list));
+
 export const banked = (state: SimState, eu: number): SimState => ({
   ...state, expansion: { ...state.expansion, bankedEu: eu * UNIT },
 });

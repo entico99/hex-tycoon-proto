@@ -4,7 +4,7 @@ import {
   funds, hasHaulPath, hexesOf, isClaimed, isSeen, neighbors, reveal, structureById, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, ownAll, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
+import { banked, base, link, lit, litBase, ownAll, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -19,7 +19,7 @@ const claim = (hex: Axial) => ({ type: 'claim', hex }) as const;
 test('the whole loop from the first 60 Scrap: extract, grind, convert, spend to claim', () => {
   // Build jobs pass their ids on, so corridors can be ordered before anything stands.
   let s = play(
-    opened(SEED),
+    lit(opened(SEED)),
     build('extractor', SCRAP), // 2
     { type: 'build', kind: 'smelter', hex: HOME, facing: 0 }, // 3
     { type: 'link', from: 2, to: 3 },
@@ -139,7 +139,7 @@ test('the last yard stays, and a removed yard hands over what it holds', () => {
 
 const wasteful = () =>
   link(
-    base(
+    litBase(
       ['yard', YARD, { scrap: 100 }], ['smelter', FREE, { scrap: 10, slag: 5 }],
       ['extractor', SCRAP],
     ),
@@ -167,7 +167,7 @@ test('a building that holds waste stays until it is empty, and the estimate is r
 test('a processor in use is blocked too, a building that made no waste is not', () => {
   const s = base(['yard', YARD], ['processor', FREE, { slag: 3 }], ['smelter', SCRAP, { scrap: 9 }]);
   expect(reasonFor(s, { type: 'remove', structure: 2 })).toBe('Must be empty of Waste first');
-  // Its present speed counts, because it now runs on power (D40): the core keeps it at full speed here.
+  // Its present speed counts, because it now runs on power (D40): a Focus keeps it at full speed here.
   const busy = { ...s, structures: s.structures.map((x) => (x.id === 2 ? { ...x, speed: 1000 } : x)) };
   expect(clearances(busy, structureById(busy, 2)!)[0]!.etaMs).toBe(20_000);
   expect(clearances(s, structureById(s, 2)!)[0]!.etaMs).toBe(30_000);

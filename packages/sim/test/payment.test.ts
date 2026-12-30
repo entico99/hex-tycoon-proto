@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, BACKPACK_UNITS, buildingAt, createRng, deserialize, entries, funds, hexesOf,
-  isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, missingGoods, lessAmounts, totalOf, UNIT, waitOf,
+  applyCommand, BACKPACK_SLOTS, buildingAt, createRng, deserialize, entries, funds, hexesOf,
+  isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, missingGoods, lessAmounts, slotsTaken, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, networked, play, reasonFor, run, SEED, settle, via, opened } from './helpers.ts';
+import { banked, base, link, lit, networked, play, reasonFor, run, SEED, settle, via, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -61,10 +61,10 @@ test('a copied block is paid as a whole, or nothing is ordered', () => {
 });
 
 test('cancelling gives back everything, whether the job waits or is under way', () => {
-  const start = banked(link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['yard', WEST]), 1, 2), 200);
+  const start = banked(link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['yard', WEST], ['pylon', { q: -1, r: -1 }]), 1, 2), 200);
   const s = play(
-    start, build('yard', HOME), { type: 'claim', hex: { q: 2, r: 0 } }, { type: 'link', from: 2, to: 4 },
-    { type: 'upgrade', corridor: 3 }, { type: 'relocate', structure: 2, hex: NEAR }, { type: 'retool' },
+    start, build('yard', HOME), { type: 'claim', hex: { q: 2, r: 0 } }, { type: 'link', from: 2, to: 5 },
+    { type: 'upgrade', corridor: 4 }, { type: 'relocate', structure: 3, hex: NEAR }, { type: 'retool' },
   );
   const paid = sumAmounts(...s.jobs.map((j) => j.paid));
   expect(paid).toEqual({ scrap: 20 * UNIT, metal: 40 * UNIT });
@@ -110,10 +110,10 @@ test('an order never leans on the plan', () => {
 });
 
 test('a plan never blocks an order: what it held in the same place gives way', () => {
-  const start = link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['yard', SCRAP]), 1, 2);
+  const start = link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['yard', SCRAP], ['yard', HOME]), 1, 2);
   const orders: Command[] = [
-    build('processor', WEST), { type: 'claim', hex: { q: 2, r: 0 } }, { type: 'relocate', structure: 2, hex: NEAR },
-    { type: 'upgrade', corridor: 3 }, { type: 'retool' },
+    build('processor', WEST), { type: 'claim', hex: { q: 2, r: 0 } }, { type: 'relocate', structure: 3, hex: NEAR },
+    { type: 'upgrade', corridor: 4 }, { type: 'retool' },
   ];
   for (const order of orders) {
     const plan = play(start, { ...order, staged: true } as Command, build('depot', SCRAP2, true));
@@ -171,7 +171,7 @@ test.each([1, 2, 3, 4, 5, 6])('random orders, run %s: goods are never made or lo
     // An auto-save can come at any moment, whatever is ordered or planned.
     if (i % 5 === 0) expect(deserialize(serialize(s, SEED)).state).toEqual(s);
     for (const { job } of s.bots) {
-      if (job) expect(totalOf(job.carried)).toBeLessThanOrEqual(BACKPACK_UNITS * UNIT);
+      if (job) expect(slotsTaken(job.carried)).toBeLessThanOrEqual(BACKPACK_SLOTS);
     }
     for (const job of openJobs(s)) {
       if (job.staged) expect([job.paid, job.paidEu]).toEqual([{}, 0]);
@@ -192,7 +192,7 @@ test.each([1, 2, 3, 4, 5, 6])('random orders, run %s: goods are never made or lo
 test('a base with nothing at all recovers: Scrap by hand, an extractor and a free link', () => {
   const empty = banked(yard(0), 0);
   expect(reasonFor(empty, build('extractor', SCRAP))).toBe('Costs 20 Scrap. Missing: 20 Scrap');
-  const gathered = settle(play(empty, { type: 'gather', hex: SCRAP }));
+  const gathered = settle(play(lit(empty), { type: 'gather', hex: SCRAP }));
   const s = settle(play(gathered, build('extractor', { q: 1, r: -1 }), { type: 'link', from: gathered.nextId, to: 1 }));
   expect(s.corridors).toMatchObject([{ tier: 0 }]);
   const later = run(s, 400);
@@ -207,13 +207,13 @@ test('a base with nothing at all recovers: Scrap by hand, an extractor and a fre
 });
 
 test('it recovers even if an extractor feeds something else and the only yard keeps Components', () => {
-  let s = link(base(['yard', YARD, { metal: 3 }], ['extractor', { q: 1, r: -1 }], ['smelter', HOME, { scrap: 20 }]), 2, 3);
+  let s = link(lit(base(['yard', YARD, { metal: 3 }], ['extractor', { q: 1, r: -1 }], ['smelter', HOME, { scrap: 20 }])), 2, 3);
   s = { ...s, structures: s.structures.map((x) => (x.id === 3 ? { ...x, paid: { scrap: 30 * UNIT } } : x)) };
   expect(reasonFor(s, { type: 'link', from: 2, to: 1 })).toBe('This Storage Yard stores only Components');
   s = play(s, { type: 'unlink', corridor: 4 });
   s = play(run(s, 1500), { type: 'remove', structure: 3 });
   s = settle(play(s, build('yard', HOME)));
-  s = settle(play(s, { type: 'link', from: 2, to: s.structures.at(-1)!.id }));
+  s = settle(play(s, { type: 'link', from: 2, to: buildingAt(s, HOME)!.id }));
   expect(run(s, 100).corridors[0]!.flow).toBeGreaterThan(0);
 });
 

@@ -17,6 +17,7 @@ export const JOB_PERCENT = {
   scout: 100,
   retool: 100,
   gather: 100,
+  grind: 100,
   claim: 150,
   signal: 200,
 } as const;
@@ -37,6 +38,7 @@ export const JOB_TRAVEL = {
   upgrade: 'haul',
   retool: 'haul',
   gather: 'haul',
+  grind: 'haul',
 } as const satisfies Record<keyof typeof JOB_PERCENT, 'explore' | 'claim' | 'haul'>;
 
 /** Base ticks of jobs that do not depend on a structure. */
@@ -47,6 +49,8 @@ export const JOB_BASE_TICKS = {
   retool: 30,
   /** 20 Scrap in 20 seconds: half of what an Extractor gives, and it keeps the bot busy. */
   gather: 200,
+  /** Half as fast as a Grinder, from twice the Scrap (D48). */
+  grind: 100,
   /** Per piece of a corridor, for laying and upgrading. Bays side by side count as one. */
   corridorPerHex: 4,
 } as const;
@@ -60,11 +64,14 @@ export const MAX_WALK_TICKS: Readonly<Partial<Record<keyof typeof JOB_PERCENT, n
   signal: 60,
 };
 
-/**
- * Whole units of goods a bot carries at once (D31). A job that needs more takes several trips.
- * Placeholder number: enough for a first yard in one go, not for a Grinder.
- */
-export const BACKPACK_UNITS = 20;
+/** Better tools do not speed these up, so a machine always does more than a bot by hand (D48). */
+export const BY_HAND: readonly (keyof typeof JOB_PERCENT)[] = ['gather', 'grind'];
+
+/** Whole units: what a bot grinds by hand in one job, and what it gets (D48). The rest is lost. Placeholder numbers. */
+export const HAND_GRIND = { takes: { scrap: 20 }, makes: { metal: 5 } } as const satisfies Record<string, Amounts>;
+
+/** Slots in the backpack of a bot, each for one stack of one good (D48). A job that needs more takes several trips. */
+export const BACKPACK_SLOTS = 4;
 
 export interface ToolTier {
   readonly id: string;

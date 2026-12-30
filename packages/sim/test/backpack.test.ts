@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import {
-  BACKPACK_UNITS, buildingAt, deserialize, equals, funds, handleLoad, loadOf, openJobs, serialize, stageOf, TOOL_TIERS, totalOf, tripsFor, UNIT, goalOf,
+  BACKPACK_SLOTS, buildingAt, deserialize, equals, funds, handleLoad, loadOf, openJobs, serialize, stageOf, totalOf, tripsFor, UNIT, goalOf,
 } from '../src/index.ts';
 import type { Axial, Job, SimState, StructureKind } from '../src/index.ts';
-import { base, networked, ownAll, play, run, SEED, settle } from './helpers.ts';
+import { base, networked, ownAll, play, reasonFor, run, SEED, settle } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -12,6 +12,13 @@ const WEST = { q: -1, r: 0 };
 const FAR = { q: 3, r: 0 };
 
 const build = (kind: StructureKind, hex: Axial) => ({ type: 'build', kind, hex }) as const;
+
+/** A yard that costs 300 Scrap, more than a backpack holds. No price is that high yet. */
+function heavy(state: SimState, hex: Axial): SimState {
+  const s = play({ ...state, structures: state.structures.map((x) => ({ ...x, stock: { ...x.stock, scrap: 20 * UNIT } })) }, build('yard', hex));
+  const goods = 300 * UNIT;
+  return { ...s, jobs: s.jobs.map((j) => ({ ...j, paid: { scrap: goods }, sources: [{ from: 1, resource: 'scrap', amount: goods }] })) };
+}
 
 /** Every stage of the first job, with where the bot was when it began, until the bot is idle. */
 function stages(state: SimState): { stage: string; hex: Axial; goods: unknown }[] {
@@ -38,32 +45,37 @@ test('a bot loads at the yard, brings the goods, and only then builds', () => {
 });
 
 test('a job above the limit takes several trips, and is never impossible', () => {
-  const s = play(base(['yard', YARD, { scrap: 100, metal: 200 }]), build('smelter', EAST));
+  const s = heavy(base(['yard', YARD, { scrap: 200 }]), EAST);
   expect(stages(s).map(({ stage, goods }) => [stage, goods])).toEqual([
-    ['fetching', { scrap: 20 * UNIT }], ['bringing', { scrap: 20 * UNIT }],
-    ['fetching', { scrap: 10 * UNIT }], ['bringing', { scrap: 10 * UNIT }],
+    ['fetching', { scrap: 200 * UNIT }], ['bringing', { scrap: 200 * UNIT }],
+    ['fetching', { scrap: 100 * UNIT }], ['bringing', { scrap: 100 * UNIT }],
     ['working', undefined],
   ]);
-  expect(tripsFor({ scrap: 30 * UNIT })).toBe(2);
-  expect(tripsFor({ scrap: BACKPACK_UNITS * UNIT })).toBe(1);
+  expect(tripsFor({ scrap: 201 * UNIT })).toBe(2);
+  expect(tripsFor({ scrap: BACKPACK_SLOTS * 50 * UNIT })).toBe(1);
+  // Each good takes slots of its own, and so does what the robot holds already.
+  expect(tripsFor({ scrap: 151 * UNIT, metal: UNIT })).toBe(2);
+  expect(tripsFor({ scrap: 151 * UNIT }, { metal: UNIT })).toBe(2);
   expect(tripsFor({})).toBe(0);
-  // Better tools are made at the yard, far above the limit.
+  // Better tools are made at the yard.
   const ready = { ...base(['yard', YARD, { metal: 200 }]), tooling: 1, techs: ['electricity'] } as SimState;
-  expect(TOOL_TIERS[2]!.cost.metal).toBeGreaterThan(BACKPACK_UNITS);
   expect(settle(play(ready, { type: 'retool' })).tooling).toBe(2);
 });
 
 test('a load can mix goods, and nothing is counted twice', () => {
   const job = {
-    ...openJobs(play(base(['yard', YARD, { metal: 5 }]), build('processor', EAST)))[0]!, paid: { scrap: 15 * UNIT, metal: 10 * UNIT },
-    sources: [{ from: 1, resource: 'scrap', amount: 15 * UNIT }, { from: 1, resource: 'metal', amount: 10 * UNIT }],
+    ...openJobs(play(base(['yard', YARD, { metal: 5 }]), build('processor', EAST)))[0]!, paid: { scrap: 180 * UNIT, metal: 10 * UNIT },
+    sources: [{ from: 1, resource: 'scrap', amount: 180 * UNIT }, { from: 1, resource: 'metal', amount: 10 * UNIT }],
   } as Job;
-  expect(loadOf(job)).toEqual({ goods: { scrap: 15 * UNIT, metal: 5 * UNIT }, trip: 1, trips: 2 });
+  expect(loadOf(job)).toEqual({ goods: { scrap: 180 * UNIT }, trip: 1, trips: 2 });
   const loaded = handleLoad(job);
-  expect([stageOf(loaded), loaded.carried]).toEqual(['bringing', { scrap: 15 * UNIT, metal: 5 * UNIT }]);
+  expect([stageOf(loaded), loaded.carried]).toEqual(['bringing', { scrap: 180 * UNIT }]);
   const second = handleLoad(loaded);
-  expect(loadOf(second)).toEqual({ goods: { metal: 5 * UNIT }, trip: 2, trips: 2 });
+  expect(loadOf(second)).toEqual({ goods: { metal: 10 * UNIT }, trip: 2, trips: 2 });
   const last = handleLoad(handleLoad(second));
+  // With less Scrap both fit into one load.
+  const both = { ...job, paid: { scrap: 150 * UNIT, metal: 10 * UNIT }, sources: [{ ...job.sources[0]!, amount: 150 * UNIT }, job.sources[1]!] };
+  expect(loadOf(both)).toMatchObject({ goods: both.paid, trips: 1 });
   expect([last.delivered, loadOf(last), stageOf(last)]).toEqual([job.paid, undefined, 'working']);
 });
 
@@ -87,17 +99,17 @@ test('the nearest yard that has the goods is used, whatever it stores', () => {
 });
 
 test('a cancel at any moment gives back everything, also what is in the backpack or at the site', () => {
-  const start = ownAll(base(['yard', YARD, { scrap: 100 }]));
+  const start = ownAll(base(['yard', YARD, { scrap: 200 }]));
+  const total = 300 * UNIT;
   const seen = new Set<string>();
-  for (let s = run(play(start, build('smelter', FAR)), 1); s.bots[0]!.job; s = run(s, 1)) {
+  for (let s = run(heavy(start, FAR), 1); s.bots[0]!.job; s = run(s, 1)) {
     const { job } = s.bots[0]!;
     seen.add(`${stageOf(job!)} ${totalOf(job!.delivered) / UNIT}`);
-    expect(funds(s).scrap).toBe(70 * UNIT);
     const back = play(s, { type: 'cancel', job: job!.id });
-    expect(funds(back)).toEqual(funds(start));
+    expect(funds(back).scrap).toBe(total);
     expect(back.bots[0]!.job).toBeNull();
   }
-  expect([...seen]).toEqual(['fetching 0', 'bringing 0', 'fetching 20', 'bringing 20', 'working 30']);
+  expect([...seen]).toEqual(['fetching 0', 'bringing 0', 'fetching 200', 'bringing 200', 'working 300']);
 });
 
 test('a yard that goes away while the bot is on its way is replaced by the next one', () => {
@@ -108,9 +120,11 @@ test('a yard that goes away while the bot is on its way is replaced by the next 
   expect(buildingAt(settle(gone), { q: 3, r: 0 })?.kind).toBe('yard');
 });
 
-test('the only yard can still be moved, for free, and its corridor stays behind', () => {
+test('the only yard can still be moved, for free, once its corridor is unlinked', () => {
   const s = play(ownAll(base(['yard', YARD, { scrap: 50 }], ['extractor', { q: 1, r: -1 }])), { type: 'link', from: 2, to: 1 });
-  const moved = settle(play(s, { type: 'relocate', structure: 1, hex: { q: -2, r: 0 } }));
+  const move = { type: 'relocate', structure: 1, hex: { q: -2, r: 0 } } as const;
+  expect(reasonFor(s, move)).toBe('It would break Salvage Extractor (1,-1) → Storage Yard (0,-1). Unlink it first');
+  const moved = settle(play(s, { type: 'unlink', corridor: s.corridors[0]!.id }, { type: 'relocate', structure: 1, hex: { q: -2, r: 0 } }));
   expect(moved.structures[0]!.hex).toEqual({ q: -2, r: 0 });
   expect(moved.corridors).toEqual([]);
   expect(moved.structures[0]!.paid).toEqual(s.structures[0]!.paid);

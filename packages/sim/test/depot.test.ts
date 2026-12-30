@@ -4,7 +4,7 @@ import {
   structureById, structureDef, UNIT,
 } from '../src/index.ts';
 import type { Command, SimState } from '../src/index.ts';
-import { banked, base, link, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
+import { banked, base as unlit, litBase as base, link, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -115,7 +115,7 @@ test('a yard keeps its 30 scrap from any number of depots, but not from other bu
 
 test('the bank and the filters survive a save, and the game goes on the same', () => {
   const s = run(play(
-    link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['depot', HOME]), 1, 2), allow(2, 'metal', false),
+    link(unlit(['yard', YARD, { scrap: 200, metal: 200 }], ['depot', HOME]), 1, 2), allow(2, 'metal', false),
     { type: 'claim', hex: { q: 2, r: 0 } },
   ), 7);
   expect(s.bots[0]!.job!.paidEu).toBeGreaterThan(0);

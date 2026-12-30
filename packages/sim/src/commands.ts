@@ -130,6 +130,7 @@ const HANDLERS: Handlers = {
   scout: order,
   signal: order,
   gather: order,
+  grind: order,
   claim: order,
   build: order,
   relocate: order,

@@ -72,7 +72,7 @@ test('one trip can stop at several sources, and never takes more than a backpack
     if (now !== last) loads.push(now);
     last = now;
   }
-  expect(loads).toEqual([12, 20, 0, 10, 0]);
+  expect(loads).toEqual([12, 30, 0]);
 });
 
 test('a type that is switched off is never used, and the refusal says so', () => {
@@ -137,7 +137,7 @@ test('a robot that brings goods back or gathers walks round unclaimed land, and 
   };
   const end = arm.at(-1)!;
   const carrying = cancel(until(play(s, build('smelter', end)), (x) => equals(bot(x).hex, arm[3]!)));
-  expect(bot(carrying).cargo).toEqual({ scrap: 20 * UNIT });
+  expect(bot(carrying).cargo).toEqual({ scrap: 30 * UNIT });
   for (const start of [carrying, play(carrying, gather(end))]) {
     const at = until(run(start, 1), (x) => {
       expect(isClaimed(s.map, bot(x).hex)).toBe(true);
@@ -169,8 +169,8 @@ test('a cancel under way: the robot brings back what it carries, and it cannot b
   const start = base(['yard', YARD, { scrap: 100 }]);
   const s = until(play(start, build('smelter', NEAR)), (x) => totalOf(bot(x).job?.carried ?? {}) > 0 && !equals(bot(x).hex, YARD));
   const back = cancel(s);
-  expect(bot(back)).toMatchObject({ job: null, cargo: { scrap: 20 * UNIT } });
-  expect(units(back, 1, 'scrap')).toBe(80);
+  expect(bot(back)).toMatchObject({ job: null, cargo: { scrap: 30 * UNIT } });
+  expect(units(back, 1, 'scrap')).toBe(70);
   expect(funds(back).scrap).toBe(100 * UNIT);
   const saved = deserialize(serialize(back, SEED)).state;
   expect(saved).toEqual(back);
@@ -179,7 +179,7 @@ test('a cancel under way: the robot brings back what it carries, and it cannot b
   expect(home.structures[0]!.stock.scrap).toBe(100 * UNIT);
   // The next order uses what is in the backpack before anything else.
   const next = play(back, build('smelter', NEAR));
-  expect(next.jobs[0]!.sources).toEqual([from(null, 20), from(1, 10)]);
+  expect(next.jobs[0]!.sources).toEqual([from(null, 30)]);
   expect(buildingAt(settle(next), NEAR)!.paid).toEqual({ scrap: 30 * UNIT });
   expect(funds(settle(next)).scrap).toBe(70 * UNIT);
 });
@@ -238,7 +238,9 @@ test('without others it says "Source unavailable", blocks nothing, loses nothing
 
 test('what was brought before a source broke stays at the site, and comes back with a cancel', () => {
   const s = base(['yard', YARD, { scrap: 20 }], ['extractor', FIELD, { scrap: 10 }]);
-  const start = play(s, build('smelter', WEST), pickup('yard', 'block'));
+  const ordered = play(s, build('smelter', WEST), pickup('yard', 'block'));
+  // As if a full backpack had brought the first part.
+  const start = { ...ordered, jobs: ordered.jobs.map((j) => ({ ...j, delivered: { scrap: 20 * UNIT }, sources: j.sources.slice(1) })) };
   const half = until(start, (x) => totalOf(bot(x).job?.delivered ?? {}) === 20 * UNIT && bot(x).job!.sources.length > 0);
   const gone = settle(play(half, { type: 'remove', structure: 2 }));
   const { delivered, sources, carried } = gone.jobs[0]!;
@@ -279,15 +281,17 @@ test('from nothing at all, not even a yard: gather, build the first yard from th
   expect(reasonFor(s, build('yard', YARD))).toBe('Costs 20 Scrap. Missing: 20 Scrap');
   s = settle(play(s, gather(FIELD)), 1);
   expect(bot(s).cargo).toEqual({ scrap: 20 * UNIT });
-  // More does not fit until there is a yard.
-  const waiting = play(s, gather(FIELD));
-  expect(waitOf(waiting, waiting.jobs[0]!)).toEqual({ type: 'blocked', reason: 'The backpack is full and no storage has room' });
-  const both = settle(play(waiting, build('yard', YARD)), 1);
+  const both = settle(play(s, build('yard', YARD), gather(FIELD)), 1);
   expect(both.structures.map((x) => [x.kind, x.stock.scrap])).toEqual([['yard', 20 * UNIT]]);
-  const loop = run(settle(play(both, build('extractor', { q: 1, r: -1 })), 1), 50, 1);
-  expect(loop.structures).toHaveLength(2);
+  // The first power is made by hand, too (D48): 60 Scrap become the 15 Components of a Crystal Focus.
+  let lit = both;
+  for (let i = 0; i < 3; i++) lit = settle(play(lit, gather(FIELD)), 1);
+  for (let i = 0; i < 3; i++) lit = settle(play(lit, { type: 'grind', hex: HOME }), 1);
+  lit = settle(play(lit, build('focus', HOME)), 1);
+  const loop = run(settle(play(lit, build('extractor', { q: 1, r: -1 })), 1), 50, 1);
+  expect(loop.structures).toHaveLength(3);
   const linked = play(loop, { type: 'link', from: buildingAt(loop, { q: 1, r: -1 })!.id, to: buildingAt(loop, YARD)!.id });
-  expect(funds(run(linked, 300, 1)).scrap).toBeGreaterThan(40 * UNIT);
+  expect(funds(run(linked, 300, 1)).scrap).toBeGreaterThan(funds(linked).scrap!);
 });
 
 test('without any storage a cancel keeps everything in the backpack', () => {

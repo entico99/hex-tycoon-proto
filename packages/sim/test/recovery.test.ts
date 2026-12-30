@@ -12,6 +12,8 @@ const YARD = { q: 0, r: -1 };
 const FIELDS = [{ q: 1, r: 0 }, { q: 0, r: 1 }, { q: 1, r: -1 }];
 const build = (kind: StructureKind, hex: Axial) => ({ type: 'build', kind, hex }) as const;
 const gather = (hex: Axial) => ({ type: 'gather', hex }) as const;
+const grind = (hex: Axial) => ({ type: 'grind', hex }) as const;
+const FOCUS = { q: -1, r: 1 };
 const idAt = (s: SimState, hex: Axial) => buildingAt(s, hex)!.id;
 
 test('every region starts with three Scrap Fields that the robot reaches over its own land', () => {
@@ -20,7 +22,7 @@ test('every region starts with three Scrap Fields that the robot reaches over it
     const reach = haulReach({ map, ...rest }, ORIGIN);
     const fields = hexesOf(map).filter((h) => isClaimed(map, h) && terrainAt(map, h)!.byHand && reach(h));
     expect(fields.length, `seed ${seed}`).toBeGreaterThanOrEqual(3);
-    // The core powers an Extractor on each of the first three.
+    // One Focus in the middle powers an Extractor on each of the first three.
     expect(fields.filter((h) => distance(ORIGIN, h) <= 1).length, `seed ${seed}`).toBeGreaterThanOrEqual(3);
   }
 });
@@ -28,6 +30,10 @@ test('every region starts with three Scrap Fields that the robot reaches over it
 test('from nothing to a running Grinder and a Waste Processor, in any region', () => {
   for (let seed = 0; seed < 20; seed++) {
     let s = createInitialState(seed);
+    // The robot makes the first power by hand, and needs no storage for it (D48).
+    for (let i = 0; i < 3; i++) s = settle(play(s, gather(FIELDS[0]!)), seed);
+    for (let i = 0; i < 3; i++) s = settle(play(s, grind(HOME)), seed);
+    s = settle(play(s, build('focus', FOCUS)), seed);
     for (const kind of ['yard', 'extractor'] as const) {
       s = settle(play(s, gather(FIELDS[0]!)), seed);
       s = settle(play(s, build(kind, kind === 'yard' ? YARD : FIELDS[2]!)), seed);

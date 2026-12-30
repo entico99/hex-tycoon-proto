@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
 import {
-  CORE, EU_VALUES, isShort, isThrottled, isWired, powerGrids, powerReports, reportPower, RESOURCES, sharedResources, STRUCTURES, structureById,
+  EU_VALUES, isShort, isThrottled, isWired, powerGrids, powerReports, reportPower, RESOURCES, sharedResources, STRUCTURES, structureById,
   structureDef, TECHS, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
-import { banked, base, link, networked, ownAll, play, reasonFor, run, settle, units } from './helpers.ts';
+import { banked, base, link, lit, networked, ownAll, play, reasonFor, run, settle, units } from './helpers.ts';
 
-/** Far from the core, so that only pylons count. */
+/** Away from the start. */
 const HOME = { q: 8, r: 2 };
 const near = (q: number, r: number) => ({ q: HOME.q + q, r: HOME.r + r });
 const [EAST, WEST, SOUTH] = [near(1, 0), near(-1, 0), near(0, 1)];
@@ -19,12 +19,12 @@ const pipe = (s: SimState, from: number, to: number, channel: 'fluids' | 'waste'
   return { ...linked, corridors: linked.corridors.map((c, i, all) => (i === all.length - 1 ? { ...c, channel } : c)) };
 };
 
-/** The grids that have a pylon. The one of the core is always there. */
-const pylonGrids = (s: SimState) => powerGrids(s.structures).filter((g) => !g.hasCore);
+const grids = (s: SimState) => powerGrids(s.structures);
+const START = { q: 0, r: 0 };
 
 test('a pylon serves the buildings within 2 hexes, and nothing beyond', () => {
   const s = base(['pylon', HOME], ['focus', near(-1, 0)], ['pump', near(-2, 1)], ['pump', near(3, 0)], ['yard', EAST]);
-  expect(pylonGrids(s).map((g) => g.members.map((m) => m.id))).toEqual([[2, 3]]);
+  expect(grids(s).map((g) => g.members.map((m) => m.id))).toEqual([[2, 3]]);
   const later = run(s, 1);
   expect(at(later, 4)).toMatchObject({ status: 'off-grid', speed: 0 });
   expect(at(later, 3)).toMatchObject({ status: 'running', speed: 1000 });
@@ -38,13 +38,13 @@ test('pylons join by themselves when their rings can meet, also in a chain', () 
   const pylons = (...qs: number[]) => base(...qs.map((q) => ['pylon', near(q, 0)] as ['pylon', typeof HOME]));
   const [a, b, c] = pylons(-3, 1, 6).structures.map(({ hex }) => ({ hex, range: 2 })) as [any, any, any];
   expect([isWired(a, b), isWired(b, c), isWired(a, a)]).toEqual([true, false, false]);
-  expect(pylonGrids(pylons(-3, 1, 6)).map((g) => g.nodes.length)).toEqual([2, 1]);
+  expect(grids(pylons(-3, 1, 6)).map((g) => g.nodes.length)).toEqual([2, 1]);
   // Ids are out of order along the chain.
-  expect(pylonGrids(pylons(-3, 5, 1)).map((g) => g.nodes.length)).toEqual([3]);
+  expect(grids(pylons(-3, 5, 1)).map((g) => g.nodes.length)).toEqual([3]);
 });
 
 test('no hex lies in two grids, wherever pylons stand', () => {
-  const s = base(['pylon', HOME], ['pylon', near(4, 0)], ['focus', near(2, 0)], ['pylon', near(-5, 0)], ['pylon', { q: 4, r: 0 }], ['pump', CORE.hex]);
+  const s = base(['pylon', HOME], ['pylon', near(4, 0)], ['focus', near(2, 0)], ['pylon', near(-5, 0)], ['pylon', { q: 4, r: 0 }], ['pump', { q: 4, r: 1 }]);
   const seen = powerGrids(s.structures).flatMap((g) => g.members.map((m) => m.id));
   expect(seen).toHaveLength(2);
   expect(new Set(seen).size).toBe(seen.length);
@@ -58,7 +58,7 @@ test('a Crystal Focus needs no fuel, makes no waste and takes no corridors', () 
   const one = run(base(['pylon', HOME], ['focus', EAST], ['pump', WEST]), 5 * SECOND);
   expect(at(one, 2)).toMatchObject({ status: 'spare-power', speed: 500 });
   expect(units(one, 3, 'water')).toBe(10);
-  const s = base(['extractor', { q: 1, r: 0 }], ['focus', CORE.hex]);
+  const s = base(['extractor', { q: 1, r: 0 }], ['focus', START]);
   expect(reasonFor(s, { type: 'link', from: 1, to: 2 })).toBe('Crystal Focus takes nothing from here');
 });
 
@@ -67,7 +67,7 @@ test('a shortage slows every user by the same share and breaks nothing', () => {
   const s = run(base(['pylon', HOME], ['focus', EAST], ...pumps.map((h) => ['pump', h] as ['pump', typeof h])), 1);
   expect(at(s, 2)).toMatchObject({ status: 'running', speed: 1000 });
   for (const id of [3, 4, 5, 6, 7]) expect(at(s, id)).toMatchObject({ status: 'short-power', speed: 400 });
-  expect(reportPower(pylonGrids(s)[0]!)).toEqual({ used: 2000, supply: 2000, demand: 5000, canUse: 5000, efficiency: 400 });
+  expect(reportPower(grids(s)[0]!)).toEqual({ used: 2000, supply: 2000, demand: 5000, canUse: 5000, efficiency: 400 });
 });
 
 test('several makers share the load', () => {
@@ -88,7 +88,7 @@ test.each([
   [1, 1000], [2, 1000], [3, 660], [4, 500], [5, 400], [6, 330], [7, 280], [8, 250], [10, 200],
 ])('%s pumps on the power for two run at %s of 1000: supply / demand, in whole percent', (count, speed) => {
   const s = run(pumps(count), 1);
-  const [report] = powerReports(s.structures).filter((r) => !r.grid.hasCore);
+  const [report] = powerReports(s.structures);
   expect(report).toMatchObject({ supply: 2000, demand: count * 1000 });
   expect(Math.floor(report!.efficiency / 10)).toBe(speed / 10);
   expect(report!.used).toBeLessThanOrEqual(report!.supply);
@@ -104,7 +104,7 @@ test('only users that could work are demand, so a full pump takes no power from 
   const later = run(full, 1);
   expect(at(later, 3)).toMatchObject({ status: 'output-full', speed: 0, wants: 0 });
   for (const id of [4, 5]) expect(at(later, id)).toMatchObject({ status: 'running', speed: 1000 });
-  expect(powerReports(later.structures).find((r) => !r.grid.hasCore))
+  expect(powerReports(later.structures)[0])
     .toMatchObject({ demand: 2000, canUse: 3000, efficiency: 1000 });
 });
 
@@ -115,7 +115,7 @@ test('a user that also lacks goods slows by the same share of what it could do',
   // Goods allow 60%, power 76%: the tighter limit names the state, and the shortage still counts (D40).
   expect(at(later, 5)).toMatchObject({ status: 'short-input', wants: 600, speed: 460 });
   expect(isThrottled(at(later, 5))).toBe(true);
-  expect(powerReports(later.structures).find((r) => !r.grid.hasCore)).toMatchObject({ demand: 2600, efficiency: 769 });
+  expect(powerReports(later.structures)[0]).toMatchObject({ demand: 2600, efficiency: 769 });
 });
 
 test('speed comes back in the tick that supply does', () => {
@@ -125,20 +125,20 @@ test('speed comes back in the tick that supply does', () => {
 });
 
 test('a shortage on one grid leaves the others alone', () => {
-  const s = run(base(
-    ['pump', CORE.hex], ['pump', { q: -1, r: 0 }], ['pump', { q: -1, r: 1 }], // three on the core
+  const s = run(lit(base(
+    ['pump', START], ['pump', { q: -1, r: 0 }], ['pump', { q: -1, r: 1 }], // three on one Focus
     ['pylon', HOME], ['focus', EAST], ['pump', WEST],
-  ), 1);
+  )), 1);
   expect([1, 2, 3].map((id) => at(s, id).speed)).toEqual([660, 660, 660]);
   expect(at(s, 6)).toMatchObject({ status: 'running', speed: 1000 });
-  expect(powerReports(s.structures).map((r) => [r.grid.hasCore, isShort(r)])).toEqual([[true, true], [false, false]]);
+  expect(powerReports(s.structures).map(isShort)).toEqual([false, true]);
 });
 
 test('a long shortage loses no goods and keeps every slot within its limits', () => {
-  let s = base(
-    ['pump', CORE.hex], ['recycler', { q: -1, r: 0 }, { slag: 30 }], ['recycler', { q: 1, r: 0 }, { slag: 30 }],
+  let s = lit(base(
+    ['pump', START], ['recycler', { q: -1, r: 0 }, { slag: 30 }], ['recycler', { q: 1, r: 0 }, { slag: 30 }],
     ['smelter', { q: 0, r: 1 }, { scrap: 20 }], ['yard', { q: 0, r: -1 }, { scrap: 100 }],
-  );
+  ));
   s = pipe(pipe(pipe(pipe(pipe(s, 1, 2, 'fluids'), 1, 3, 'fluids'), 4, 2, 'waste'), 4, 3, 'waste'), 5, 4, 'solids');
   const speeds = new Set<number>();
   for (let i = 0; i < 2000; i++) {
@@ -154,9 +154,9 @@ test('a long shortage loses no goods and keeps every slot within its limits', ()
   }
   expect(speeds.has(660)).toBe(true);
   // Each user holds exactly what its recipe leaves: what goes in at a lower speed comes out at the same one.
-  const closed = base(...[CORE.hex, { q: -1, r: 0 }, { q: 1, r: 0 }].map((h) =>
-    ['recycler', h, { slag: 30, water: 20 }] as ['recycler', typeof h, { slag: number; water: number }]));
-  for (const { id, status, stock } of run(closed, 100).structures) {
+  const closed = lit(base(...[START, { q: -1, r: 0 }, { q: 1, r: 0 }].map((h) =>
+    ['recycler', h, { slag: 30, water: 20 }] as ['recycler', typeof h, { slag: number; water: number }])));
+  for (const { id, status, stock } of run(closed, 100).structures.slice(0, 3)) {
     expect(status, `${id}`).toBe('short-power');
     expect(20 * UNIT - stock.water!).toBe(4 * stock.scrap!);
     expect(stock.scrap).toBe(1_650_000);
@@ -164,10 +164,10 @@ test('a long shortage loses no goods and keeps every slot within its limits', ()
 });
 
 test('a waste jam and a shortage are different states, side by side in one base', () => {
-  const s = run(base(
-    ['pump', CORE.hex], ['pump', { q: 1, r: 0 }], ['recycler', { q: -1, r: 0 }, { slag: 30, water: 20 }],
+  const s = run(lit(base(
+    ['pump', START], ['pump', { q: 1, r: 0 }], ['recycler', { q: -1, r: 0 }, { slag: 30, water: 20 }],
     ['smelter', { q: 0, r: 1 }, { scrap: 20, slag: 30 }],
-  ), 1);
+  )), 1);
   expect(at(s, 3)).toMatchObject({ status: 'short-power', venting: false });
   // The jam holds the Grinder at 20% and stays its state. It asks for power for that much only, and gets 60% of it.
   expect(at(s, 4)).toMatchObject({ status: 'waste-full', venting: true, wants: 200, speed: 120 });
@@ -178,32 +178,31 @@ test('a waste jam and a shortage are different states, side by side in one base'
 test('a Grinder that is jammed for good asks for no power, and one with power to spare is only jammed', () => {
   const grinder = { q: 0, r: 1 };
   // Its product has no room either, so it stands still.
-  const stopped = run(base(['extractor', { q: 1, r: 0 }], ['smelter', grinder, { scrap: 20, slag: 30, metal: 20 }]), 1);
+  const stopped = run(lit(base(['extractor', { q: 1, r: 0 }], ['smelter', grinder, { scrap: 20, slag: 30, metal: 20 }])), 1);
   expect(at(stopped, 2)).toMatchObject({ speed: 0, wants: 0 });
   expect(powerReports(stopped.structures)[0]).toMatchObject({ demand: 1000, efficiency: 1000 });
-  const jammed = run(base(['smelter', grinder, { scrap: 20, slag: 30 }]), 1);
+  const jammed = run(lit(base(['smelter', grinder, { scrap: 20, slag: 30 }])), 1);
   expect(at(jammed, 1)).toMatchObject({ status: 'waste-full', venting: true, speed: 200, wants: 200 });
   expect(isThrottled(at(jammed, 1))).toBe(false);
 });
 
-// The core of the base
+// Where power starts (D48)
 
-test('the core runs one pump and one recycler on the first land, without any pylon', () => {
-  const site = { q: -1, r: 0 };
-  let s = base(['pump', CORE.hex], ['recycler', site, { slag: 30 }], ['pump', { q: 2, r: 0 }]);
-  s = run(pipe(s, 1, 2, 'fluids'), 5 * SECOND);
-  expect(at(s, 1)).toMatchObject({ speed: 1000, status: 'running' });
-  expect(at(s, 2)).toMatchObject({ speed: 1000, status: 'running' });
-  expect(at(s, 3)).toMatchObject({ speed: 0, status: 'off-grid' });
-  expect(reportPower(powerGrids(s.structures)[0]!)).toEqual({ used: 2000, supply: 2000, demand: 2000, canUse: 2000, efficiency: 1000 });
+test('no land gives power by itself: only a Crystal Focus makes any', () => {
+  const s = base(['extractor', { q: 1, r: 0 }], ['smelter', START, { scrap: 20 }]);
+  expect(powerReports(s.structures)).toEqual([]);
+  for (const x of run(s, SECOND).structures) expect(x).toMatchObject({ status: 'off-grid', speed: 0 });
+  expect(STRUCTURES.map((x) => structureDef(x.id)).filter((x) => x.power?.makes).map((x) => x.id)).toEqual(['focus']);
 });
 
-test('the core stays where it is when the robot walks away, and a third user shares its power', () => {
-  const users = [CORE.hex, { q: -1, r: 0 }, { q: -1, r: 1 }];
-  const s = base(...users.map((h) => ['pump', h] as ['pump', typeof h]), ['yard', { q: 0, r: -1 }]);
-  const away = run(play(s, { type: 'scout', hex: { q: 3, r: 0 } }), 3 * SECOND);
-  expect(away.bots[0]!.hex).not.toEqual(CORE.hex);
-  for (const id of [1, 2, 3]) expect(at(away, id)).toMatchObject({ status: 'short-power', speed: 660 });
+test('one Focus runs a pump and a recycler, and a third user shares its power', () => {
+  const s = lit(base(['pump', START], ['recycler', { q: -1, r: 0 }, { slag: 30 }], ['pump', { q: 5, r: 0 }]));
+  const later = run(pipe(s, 1, 2, 'fluids'), 5 * SECOND);
+  expect([at(later, 1), at(later, 2)]).toMatchObject([{ speed: 1000, status: 'running' }, { speed: 1000, status: 'running' }]);
+  expect(at(later, 3)).toMatchObject({ speed: 0, status: 'off-grid' });
+  const users = [START, { q: -1, r: 0 }, { q: -1, r: 1 }];
+  const three = run(lit(base(...users.map((h) => ['pump', h] as ['pump', typeof h]))), 1);
+  expect(powerReports(three.structures)[0]).toMatchObject({ supply: 2000, demand: 3000 });
 });
 
 test('a Crystal Focus runs anywhere and powers 2 hexes around it, and joins rings that meet its own (D43)', () => {
@@ -213,9 +212,9 @@ test('a Crystal Focus runs anywhere and powers 2 hexes around it, and joins ring
   expect(at(s, 3)).toMatchObject({ status: 'off-grid', speed: 0 });
   // Alone it is ready, never without a grid.
   expect(at(run(base(['focus', HOME]), 1), 1)).toMatchObject({ status: 'spare-power', speed: 0 });
-  // 1 for the core and 2 for the Focus: rings that far apart meet.
-  const grids = (q: number) => powerGrids(base(['focus', { q, r: 0 }]).structures).map((g) => reportPower(g).supply);
-  expect([grids(3), grids(4)]).toEqual([[4000], [2000, 2000]]);
+  // 2 for each Focus: rings that far apart meet.
+  const supplies = (q: number) => grids(base(['focus', START], ['focus', { q, r: 0 }])).map((g) => reportPower(g).supply);
+  expect([supplies(4), supplies(5)]).toEqual([[4000], [2000, 2000]]);
   // While it moves, it gives nothing.
   const moving = run(play(ownAll(base(['focus', HOME], ['pump', EAST])), { type: 'relocate', structure: 1, hex: near(0, 1) }), 1);
   expect(at(moving, 2)).toMatchObject({ status: 'off-grid', speed: 0 });
@@ -231,36 +230,27 @@ test('building never needs power: everything can be ordered where none reaches, 
   }
   const dark = settle(play(dry, { type: 'build', kind: 'extractor', hex: HOME }));
   expect(at(dark, 2)).toMatchObject({ status: 'off-grid', speed: 0 });
-  const lit = run(settle(play(dark, { type: 'build', kind: 'focus', hex: near(0, 2) })), 1);
-  expect(at(lit, 2)).toMatchObject({ status: 'running', speed: 1000 });
-});
-
-test('a pylon whose ring meets that of the core joins it, one further out does not', () => {
-  const grid = (q: number) => powerGrids(base(['pylon', { q, r: 0 }], ['focus', { q: q + 1, r: 0 }]).structures);
-  expect(grid(3)).toHaveLength(1);
-  expect(reportPower(grid(3)[0]!).supply).toBe(4000);
-  expect(grid(4)).toHaveLength(2);
+  const running = run(settle(play(dark, { type: 'build', kind: 'focus', hex: near(0, 2) })), 1);
+  expect(at(running, 2)).toMatchObject({ status: 'running', speed: 1000 });
 });
 
 // The discovery
 
-test('the Power Network is found with the fifth claim, and only then Focus and pylon can be built', () => {
+test('the Power Network is found with the fifth claim, and only then pylons can be built. A Focus never waits for it', () => {
   const { claims } = TECHS.find((t) => t.id === 'power-network')! as { claims: number };
   let s = banked(base(['yard', { q: 0, r: -1 }, { metal: 200 }]), 5000);
-  const orders = (['focus', 'pylon'] as const).map((kind) => ({ type: 'build', kind, hex: CORE.hex } as const));
+  const order = { type: 'build', kind: 'pylon', hex: START } as const;
+  play(s, { ...order, kind: 'focus' });
   for (const [i, hex] of [{ q: 2, r: 0 }, { q: 2, r: -1 }, { q: 1, r: 1 }, { q: 0, r: 2 }, { q: -1, r: 2 }].entries()) {
     const left = claims - i;
-    for (const order of orders) {
-      expect(reasonFor(s, order)).toBe(`Needs Power Network: claim ${left} more ${left === 1 ? 'hex' : 'hexes'}`);
-      expect(reasonFor(s, { ...order, staged: true })).toMatch(/^Needs Power Network/);
-    }
+    expect(reasonFor(s, order)).toBe(`Needs Power Network: claim ${left} more ${left === 1 ? 'hex' : 'hexes'}`);
+    expect(reasonFor(s, { ...order, staged: true })).toMatch(/^Needs Power Network/);
     expect(s.techs).toEqual([]);
     s = settle(play(s, { type: 'claim', hex }));
   }
   expect(s.techs).toEqual(['power-network']);
-  for (const order of orders) play(s, order);
-  // Pump, Recycler and Wetland run from the core, so they never wait for it.
-  for (const kind of ['pump', 'recycler', 'wetland'] as const) expect(structureDef(kind).tech).toBeUndefined();
+  play(s, order);
+  for (const kind of ['focus', 'pump', 'recycler', 'wetland'] as const) expect(structureDef(kind).tech).toBeUndefined();
 });
 
 const plant = (power = true): SimState => {

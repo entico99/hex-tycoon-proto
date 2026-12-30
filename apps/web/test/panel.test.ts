@@ -1,12 +1,12 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import {
-  applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState,
+  applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { opened } from '../../../packages/sim/test/helpers.ts';
+import { lit, opened } from '../../../packages/sim/test/helpers.ts';
 import { asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, openingHint, seeksPower, shownState, stockItems, tapCommand, tapMode, type Focus, type Mode } from '../src/panel.ts';
 
 const SEED = 7;
-const CORE_LINE = 'The base core lies here: up to 2.0 Power per s for buildings within 1 hex.';
 const AUTO_LINE = 'Sides: 0 IN, 0 OUT. Those on Auto set themselves when you link.';
 const at = (q: number, r: number): Focus => ({ ...NO_FOCUS, hex: { q, r } });
 const labels = (state: SimState, focus: Focus) =>
@@ -27,14 +27,15 @@ test('own land offers every structure, with its price and time, or what is missi
   expect(panel.title).toBe('Scrap Field (1,0)');
   expect(panel.actions).toMatchObject([
     { label: 'Gather 20 Scrap by hand', enabled: true, detail: '20.0 s' },
-    { label: 'Salvage Extractor', enabled: true, detail: '20 Scrap, 2.0 s' },
-    { label: 'Grinder', enabled: true, detail: '30 Scrap, 4.0 s, 2 trips' },
+    { label: 'Grind 5 Components by hand', enabled: true, detail: '20 Scrap, 10.0 s. Takes 20 Scrap from Storage Yard (0,-1)' },
+    { label: 'Salvage Extractor', enabled: true, detail: '20 Scrap, 2.0 s, stands idle until power reaches it' },
+    { label: 'Grinder', enabled: true, detail: '30 Scrap, 4.0 s, stands idle until power reaches it' },
     { label: 'Storage Yard', enabled: true, detail: '20 Scrap, 3.0 s' },
     { label: 'Supply Depot', enabled: false, detail: 'Costs 25 Components. Missing: 25 Components' },
     { label: 'Basic Waste Processor', enabled: false, detail: 'Costs 5 Components. Missing: 5 Components' },
     { label: 'Exploration Depot', enabled: true, detail: '20 Scrap, 4.0 s' },
-    { label: 'Crystal Focus', enabled: false },
-    { label: 'Power Pylon', enabled: false },
+    { label: 'Crystal Focus', enabled: false, detail: 'Costs 15 Components. Missing: 15 Components' },
+    { label: 'Power Pylon', enabled: false, detail: 'Needs Power Network: claim 5 more hexes' },
     { label: 'Water Pump', enabled: false, detail: 'Must stand next to Water' },
     { label: 'Recycler', enabled: false },
     { label: 'Wetland', enabled: false },
@@ -71,7 +72,7 @@ test('building from the panel, then linking', () => {
   let state = press(opened(SEED), at(1, 0), 'Salvage Extractor');
   expect(labels(state, at(1, 0))).toEqual([
     ['Cancel: Build Salvage Extractor (1,0)', true], ['Link to…', true], ['Gather 20 Scrap by hand', true],
-    ['Send bot here', true],
+    ['Grind 5 Components by hand', true], ['Send bot here', true],
   ]);
   for (let i = 0; i < 40; i++) state = tick(state, 100, SEED);
   const from = buildingAt(state, { q: 1, r: 0 })!.id;
@@ -95,7 +96,7 @@ test('the job list shows work, tools and the plan', () => {
   ]);
   expect(actions.map((a) => a.label)).toEqual([
     'Cancel: Build Salvage Extractor (1,0)', 'Start the plan', 'Discard the plan',
-    'Reforged tools', 'Cancel: Claim (2,0)', 'Build pickup, Storage Yard: on', 'New game…',
+    'Reforged tools', 'Grind 5 Components by hand', 'Cancel: Claim (2,0)', 'Build pickup, Storage Yard: on', 'New game…',
   ]);
 });
 
@@ -118,7 +119,7 @@ test('waiting jobs can be moved up or cancelled, with a refund', () => {
   expect(left.expansion.bankedEu).toBe(125 * UNIT);
 });
 
-test('the power chain is offered: what the core runs at once, the network once it is discovered', () => {
+test('the power chain is offered: a Crystal Focus from the start, pylons once they are discovered (D48)', () => {
   const start = opened(SEED);
   const rich = { ...start, structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, metal: 60 * UNIT } })) };
   const found: SimState = { ...rich, techs: ['power-network'], expansion: { claims: 5, bankedEu: 0 } };
@@ -127,22 +128,23 @@ test('the power chain is offered: what the core runs at once, the network once i
     describePanel(state, at(-1, 1)).view!.actions.filter((a) => chain.includes(a.label)).map((a) => [a.label, a.enabled, a.detail]);
   const locked = 'Needs Power Network: claim 5 more hexes';
   const open = [
-    ['Water Pump', true, '10 Components, 3.0 s'], ['Recycler', true, '20 Components, 4.0 s'], ['Wetland', true, '10 Components, 4.0 s'],
+    ['Water Pump', true, '10 Components, 3.0 s, stands idle until power reaches it'], ['Recycler', true, '20 Components, 4.0 s, stands idle until power reaches it'], ['Wetland', true, '10 Components, 4.0 s'],
   ];
-  expect(offered(rich)).toEqual([['Crystal Focus', false, locked], ['Power Pylon', false, locked], ...open]);
+  // Without a ghost first, the button itself says where the goods come from (D45).
+  const focus = ['Crystal Focus', true, '15 Components, 4.0 s. Takes 15 Components from Storage Yard (0,-1)'];
+  expect(offered(rich)).toEqual([focus, ['Power Pylon', false, locked], ...open]);
   expect(offered(found)).toEqual([
-    // Without a ghost first, the button itself says where the goods come from (D45).
-    ['Crystal Focus', true, '15 Components, 4.0 s. Takes 15 Components from Storage Yard (0,-1)'],
+    focus,
     ['Power Pylon', true, '5 Components, 2.0 s. Takes 5 Components from Storage Yard (0,-1)'], ...open,
   ]);
-  expect(discoveryNote(rich, found)).toBe('Discovered: Power Network. You can now build: Crystal Focus, Power Pylon.');
+  expect(discoveryNote(rich, found)).toBe('Discovered: Power Network. You can now build: Power Pylon.');
   expect(discoveryNote(found, found)).toBeUndefined();
 });
 
-test('the hex of the core says so, and a site out of reach says that it has no power', () => {
+test('the start has no power of its own, and a site out of reach says that it has no power', () => {
   const start = opened(SEED);
   expect(describePanel(start, at(0, 0)).view!.lines).toEqual([
-    'Your land', CORE_LINE, expect.stringMatching(/^Ecology/),
+    'Your land', openingHint(start), expect.stringMatching(/^Ecology/),
   ]);
   const wide: SimState = {
     ...start,
@@ -222,7 +224,7 @@ test('the hints for a new corridor and for a move name no price', () => {
     describePanel(state, { ...NO_FOCUS, mode: { type: 'link', from } }).view!.lines[1];
   expect(hint(2)).toMatch(/^Buildings side by side link at once\. For a longer way, drag from the building to the other one, or click free hexes one by one/);
   expect(describePanel(state, { ...NO_FOCUS, mode: { type: 'relocate', structure: 3 } }).view!.lines[1])
-    .toBe('It stops working until it stands again. Links that do not fit its new place come apart.');
+    .toBe('It stops working until it stands again. A place where a corridor would break is refused: unlink it first.');
 });
 
 test('a building with waste shows what is left, for how long, and how to stop the supply', () => {
@@ -305,7 +307,6 @@ test('a depot shows the shared bank and a switch for each good', () => {
   expect(lines).toEqual([
     'Turns goods into EU for good. All depots share one bank: 12 EU.',
     'Scrap: 1 EU each, allowed', 'Components: 5 EU each, allowed', 'Storage Yards and Supply Depots always keep 30 Scrap.',
-    CORE_LINE,
   ]);
   const blocked = press(state, at(0, 0), 'Block Components');
   expect(describePanel(blocked, at(0, 0)).view!.lines).toContain('Components: 5 EU each, blocked');
@@ -341,13 +342,14 @@ test('a yard shows the one good it stores, and can change once it is empty', () 
   const state = factory([['yard', 0, 0]], []);
   expect(describePanel(state, at(0, -1)).view).toMatchObject({
     lines: ['Stores only Scrap.', 'Scrap: 60.0 / 200', AUTO_LINE],
+    cells: [{ label: 'Scrap', value: '50/50' }, { label: 'Scrap', value: '10/50' }, { label: 'Empty' }, { label: 'Empty' }],
     actions: expect.arrayContaining([
       expect.objectContaining({ label: 'Store Components', enabled: false, detail: 'Still holds 60 Scrap' }),
     ]),
   });
-  expect(describePanel(state, at(0, 0)).view!.lines).toEqual(['Stores one kind of goods: the first that arrives.', AUTO_LINE, CORE_LINE]);
+  expect(describePanel(state, at(0, 0)).view!.lines).toEqual(['Stores one kind of goods: the first that arrives.', AUTO_LINE]);
   const metal = press(state, at(0, 0), 'Store Components');
-  expect(describePanel(metal, at(0, 0)).view!.lines).toEqual(['Stores only Components.', 'Components: 0.0 / 200', AUTO_LINE, CORE_LINE]);
+  expect(describePanel(metal, at(0, 0)).view!.lines).toEqual(['Stores only Components.', 'Components: 0.0 / 400', AUTO_LINE]);
   expect(press(metal, at(0, 0), 'Clear the choice')).toEqual(state);
 });
 
@@ -415,10 +417,10 @@ test('the inspector names the missing input and shows the grid', () => {
   const state = tick({ ...base, map: { ...base.map, chunks: base.map.chunks.map((c) => ({ ...c, seen: '1'.repeat(64), claimed: '1'.repeat(64) })) } }, 100, SEED);
   expect(lines(state, -1, 0).slice(0, 4)).toEqual([
     'Short of Water (0% speed)', 'Needs 1 Water, 0.5 Waste, 1 Power per s.', 'Makes 0.25 Scrap per s.',
-    'Grid power per s: supply 4.0, demand 1.0, up to 2.0 if everything runs.',
+    'Grid power per s: supply 2.0, demand 1.0, up to 2.0 if everything runs.',
   ]);
   expect(lines(state, 1, 0)).toEqual(expect.arrayContaining([
-    'Gives 0.5 of 2.0 Power per s, as much as its grid needs.', 'Makes 2 Power per s.',
+    'Gives 1.0 of 2.0 Power per s, as much as its grid needs.', 'Makes 2 Power per s.',
   ]));
   // A Focus has a ring of its own, so it needs no other (D43).
   expect(lines(state, 6, 2)).toEqual(expect.arrayContaining([
@@ -427,19 +429,19 @@ test('the inspector names the missing input and shows the grid', () => {
   const quiet = tick(factory([['focus', 1, 0]], []), 100, SEED);
   expect(lines(quiet, 1, 0)[0]).toBe('Ready: nothing on its grid needs its power right now.');
   for (const s of [lines(state, 6, 2), lines(quiet, 1, 0)]) expect(s.join(' ')).not.toMatch(/% speed|No power/);
-  expect(lines(state, 0, 0)).toContain('Its grid: base core, 1 Crystal Focus, 1 Power Pylon, 2 other buildings.');
+  expect(lines(state, 0, 0)).toContain('Its grid: 1 Crystal Focus, 1 Power Pylon, 2 other buildings.');
   expect(lines(state, 6, -1)).toEqual(expect.arrayContaining([
-    'No power reaches it (0% speed)', 'The base core powers 1 hex around it. Power Pylons and Crystal Focuses reach further.',
+    'No power reaches it (0% speed)', 'A Crystal Focus makes power for 2 hexes around it. A Power Pylon carries it on.',
   ]));
 });
 
 test('a shortage shows in the stock bar and beside the full rates, and is no waste jam', () => {
   const lines = (state: SimState, q: number, r: number) => describePanel(state, at(q, r)).view!.lines;
-  const calm = tick(factory([['pump', 0, 0]], []), 100, SEED);
+  const calm = tick(lit(factory([['pump', 0, 0]], [])), 100, SEED);
   expect(stockItems(calm).at(-1)).toEqual({ label: 'Power', value: '2.0 / 1.0 needed', wide: true });
-  const state = tick(factory([
+  const state = tick(lit(factory([
     ['pump', 0, 0], ['recycler', -1, 0, { slag: 10, water: 10 }], ['pump', 1, 0], ['smelter', 0, 1, { scrap: 20, slag: 30 }],
-  ], []), 100, SEED);
+  ], [])), 100, SEED);
   expect(stockItems(state).at(-1)).toEqual({ label: '⚠ Power', value: '2.0 / 3.3 needed: 60%', warns: true, wide: true });
   expect(lines(state, -1, 0).slice(0, 6)).toEqual([
     'Slowed by a power shortage (60% speed)', 'Full rate → rate now, per s:',
@@ -452,14 +454,14 @@ test('a shortage shows in the stock bar and beside the full rates, and is no was
   expect(lines(state, 0, 1)).toContain('With enough power it would run at 20%, because its waste is jammed too.');
   expect(lines(state, 0, 1).join(' ')).toMatch(/Power shortage.*Venting/);
   // With power to spare only the jam is left.
-  const jam = tick(factory([['smelter', 0, 1, { scrap: 20, slag: 30 }]], []), 100, SEED);
+  const jam = tick(lit(factory([['smelter', 0, 1, { scrap: 20, slag: 30 }]], [])), 100, SEED);
   expect(lines(jam, 0, 1)[0]).toBe('Waste is full (20% speed)');
   expect(lines(jam, 0, 1).join(' ')).not.toMatch(/shortage|→/);
   expect(lines(state, -1, 0).join(' ')).not.toMatch(/Venting/);
 });
 
 test('placing a power user says what the grid can give, before anything is paid', () => {
-  const start = opened(SEED);
+  const start = lit(opened(SEED));
   const placing = (kind: 'extractor' | 'smelter' | 'yard', q: number, r: number): Mode => ({ type: 'place', kind, hex: { q, r }, facing: 0, connect: true });
   const powerLines = (state: SimState, mode: Mode & { type: 'place' }) =>
     describePanel(state, { ...at(mode.hex.q, mode.hex.r), mode }).view!.lines.filter((l) => /[Pp]ower/.test(l));
@@ -475,9 +477,29 @@ test('placing a power user says what the grid can give, before anything is paid'
 });
 
 test('a building out of reach is a warning of its own in the stock bar', () => {
-  const s = tick(factory([['extractor', 1, 0], ['smelter', -1, -1, { scrap: 20 }]], []), 100, SEED);
+  const s = tick(lit(factory([['extractor', 1, 0], ['smelter', -1, -1, { scrap: 20 }]], [])), 100, SEED);
   expect(stockItems(s).at(-1)).toEqual({ label: '⚠ Power', value: '2.0 / 1.0 needed, 1 out of reach', warns: true, wide: true });
   expect(describePanel(s, at(-1, -1)).view!.lines[0]).toBe('No power reaches it (0% speed)');
+});
+
+test('a building that uses power before there is any grid is a warning, not an error (D48)', () => {
+  const s = tick(factory([['extractor', 1, 0], ['smelter', -1, 0]], []), 100, SEED);
+  expect(stockItems(s).at(-1)).toEqual({ label: '⚠ Power', value: 'none, 2 out of reach', warns: true, wide: true });
+});
+
+test('every older save shows its stock, Jobs and "New game…" from the first moment on', () => {
+  const fixtures = new URL('../../../packages/sim/test/fixtures/', import.meta.url);
+  const files = readdirSync(fixtures).filter((f) => /^save-v\d+\.json$/.test(f));
+  expect(files.length).toBeGreaterThan(10);
+  for (const file of files) {
+    let { state, seed } = deserialize(readFileSync(new URL(file, fixtures), 'utf8'));
+    for (let i = 0; i < 50; i++) {
+      expect(stockItems(state).length, file).toBeGreaterThan(0);
+      const { actions } = describePanel(state, { ...NO_FOCUS, jobs: true }).view!;
+      expect(actions.at(-1)!.label, file).toBe('New game…');
+      state = tick(state, 100, seed);
+    }
+  }
 });
 
 test('the stock bar shows the tightest grid, and a grid without supply reads as stopped', () => {
@@ -622,7 +644,9 @@ test('a supply depot shows its slots as cells, its sides, and one link button pe
   ]);
   // Waste in it is not something to spend.
   expect(stockItems(state).map((i) => i.label)).toEqual(['Scrap', 'Components', 'EU']);
-  expect(describePanel(state, at(0, -1)).view!.cells).toEqual([]);
+  // A yard shows its four slots the same way, and other buildings have none (D48).
+  expect(describePanel(state, at(0, -1)).view!.cells!.map((c) => c.value)).toEqual(['50/50', '10/50', '', '']);
+  expect(describePanel(factory([['smelter', 0, 0]], []), at(0, 0)).view!.cells).toEqual([]);
 });
 
 test('a link mode for one channel offers only buildings that take it, and orders that channel', () => {
@@ -797,16 +821,27 @@ test('a job whose source is gone says "Source unavailable" and what it needs', (
   expect(lines).toContain('1. Build Storage Yard (0,0): Source unavailable. Needs 20 Scrap that it can fetch');
 });
 
-test('a new game says what to do first, until a yard is on order', () => {
+test('a new game leads to the first power, then to storage, one step at a time', () => {
   let state = createInitialState(SEED);
-  expect(openingHint(state)).toMatch(/gather 20 Scrap by hand, then build a Storage Yard\.$/);
+  const wait = (s: SimState, ticks: number) => {
+    for (let i = 0; i < ticks; i++) s = tick(s, 100, SEED);
+    return s;
+  };
+  const jobs = { ...NO_FOCUS, jobs: true };
+  expect(openingHint(state)).toBe(
+    'Nothing runs without power. Gather Scrap on a Scrap Field, grind 15 Components from it by hand, and build a Crystal Focus.');
   expect(describePanel(state, at(1, 0)).view!.lines).toContain(openingHint(state));
-  state = press(state, at(1, 0), 'Gather 20 Scrap by hand');
-  for (let i = 0; i < 250; i++) state = tick(state, 100, SEED);
+  state = wait(press(state, at(1, 0), 'Gather 20 Scrap by hand'), 250);
   expect(stockItems(state)[0]).toEqual({ label: 'Scrap', value: '20' });
-  expect(openingHint(state)).toBe('The robot carries enough for a Storage Yard. Build one on your land.');
-  expect(describePanel(state, { ...NO_FOCUS, jobs: true }).view!.lines).toContain(
-    'In the backpack: 20 Scrap. No storage has room for it, but an order can use it.');
-  state = press(state, at(0, 0), 'Storage Yard');
+  expect(openingHint(state)).toMatch(/Grind Scrap by hand until you have 15 Components/);
+  expect(describePanel(state, jobs).view!.lines).toContain(
+    'In the backpack, 1 of 4 slots: 20 Scrap. No storage has room for it, but an order can use it.');
+  for (let i = 0; i < 3; i++) state = wait(press(state, at(1, 0), 'Gather 20 Scrap by hand'), 250);
+  for (let i = 0; i < 3; i++) state = wait(press(state, jobs, 'Grind 5 Components by hand'), 150);
+  expect(state.bots[0]!.cargo).toEqual({ scrap: 20 * UNIT, metal: 15 * UNIT });
+  expect(openingHint(state)).toMatch(/^There are enough goods for a Crystal Focus/);
+  state = press(state, at(0, 0), 'Crystal Focus');
+  expect(openingHint(state)).toBe('The robot carries enough for a Storage Yard. Build one to keep more goods.');
+  state = press(state, at(0, -1), 'Storage Yard');
   expect(openingHint(state)).toBeUndefined();
 });
