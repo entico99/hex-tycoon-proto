@@ -66,6 +66,7 @@ After the follow-ups:
 
 - [x] Supply Depot: slots, stacks, waste as a stored good, sides that set themselves (D32)
 - [x] Sides of yards, forced sides, rotation of Grinders and Recyclers, and corridors that come with a new building (D33, D35, D36)
+- [x] Power shortages: users slow by supply / demand, shown in the stock bar, on the map and in the panel (D38)
 
 Next, once Marcin says so: the research tree.
 

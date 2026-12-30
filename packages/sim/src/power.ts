@@ -60,25 +60,43 @@ export function powerGrids(structures: readonly Structure[]): PowerGrid[] {
 export interface PowerReport {
   /** Milli-units per second used in the last tick. That is also what was made. */
   readonly used: number;
-  /** What the grid makes and uses with every member at full speed. */
-  readonly canMake: number;
+  /** What every maker gives at full speed. */
+  readonly supply: number;
+  /** What its users asked for in the last tick. One that has nothing to do asks for nothing (D38). */
+  readonly demand: number;
+  /** What its users would ask for if all of them ran at full speed. */
   readonly canUse: number;
+  /** Supply / demand, 0 to 1000, and never above. Every user runs at this share of what it could. */
+  readonly efficiency: number;
 }
 
 export function reportPower({ hasCore, members }: PowerGrid): PowerReport {
-  let [used, canMake, canUse] = [0, hasCore ? CORE.makes : 0, 0];
-  for (const { kind, speed } of members) {
+  let [used, supply, demand, canUse] = [0, hasCore ? CORE.makes : 0, 0, 0];
+  for (const { kind, speed, wants } of members) {
     const { makes = 0, uses = 0 } = structureDef(kind).power!;
     used += Math.floor((uses * speed) / 1000);
-    canMake += makes;
+    supply += makes;
+    demand += Math.floor((uses * wants) / 1000);
     canUse += uses;
   }
-  return { used, canMake, canUse };
+  const efficiency = demand > supply ? Math.floor((supply * 1000) / demand) : 1000;
+  return { used, supply, demand, canUse, efficiency };
 }
+
+/** A grid with its balance. */
+export interface GridReport extends PowerReport {
+  readonly grid: PowerGrid;
+}
+
+/** Every grid as it is now. Whatever is about to be moved is not a part of any. */
+export const powerReports = (structures: readonly Structure[]): GridReport[] =>
+  powerGrids(structures.filter((s) => s.status !== 'packed')).map((grid) => ({ grid, ...reportPower(grid) }));
+
+export const isShort = ({ efficiency }: PowerReport): boolean => efficiency < 1000;
 
 /**
  * Turns the time each structure could work into the time it can work with the power there is.
- * In a shortage every user gets the same share. With too much, every maker gives the same share.
+ * In a shortage every user gets the same share of what it could do: supply / demand (D38). With too much, every maker gives the same share.
  * Whole milliseconds, rounded so that a grid never uses more than it makes.
  * The result has an entry for every structure in a grid, and none for the rest.
  */

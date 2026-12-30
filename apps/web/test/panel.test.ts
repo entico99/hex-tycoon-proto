@@ -393,7 +393,7 @@ test('the inspector names the missing input and shows the grid', () => {
   const state = tick({ ...base, map: { ...base.map, chunks: base.map.chunks.map((c) => ({ ...c, seen: '1'.repeat(64), claimed: '1'.repeat(64) })) } }, 100, SEED);
   expect(lines(state, -1, 0).slice(0, 4)).toEqual([
     'Short of Water (0% speed)', 'Needs 1 Water, 0.5 Waste, 1 Power per s.', 'Makes 0.25 Scrap per s.',
-    'Grid power: 1.0 used, up to 4.0 possible, 2.0 needed at full speed.',
+    'Grid power per s: supply 4.0, demand 1.0, up to 2.0 if everything runs.',
   ]);
   expect(lines(state, 1, 0)).toEqual(expect.arrayContaining([
     'Gives 0.5 of 2.0 Power per s, as much as its grid needs.', 'Makes 2 Power per s.',
@@ -409,6 +409,33 @@ test('the inspector names the missing input and shows the grid', () => {
   expect(lines(state, 6, 0)).toEqual(expect.arrayContaining([
     'No power reaches it (0% speed)', 'The base core powers 1 hex around it. Power Pylons carry power further.',
   ]));
+});
+
+test('a shortage shows in the stock bar and beside the full rates, and is no waste jam', () => {
+  const lines = (state: SimState, q: number, r: number) => describePanel(state, at(q, r)).view!.lines;
+  const calm = tick(factory([['pump', 0, 0]], []), 100, SEED);
+  expect(stockItems(calm).at(-1)).toEqual({ label: 'Power', value: '2.0 / 1.0 needed', wide: true });
+  const state = tick(factory([
+    ['pump', 0, 0], ['recycler', -1, 0, { slag: 10, water: 10 }], ['pump', 1, 0], ['smelter', 0, 1, { scrap: 20, slag: 30 }],
+  ], []), 100, SEED);
+  expect(stockItems(state).at(-1)).toEqual({ label: '⚠ Power', value: '2.0 / 3.0 needed: 66%', warns: true, wide: true });
+  expect(lines(state, -1, 0).slice(0, 6)).toEqual([
+    'Slowed by a power shortage (66% speed)', 'Full rate → rate now, per s:',
+    'Needs 1 → 0.66 Water, 0.5 → 0.33 Waste, 1 → 0.66 Power.', 'Makes 0.25 → 0.17 Scrap.',
+    'Grid power per s: supply 2.0, demand 3.0.',
+    '⚠ Power shortage: 1.0 missing, so every user on this grid runs at 66% of what it could.',
+  ]);
+  expect(lines(state, 0, 1)[0]).toBe('Waste is full (20% speed)');
+  expect(lines(state, 0, 1).join(' ')).toMatch(/Venting/);
+  expect(lines(state, 0, 1).join(' ')).not.toMatch(/[Pp]ower/);
+  expect(lines(state, -1, 0).join(' ')).not.toMatch(/Venting/);
+});
+
+test('the stock bar shows the tightest grid, and a grid without supply reads as stopped', () => {
+  const s = tick(factory([['focus', 1, 0], ['pump', 0, 0], ['pylon', 8, 0], ['pump', 8, 1]], []), 100, SEED);
+  expect(stockItems(s).at(-1)).toMatchObject({ value: '0.0 / 1.0 needed: 0%', warns: true });
+  const pump = s.structures.find((x) => x.hex.q === 8 && x.kind === 'pump')!;
+  expect(pump).toMatchObject({ status: 'short-power', speed: 0 });
 });
 
 test('the lens steps through the normal map and every channel', () => {

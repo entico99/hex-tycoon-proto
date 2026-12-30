@@ -49,6 +49,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.hud-stock .hud-warning {
+  color: #ffb27a;
+  font-weight: 600;
+}
+
 .hud-panel {
   box-sizing: border-box;
   width: min(440px, 100%);
@@ -195,6 +200,10 @@
   /* A row of its own, so that growing numbers never push a button to another place. */
   .hud-top .hud-stock {
     box-sizing: border-box;
+    flex-basis: 100%;
+  }
+
+  .hud-stock .hud-wide {
     flex-basis: 100%;
   }
 

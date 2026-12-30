@@ -30,7 +30,7 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - A job is paid in full when it is ordered, or refused. Only a staged job, the plan, is unpaid (D18). No job ever waits for its price.
 - Player actions are `Command`s, run by the pure `applyCommand`. The UI asks it, through a dry run, what is allowed; it never repeats a rule.
 - Amounts are whole micro-units (`UNIT`) and rates are milli-units per second. Keep sim math in integers.
-- Power is never a resource: `sharePower` shares it out within a tick, and grids follow from the base core and where pylons stand (D25, D30).
+- Power is never a resource: `sharePower` shares it out within a tick, and grids follow from the base core and where pylons stand (D25, D30). Supply, demand and shortages come only from `powerReports` (D38).
 - What fits in storage comes only from `roomFor`, and which side a corridor uses from `portsOf`. Neither is saved. Saved are only `facing` and the sides the player `forced`.
 - Whether a corridor fits the sides comes only from `wrongEnd` in `ports.ts`. What a new building connects to comes only from `autoConnect`, for the ghost and for the order.
 - What a player may know about a hex comes only from `survey`. Never show the type or the technology of an unreadable deposit (D16).

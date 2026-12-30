@@ -61,6 +61,11 @@ export interface Structure {
   readonly status: StructureStatus;
   /** Share of full speed in the last tick, 0 to 1000. Ecology follows from it (D3). */
   readonly speed: number;
+  /**
+   * The speed it would have had with all the power it wants, 0 to 1000. Its demand for power follows
+   * from this (D38). Telemetry: nothing in the sim reads it.
+   */
+  readonly wants: number;
   /** D2 warning: waste is backing up. Information only, it harms nothing. */
   readonly venting: boolean;
 }
