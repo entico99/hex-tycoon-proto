@@ -1,16 +1,16 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORE, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
-  isClaimed, neighbors, powerGrids, resourceDef, structureDef, survey,
+  isClaimed, isShort, neighbors, powerReports, resourceDef, structureDef, survey,
   canRotate, fixedSides, hasPorts, jobSite, openJobs, portsOf, siteById,
   type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
-  type PortWay, type Sides, type Structure, type StructureStatus,
+  type PortWay, type PowerNode, type Sides, type Structure, type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
 import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
 import { badgeStyle, compactEu, updateFrontier, type BadgeStyle, type Frontier } from './frontier.ts';
 import { attachCameraInput } from './input.ts';
 import {
-  concerns, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, shownFlow, type Lens,
+  concerns, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, shortShares, shownFlow, type Lens,
 } from './lens.ts';
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
@@ -34,9 +34,10 @@ export interface Theme {
   readonly structure: string;
   readonly structureOutline: string;
   readonly corridor: Readonly<Record<CorridorStatus, string>>;
-  /** Overhead wires and rings of a grid that makes power, and of one that does not. */
+  /** Overhead wires and rings of a grid that makes power, of one that does not, and of one that makes too little. */
   readonly power: string;
   readonly powerOff: string;
+  readonly powerShort: string;
   /** Land above and below neutral ecology. */
   readonly ecology: { readonly good: string; readonly neutral: string; readonly bad: string };
   /** Sides of a hub that take in, and that give out. */
@@ -69,6 +70,7 @@ export const DEFAULT_THEME: Theme = {
   corridor: { idle: '#87918b', flowing: '#8fd694', limited: '#f2b84b', blocked: '#ef7d6b', filtered: '#a493c9' },
   power: '#f3e27a',
   powerOff: '#87918b',
+  powerShort: '#ff8f3f',
   ecology: { good: '#3fae86', neutral: '#3a4144', bad: '#c4482f' },
   port: { in: '#8ecbe6', out: '#f0e2c0' },
   warning: '#f2b84b',
@@ -131,8 +133,11 @@ const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
   packed: '↷',
   'off-grid': 'P',
   'not-connected': 'P',
-  'short-power': 'P',
 };
+
+/** A bolt, in units of its height. It stands for a shortage only, never for a jam (D38). */
+const BOLT: readonly Point[] = [[0.12, -0.5], [-0.3, 0.08], [-0.02, 0.08], [-0.12, 0.5], [0.3, -0.1], [0.02, -0.1]]
+  .map(([x, y]) => ({ x: x!, y: y! }));
 
 /** A corridor was cut here. */
 const CUT_BADGE = '×';
@@ -200,6 +205,7 @@ const buildCells = (state: SimState): Cell[] => {
 /** Everything drawn that is not the map. Stock levels are not drawn, so they are left out. */
 const picture = ({ structures, corridors, bots, jobs, ecology }: SimState, lens: Lens): string =>
   JSON.stringify([
+    [...shortShares(structures)],
     lens === 'ecology' ? ecology.map((levels) => levels.map(ecologyPoints)) : null,
     structures.map((s) => [s.id, s.hex, s.status, s.venting, s.stores, s.cutOff, s.speed > 0, s.facing, s.forced]),
     corridors.map((c) => [c.id, c.from, c.to, c.tier, c.status, shownFlow(c.flow)]),
@@ -430,11 +436,16 @@ export function createRenderer(
 
   /** What the core and pylons reach: all of them on the power lens, else only the selected one. */
   function drawRings({ structures }: SimState, px: number) {
-    const nodes = powerGrids(structures).flatMap((g) => g.nodes)
-      .filter((n) => lens === 'power' || (selection.hex && equals(n.hex, selection.hex)));
-    if (nodes.length === 0) return;
-    ctx.fillStyle = theme.power;
-    ctx.strokeStyle = theme.power;
+    for (const report of powerReports(structures)) {
+      const nodes = report.grid.nodes
+        .filter((n) => lens === 'power' || (selection.hex && equals(n.hex, selection.hex)));
+      if (nodes.length > 0) drawRing(nodes, isShort(report) ? theme.powerShort : theme.power, px);
+    }
+  }
+
+  function drawRing(nodes: readonly PowerNode[], color: string, px: number) {
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
     ctx.lineWidth = 2 * px;
     const ring = powerRing(nodes);
     ctx.globalAlpha = 0.12;
@@ -474,14 +485,16 @@ export function createRenderer(
     ctx.globalAlpha = lens === null || lens === 'power' ? 1 : FADED;
     ctx.lineWidth = (lens === 'power' ? 2.5 : 1.5) * px;
     ctx.lineCap = 'round';
-    for (const { from, to, live } of powerWires(structures)) {
+    for (const { from, to, live, short } of powerWires(structures)) {
       const [a, b] = [hexToWorld(from), hexToWorld(to)];
-      ctx.strokeStyle = live ? theme.power : theme.powerOff;
+      ctx.strokeStyle = short ? theme.powerShort : live ? theme.power : theme.powerOff;
+      ctx.setLineDash(short ? [7 * px, 5 * px] : []);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 + HEX_SIZE * 0.4, b.x, b.y);
       ctx.stroke();
     }
+    ctx.setLineDash([]);
     ctx.globalAlpha = 1;
   }
 
@@ -642,7 +655,34 @@ export function createRenderer(
     });
   }
 
+  /**
+   * A bolt, and close up the percentage that its user still gets. It stands on the building there, away
+   * from flow rates, arrows of sides and the badges around it.
+   */
+  function drawShortage(percent: number, { x, y }: Point, detail: boolean) {
+    const [width, height] = detail ? [30, 13] : [24, 24];
+    const left = x - (detail ? 0 : HEX_SIZE * 0.4) - width / 2;
+    const middle = y + HEX_SIZE * (detail ? 0 : -0.4);
+    ctx.beginPath();
+    ctx.roundRect(left, middle - height / 2, width, height, height / 2);
+    ctx.fillStyle = theme.powerShort;
+    ctx.strokeStyle = theme.structureOutline;
+    ctx.lineWidth = 1.5;
+    ctx.fill();
+    ctx.stroke();
+    const size = detail ? 10 : 18;
+    tracePolygon({ x: detail ? left + 6.5 : left + width / 2, y: middle }, BOLT, size);
+    ctx.fillStyle = theme.structureOutline;
+    ctx.fill();
+    if (!detail) return;
+    ctx.font = '700 8px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${percent}%`, left + 18.5, middle + 0.5);
+  }
+
   function drawStructures(current: SimState, detail: boolean) {
+    const shares = shortShares(current.structures);
     for (const structure of current.structures) {
       const { id, hex, kind, status, venting, stores, cutOff, forced } = structure;
       const center = hexToWorld(hex);
@@ -656,6 +696,8 @@ export function createRenderer(
       if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
       // What a yard stores, so that a route can be read off the map.
       if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8);
+      const share = shares.get(id);
+      if (share !== undefined) drawShortage(share, center, detail);
       const badge = venting ? BADGES['waste-full'] : cutOff ? CUT_BADGE : BADGES[status];
       if (!badge) continue;
       const at = { x: center.x + HEX_SIZE * 0.5, y: center.y - HEX_SIZE * 0.4 };

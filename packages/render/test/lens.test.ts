@@ -1,6 +1,6 @@
 import { newStructure } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { concerns, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, shownFlow } from '../src/lens.ts';
+import { concerns, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, shortShares, shownFlow } from '../src/lens.ts';
 
 const at = (id: number, kind: Parameters<typeof newStructure>[1], q: number, r = 0) => newStructure(id, kind, { q, r });
 
@@ -27,8 +27,8 @@ test('a flow that wavers below the shown precision looks the same', () => {
 test('wires join pylons, and reach each building from the nearest one', () => {
   const list = [at(1, 'pylon', 5), at(2, 'pylon', 9), at(3, 'pump', 8), at(4, 'yard', 6), at(5, 'pump', 13)];
   expect(powerWires(list)).toEqual([
-    { from: { q: 5, r: 0 }, to: { q: 9, r: 0 }, live: false },
-    { from: { q: 9, r: 0 }, to: { q: 8, r: 0 }, live: false },
+    { from: { q: 5, r: 0 }, to: { q: 9, r: 0 }, live: false, short: false },
+    { from: { q: 9, r: 0 }, to: { q: 8, r: 0 }, live: false, short: false },
   ]);
   const running = [...list.slice(0, 2), { ...list[2]!, speed: 500 }, at(6, 'focus', 7)];
   expect(powerWires(running).every((w) => w.live)).toBe(true);
@@ -38,9 +38,19 @@ test('wires join pylons, and reach each building from the nearest one', () => {
 test('the core has wires too, but none to a building on its own hex', () => {
   const core = { q: 0, r: 0 };
   expect(powerWires([at(1, 'pump', 0), at(2, 'pump', 1), at(3, 'pylon', 3)])).toEqual([
-    { from: core, to: { q: 3, r: 0 }, live: false },
-    { from: core, to: { q: 1, r: 0 }, live: false },
+    { from: core, to: { q: 3, r: 0 }, live: false, short: false },
+    { from: core, to: { q: 1, r: 0 }, live: false, short: false },
   ]);
+});
+
+test('a short grid marks its wires and slowed users, and no other grid', () => {
+  const slowed = { wants: 1000, speed: 660, status: 'short-power' } as const;
+  const list = [
+    ...[at(1, 'pump', 0), at(2, 'pump', 1), at(3, 'pump', 0, 1)].map((s) => ({ ...s, ...slowed })),
+    at(4, 'pylon', 8), at(5, 'focus', 9), { ...at(6, 'pump', 7), wants: 1000, speed: 1000, status: 'running' as const },
+  ];
+  expect([...shortShares(list)]).toEqual([[1, 66], [2, 66], [3, 66]]);
+  expect(powerWires(list).map((w) => w.short)).toEqual([true, true, false, false]);
 });
 
 test('a ring covers 19 hexes, and rings that overlap share one outline', () => {

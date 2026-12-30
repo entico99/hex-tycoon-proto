@@ -1,5 +1,5 @@
 import {
-  add, distance, equals, hexKey, isWired, neighbors, powerGrids, reportPower, resourceDef,
+  add, distance, equals, hexKey, isShort, isWired, neighbors, powerReports, resourceDef,
   RESOURCES, structureDef,
   type Axial, type ChannelId, type PowerNode, type Structure, type StructureKind,
 } from '@hex/sim';
@@ -28,20 +28,22 @@ export interface Wire {
   readonly to: Axial;
   /** Power flows in the grid right now. */
   readonly live: boolean;
+  /** Its grid makes less than its users ask for. */
+  readonly short: boolean;
 }
 
 /** Overhead wires: between joined nodes, and from the nearest node to each building it serves. */
 export function powerWires(structures: readonly Structure[]): Wire[] {
-  return powerGrids(structures.filter((s) => s.status !== 'packed')).flatMap((grid) => {
-    const { nodes, members } = grid;
-    const live = reportPower(grid).used > 0;
+  return powerReports(structures).flatMap((report) => {
+    const { nodes, members } = report.grid;
+    const [live, short] = [report.used > 0, isShort(report)];
     return [
       ...nodes.flatMap((a, i) =>
-        nodes.slice(i + 1).filter((b) => isWired(a, b)).map((b) => ({ from: a.hex, to: b.hex, live })),
+        nodes.slice(i + 1).filter((b) => isWired(a, b)).map((b) => ({ from: a.hex, to: b.hex, live, short })),
       ),
       ...members.map((m) => {
         const nearest = nodes.reduce((best, n) => (distance(n.hex, m.hex) < distance(best.hex, m.hex) ? n : best));
-        return { from: nearest.hex, to: m.hex, live };
+        return { from: nearest.hex, to: m.hex, live, short };
       }),
     ].filter(({ from, to }) => !equals(from, to)); // on the core itself
   });
@@ -68,6 +70,11 @@ export function powerRing(nodes: readonly PowerNode[]): RingHex[] {
     hex, edges: neighbors(hex).flatMap((n, i) => (reached.has(hexKey(n)) ? [] : [i])),
   }));
 }
+
+/** Whole percent of what they could do that the users on short grids get, by structure id (D38). */
+export const shortShares = (structures: readonly Structure[]): ReadonlyMap<number, number> =>
+  new Map(powerReports(structures).filter(isShort).flatMap(({ grid, efficiency }) =>
+    grid.members.filter((s) => s.status === 'short-power').map((s) => [s.id, Math.floor(efficiency / 10)] as const)));
 
 /** Whole points, as shown. The map redraws only when one of these changes. */
 export const ecologyPoints = (level: number): number => Math.round(level / 1000);
