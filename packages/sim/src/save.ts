@@ -2,6 +2,8 @@ import { CHANNELS } from './channels.ts';
 import { CORRIDOR_TIERS } from './corridors.ts';
 import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
 import { resolveCrossings } from './crossings.ts';
+import { resolveSides } from './resolve.ts';
+import { isStorage } from './ports.ts';
 import { ECOLOGY, type EcologyField } from './ecology.ts';
 import { FLEET, JOB_TICK_MS, TOOL_TIERS } from './fleet.ts';
 import { distance, type Axial } from './hex.ts';
@@ -16,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -329,6 +331,31 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     });
     return { ...save, state: { ...state, map: { ...map, chunks: chunks.map(flood) } } };
   },
+  // Buildings can be turned, and the sides of storage forced. All sides start on Auto. `deserialize`
+  // then turns each building to fit its corridors.
+  13: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (
+      !isObject(state) || !isListOf(state['structures'], isObject) || !isListOf(state['bots'], isObject) ||
+      !isListOf(state['jobs'], isObject)
+    ) {
+      throw new SaveError(DAMAGED);
+    }
+    const isStorageInVersion13 = ({ kind }: Json) => kind === 'yard' || kind === 'hub';
+    const turned = (job: unknown) => (isObject(job) && job['type'] === 'build' ? { ...job, facing: 0 } : job);
+    return {
+      ...save,
+      state: {
+        ...state,
+        structures: state['structures'].map((s) => ({
+          ...s, facing: 0, forced: isStorageInVersion13(s) ? Array<null>(6).fill(null) : [],
+        })),
+        bots: state['bots'].map((b) => ({ ...b, job: turned(b['job']) })),
+        jobs: state['jobs'].map(turned),
+      },
+    };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -396,11 +423,16 @@ export function deserialize(json: string): SaveFile {
   assertSave(save);
   const version = raw['version'] as number;
   // Before version 13 a pump could be ordered anywhere. What was paid for such an order comes back.
-  const loaded: SaveFile = version < 13 ? { ...save, state: pruneJobs(save.state) } : save;
+  let { state: loaded } = save;
+  if (version < 13) loaded = pruneJobs(loaded);
   // Before version 8 a corridor could run through a building (D24).
-  if (version >= 8) return loaded;
-  const { state: clear, cut } = resolveCrossings(loaded.state);
-  return cut > 0 ? { ...loaded, state: pruneJobs(clear) } : loaded;
+  if (version < 8) {
+    const { state: clear, cut } = resolveCrossings(loaded);
+    if (cut > 0) loaded = pruneJobs(clear);
+  }
+  // Before version 14 buildings had no fixed sides (D33). This runs once: the next save is a new one.
+  if (version < 14) loaded = resolveSides(loaded);
+  return { ...save, state: loaded };
 }
 
 /** The last two arguments exist so tests can exercise migrations before one ships. */
@@ -440,7 +472,7 @@ const JOB_FIELDS: Readonly<
   scout: (job, is) => is.hex(job['hex']),
   signal: (job, is) => is.hex(job['hex']),
   claim: (job, is) => is.hex(job['hex']),
-  build: (job, is) => is.hex(job['hex']) && isStructureKind(job['kind']),
+  build: (job, is) => is.hex(job['hex']) && isStructureKind(job['kind']) && isSide(job['facing']),
   relocate: (job, is) => is.hex(job['hex']) && is.structure(job['structure']),
   link: ({ from, to, channel }, is) => is.site(from) && is.site(to) && isChannel(channel),
   upgrade: (job, is) => is.corridor(job['corridor']),
@@ -452,6 +484,13 @@ const isGoodFor = (kind: StructureKind, good: unknown): boolean => {
   const { singleItem, slots } = structureDef(kind);
   return good === null || (singleItem === true && slots.some((s) => s.accepts && s.resource === good));
 };
+
+const isSide = (value: unknown): boolean => isCount(value) && value < 6;
+
+/** One entry per side for storage, and none for other buildings. */
+const isForced = (kind: StructureKind, sides: unknown): boolean =>
+  Array.isArray(sides) && sides.length === (isStorage(kind) ? 6 : 0) &&
+  sides.every((way) => way === null || way === 'in' || way === 'out');
 
 const isChannel = (value: unknown): boolean => CHANNELS.some(({ id }) => id === value);
 
@@ -488,7 +527,8 @@ function isState(state: unknown): state is SimState {
         isListOf(s['refuses'], isResourceId) && isGoodFor(s['kind'], s['stores']) &&
         structureDef(s['kind']).slots.every((slot) => stock[slot.resource] !== undefined) &&
         isKey(STRUCTURE_STATUS, s['status']) && isCount(s['speed']) &&
-        typeof s['venting'] === 'boolean' && typeof s['cutOff'] === 'boolean'
+        typeof s['venting'] === 'boolean' && typeof s['cutOff'] === 'boolean' &&
+        isSide(s['facing']) && isForced(s['kind'], s['forced'])
       );
     }) &&
     Array.isArray(corridors) &&

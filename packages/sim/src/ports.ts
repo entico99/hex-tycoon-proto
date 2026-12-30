@@ -1,45 +1,153 @@
 import { DIRECTIONS, type Axial } from './hex.ts';
 import type { SimState } from './state.ts';
+import { structureDef, type PortWay, type StructureKind } from './structures.ts';
 
-export type PortWay = 'in' | 'out';
+/** Which way each side is set, in DIRECTIONS order. Null is a side that takes either. */
+export type Sides = readonly (PortWay | null)[];
 
-/** How the six sides of a hub are set (D32). It follows from its corridors, so it is never saved. */
+/** A building, or one that is planned, with how it is turned and what the player set on its sides. */
+export interface Sited {
+  readonly id: number;
+  readonly kind: StructureKind;
+  readonly hex: Axial;
+  /** How often it is turned by one side, 0 to 5. */
+  readonly facing: number;
+  /** Sides that the player forced, for storage only (D35). Empty for everything else. */
+  readonly forced: Sides;
+}
+
+/** Two ends of a corridor, built or not. */
+export interface Ends {
+  readonly from: number;
+  readonly to: number;
+}
+
+export const AUTO_SIDES: Sides = DIRECTIONS.map(() => null);
+
+/** Storage of any tier: all its sides are Auto until the player forces them (D35). */
+export const isStorage = (kind: StructureKind): boolean => structureDef(kind).bank === true;
+
+/** Whether turning a building makes a difference: it has sides that take in and sides that give out. */
+export const canRotate = (kind: StructureKind): boolean => structureDef(kind).sides !== undefined;
+
+/** Whether it has sides worth showing. */
+export const hasPorts = (kind: StructureKind): boolean => isStorage(kind) || canRotate(kind);
+
+/** What the sides of a building are fixed to, by its kind and rotation or by the player. */
+export function fixedSides({ kind, facing, forced }: Pick<Sited, 'kind' | 'facing' | 'forced'>): Sides {
+  const { sides } = structureDef(kind);
+  if (sides) return DIRECTIONS.map((_, i) => sides[(i - facing + 6) % 6]!);
+  return forced.length > 0 ? forced : AUTO_SIDES;
+}
+
+/** How squarely each side faces another hex. Whole numbers only. */
+function facingOf(from: Axial, to: Axial): number[] {
+  const [q, r] = [to.q - from.q, to.r - from.r];
+  return DIRECTIONS.map((d) => q * d.q + r * d.r + (q + r) * (d.q + d.r));
+}
+
+/** The side that faces another hex, or two if the line runs right between them. */
+export function sidesFacing(from: Axial, to: Axial): number[] {
+  const facing = facingOf(from, to);
+  const best = Math.max(...facing);
+  return facing.flatMap((n, i) => (n === best ? [i] : []));
+}
+
+const allows = (fixed: Sides, side: number, way: PortWay): boolean =>
+  fixed[side] === null || fixed[side] === way;
+
+/** Whether a corridor fits a building by the side that faces its other end. */
+const fitsFacing = (site: Sited, other: Axial, way: PortWay): boolean =>
+  sidesFacing(site.hex, other).some((i) => allows(fixedSides(site), i, way));
+
+/**
+ * Whether a corridor fits one of its two buildings. The side that faces the other end has to be set
+ * the right way. If another corridor uses that side the opposite way, then a building with fixed
+ * sides may use the side right next to it. So one depot can still serve a whole Grinder loop (D32).
+ */
+export function fitsSide(site: Sited, other: Pick<Sited, 'id' | 'hex'>, way: PortWay, links: readonly Ends[]): boolean {
+  if (fitsFacing(site, other.hex, way)) return true;
+  if (!canRotate(site.kind)) return false;
+  const back = way === 'in' ? { from: site.id, to: other.id } : { from: other.id, to: site.id };
+  if (!links.some((l) => l.from === back.from && l.to === back.to)) return false;
+  const fixed = fixedSides(site);
+  return sidesFacing(site.hex, other.hex).some((i) => [1, 5].some((by) => allows(fixed, (i + by) % 6, way)));
+}
+
+/** The end where a corridor does not fit, or undefined if it fits both. */
+export function wrongEnd(from: Sited, to: Sited, links: readonly Ends[]): { site: Sited; way: PortWay } | undefined {
+  if (!fitsSide(from, to, 'out', links)) return { site: from, way: 'out' };
+  return fitsSide(to, from, 'in', links) ? undefined : { site: to, way: 'in' };
+}
+
+/** The rotation in which a building fits the most of these corridors. The first one of several. */
+export function bestFacing(site: Sited, links: readonly Ends[], hexOf: (id: number) => Axial | undefined): number {
+  if (!canRotate(site.kind)) return 0;
+  const own = links.flatMap(({ from, to }) => {
+    const id = from === site.id ? to : to === site.id ? from : undefined;
+    const hex = id === undefined ? undefined : hexOf(id);
+    return hex ? [{ other: { id: id!, hex }, way: from === site.id ? 'out' as const : 'in' as const }] : [];
+  });
+  const fits = DIRECTIONS.map(
+    (_, facing) => own.filter(({ other, way }) => fitsSide({ ...site, facing }, other, way, links)).length,
+  );
+  return fits.indexOf(Math.max(...fits));
+}
+
+/** How the six sides of a building are used. It follows from its corridors, so it is never saved. */
 export interface Ports {
-  /** In DIRECTIONS order. Null is a side that nothing uses. */
-  readonly sides: readonly (PortWay | null)[];
+  /** Null is a side that nothing uses. */
+  readonly sides: Sides;
   /** The side that each corridor uses, by corridor id. */
   readonly byCorridor: ReadonlyMap<number, number>;
 }
 
-/** The sides of a hex, the one that faces another hex best first. Whole numbers only. */
-function sidesToward(from: Axial, to: Axial): number[] {
-  const [q, r] = [to.q - from.q, to.r - from.r];
-  const facing = DIRECTIONS.map((d) => q * d.q + r * d.r + (q + r) * (d.q + d.r));
-  return DIRECTIONS.map((_, i) => i).sort((a, b) => facing[b]! - facing[a]! || a - b);
-}
-
 /**
- * Sets the sides of a hub. What comes in goes first and turns the side it arrives at to IN. What
- * goes out takes the nearest side that is not IN. While something goes out, one side is kept for
- * it, so sides never stand in the way of a corridor.
+ * Finds the side for each corridor of a building. What comes in goes first and turns the side it
+ * arrives at to IN. What goes out takes the nearest side that is not IN. Only sides on Auto are
+ * turned: fixed and forced ones stay. While something goes out, one side is kept for it.
  */
 export function portsOf({ structures, corridors }: Pick<SimState, 'structures' | 'corridors'>, id: number): Ports {
-  const hexes = new Map(structures.map((s) => [s.id, s.hex]));
-  const center = hexes.get(id)!;
+  const sites = new Map(structures.map((s) => [s.id, s]));
+  const site = sites.get(id)!;
+  const fixed = fixedSides(site);
   const sides: (PortWay | null)[] = DIRECTIONS.map(() => null);
   const byCorridor = new Map<number, number>();
   const outgoing = corridors.filter((c) => c.from === id);
-  const mostIn = sides.length - (outgoing.length > 0 ? 1 : 0);
+  const isIn = (i: number) => fixed[i] === 'in' || sides[i] === 'in';
+  const mostIn = outgoing.length > 0 && !fixed.includes('out') ? 5 : 6;
+
+  /** The side that faces the other end best first. Of two alike, the one on the side the other end uses. */
+  const ranked = (otherId: number, way: PortWay): number[] => {
+    const other = sites.get(otherId)!;
+    const facing = facingOf(site.hex, other.hex);
+    const [q, r] = [other.hex.q - site.hex.q, other.hex.r - site.hex.r];
+    const turn = (side: number) => Math.sign(q * DIRECTIONS[side]!.r - r * DIRECTIONS[side]!.q);
+    let far = 0;
+    if (!canRotate(site.kind) && canRotate(other.kind)) {
+      const back = facingOf(other.hex, site.hex);
+      const [end] = DIRECTIONS.map((_, i) => i)
+        .filter((i) => allows(fixedSides(other), i, way === 'in' ? 'out' : 'in'))
+        .sort((a, b) => back[b]! - back[a]! || a - b);
+      far = turn(end!);
+    }
+    const match = (side: number) => (far !== 0 && turn(side) === far ? 0 : 1);
+    return DIRECTIONS.map((_, i) => i)
+      .sort((a, b) => facing[b]! - facing[a]! || match(a) - match(b) || a - b);
+  };
+  const use = (corridor: number, side: number, way: PortWay) => {
+    sides[side] = way;
+    byCorridor.set(corridor, side);
+  };
+
   for (const c of corridors.filter((x) => x.to === id)) {
-    const isOpen = sides.filter((way) => way === 'in').length < mostIn;
-    const side = sidesToward(center, hexes.get(c.from)!).find((i) => isOpen || sides[i] === 'in')!;
-    sides[side] = 'in';
-    byCorridor.set(c.id, side);
+    const isOpen = fixed.filter((_, i) => isIn(i)).length < mostIn;
+    const order = ranked(c.from, 'in');
+    use(c.id, order.find((i) => allows(fixed, i, 'in') && (isOpen || isIn(i))) ?? order[0]!, 'in');
   }
   for (const c of outgoing) {
-    const side = sidesToward(center, hexes.get(c.to)!).find((i) => sides[i] !== 'in')!;
-    sides[side] = 'out';
-    byCorridor.set(c.id, side);
+    const order = ranked(c.to, 'out');
+    use(c.id, order.find((i) => allows(fixed, i, 'out') && !isIn(i)) ?? order[0]!, 'out');
   }
   return { sides, byCorridor };
 }

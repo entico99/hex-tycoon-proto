@@ -10,7 +10,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './autosave.ts';
 import { startLoop } from './loop.ts';
 import {
-  asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus, type Mode, type Panel,
+  asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, shownState, stockItems, tapCommand, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
@@ -82,11 +82,13 @@ const hud = createHud(hudRoot, {
   onAction(id) {
     const intent = panel.intents.get(id);
     if (!intent) return;
+    const isEntering = intent.type === 'mode' && !focus.mode;
     if (intent.type === 'mode') focus = { ...focus, mode: intent.mode };
     else if (intent.type === 'ask-restart') focus = { ...focus, restart: true };
     else if (intent.type === 'restart') restart();
-    else run(intent);
+    else if (run(intent) && intent.type === 'place') focus = { ...focus, mode: null };
     refresh();
+    if (isEntering) showFocus();
   },
   onClosePanel() {
     // Leaving a mode goes back to the hex it started from.
@@ -111,7 +113,9 @@ function run(command: Command): boolean {
 }
 
 function onTap(hex: Axial) {
-  if (focus.mode) {
+  if (focus.mode?.type === 'place') focus = { ...focus, hex, mode: { ...focus.mode, hex } };
+  else if (focus.mode?.type === 'sides') focus = { ...NO_FOCUS, hex };
+  else if (focus.mode) {
     const command = tapCommand(state, focus.mode, hex);
     const done = !command || run(command);
     // Claiming goes on until it is switched off. After a refusal every mode stays on.
@@ -120,12 +124,18 @@ function onTap(hex: Axial) {
     focus = { ...NO_FOCUS, hex };
   }
   refresh();
-  if (panel.view && focus.hex) renderer.bringIntoView(focus.hex, hud.freeArea());
+  showFocus();
+}
+
+/** Moves the map so that the panel does not cover the hex. A ghost shows with its neighbours. */
+function showFocus() {
+  const around = focus.mode?.type === 'place' ? 1 : 0;
+  if (panel.view && focus.hex) renderer.bringIntoView(focus.hex, hud.freeArea(), around);
 }
 
 /** Whether the building a mode started from is still there. */
 function isAlive(mode: Mode): boolean {
-  if (mode.type === 'stamp' || mode.type === 'claim') return true;
+  if (mode.type === 'stamp' || mode.type === 'claim' || mode.type === 'place') return true;
   return siteById(state, mode.type === 'link' ? mode.from : mode.structure, openJobs(state)) !== undefined;
 }
 
@@ -136,7 +146,7 @@ function refresh() {
   const { channel, label } = LENSES[lens]!;
   hud.setLens(label, channel !== null);
   renderer.setLens(channel, driftOf(seed));
-  renderer.setState(state);
+  renderer.setState(shownState(state, focus, planning));
   const claiming = focus.mode?.type === 'claim';
   renderer.setSelection({
     hex: panel.view ? focus.hex : null,

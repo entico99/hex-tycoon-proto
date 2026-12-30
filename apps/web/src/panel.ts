@@ -1,9 +1,9 @@
 import {
-  absorptionAt, applyCommand, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
+  absorptionAt, applyCommand, autoConnect, bestRotation, canRotate, fixedSides, isStorage, SIDE_NAMES, sumAmounts, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, groundInTheWay, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, powerGrids, quoteJob,
   powerRange, reaches, refusedGoods, reportPower, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   stacksOf, stageOf, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
-  type Amounts, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
+  type Amounts, type PortWay, type Sides, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type Job, type JobOrder, type ResourceId, type SimState, type Structure,
   type StructureKind, type StructureStatus,
 } from '@hex/sim';
@@ -14,6 +14,16 @@ export type Mode =
   | { readonly type: 'link'; readonly from: number; readonly channel?: ChannelId }
   | { readonly type: 'relocate'; readonly structure: number }
   | { readonly type: 'stamp'; readonly blueprint: Blueprint }
+  /** A building that shows as a ghost with its corridors. A tap elsewhere takes it there. */
+  | {
+      readonly type: 'place';
+      readonly kind: StructureKind;
+      readonly hex: Axial;
+      readonly facing: number;
+      readonly connect: boolean;
+    }
+  /** The six sides of storage. A tap on the map leaves it. */
+  | { readonly type: 'sides'; readonly structure: number }
   /** Stays on, so that several hexes can be claimed in a row. */
   | { readonly type: 'claim' };
 
@@ -106,6 +116,7 @@ export const stockItems = (state: SimState): StockItem[] => {
 export function tapCommand(state: SimState, mode: Mode, hex: Axial): JobOrder | StampOrder | undefined {
   if (mode.type === 'stamp') return { type: 'stamp', blueprint: mode.blueprint, hex };
   if (mode.type === 'claim') return { type: 'claim', hex };
+  if (mode.type === 'place' || mode.type === 'sides') return undefined;
   if (mode.type === 'relocate') return { type: 'relocate', structure: mode.structure, hex };
   const to = buildingAt(state, hex)?.id ?? plannedAt(state, hex)?.id;
   return to === undefined ? undefined : { ...mode, to };
@@ -118,6 +129,7 @@ const plannedAt = (state: SimState, hex: Axial) =>
 
 /** Hexes where a tap would work in this mode, or would if there were enough to pay for it. */
 export function modeTargets(state: SimState, mode: Mode, planning = false): Axial[] {
+  if (mode.type === 'place' || mode.type === 'sides') return [];
   if (mode.type === 'claim') return claimFrontier(state).map(({ hex }) => hex);
   const jobs = openJobs(state);
   const hexesFor = (type: Job['type']) =>
@@ -148,16 +160,16 @@ class Actions {
     this.add(label, command, result.ok, result.ok ? detail : result.reason);
   }
 
-  /** A job, with its price and its time, or what is missing to pay for it. */
-  order(label: string, command: JobOrder, effect = '') {
+  /** A job, with its price and its time, or what is missing to pay for it. The button can open a mode instead. */
+  order(label: string, command: JobOrder, effect = '', intent: Intent = command) {
     const result = applyCommand(this.state, asPlanned(command, this.planning));
-    if (!result.ok) return this.add(label, command, false, result.reason);
+    if (!result.ok) return this.add(label, intent, false, result.reason);
     const job = result.state.jobs.find((j) => j.id === this.state.nextId)!;
     const { eu, pays } = quoteJob(this.state, job, this.planning ? openJobs(this.state) : undefined);
     const cost = eu === null ? price(pays) : `${eu} EU`;
     const trips = tripsFor(scaleAmounts(pays, UNIT));
     const hauling = trips > 1 ? `, ${trips} trips` : '';
-    this.add(label, command, true, `${cost}, ${seconds(jobTicks(result.state, job))}${hauling}${effect}`);
+    this.add(label, intent, true, `${cost}, ${seconds(jobTicks(result.state, job))}${hauling}${effect}`);
   }
 
   add(label: string, intent: Intent, enabled = true, detail?: string) {
@@ -214,16 +226,69 @@ function describeYard({ id, kind, stores, stock }: Structure, actions: Actions):
   ];
 }
 
-/** A hub: how its slots and sides work, and how they stand. */
-function describeHub(state: SimState, { id, kind, stock }: Structure): string[] {
+const sideList = (sides: Sides, way: PortWay): string =>
+  sides.flatMap((s, i) => (s === way ? [SIDE_NAMES[i]!] : [])).join(', ');
+
+const WAY_LABEL: Readonly<Record<PortWay, string>> = { in: 'IN', out: 'OUT' };
+
+/** The six sides of storage: how many are in use, and which the player forced. */
+function describeSides(state: SimState, { id, forced }: Structure, actions: Actions): string[] {
+  const { sides } = portsOf(state, id);
+  const using = (way: PortWay) => sides.filter((s) => s === way).length;
+  const set = (['in', 'out'] as const).flatMap((way) =>
+    forced.includes(way) ? [`${sideList(forced, way)} ${WAY_LABEL[way]}`] : []);
+  actions.add('Set sides…', { type: 'mode', mode: { type: 'sides', structure: id } }, true, 'Auto, IN or OUT');
+  return [
+    `Sides: ${using('in')} IN, ${using('out')} OUT. Those on Auto set themselves when you link.`,
+    ...(set.length > 0 ? [`Forced: ${set.join('. ')}.`] : []),
+  ];
+}
+
+/** The sides of a building that can be turned, with a button that turns it as its corridors allow. */
+function describeRotation(state: SimState, structure: Structure, actions: Actions): string[] {
+  const { id, facing } = structure;
+  const turns = [1, 2, 3, 4, 5].map((by) => {
+    const command = { type: 'rotate', structure: id, facing: (facing + by) % 6 } as const;
+    return { command, result: applyCommand(state, command) };
+  });
+  const [next] = turns;
+  const open = turns.find(({ result }) => result.ok);
+  const blocker = next!.result.ok ? undefined : next!.result.reason;
+  const detail = !blocker ? 'Free' : open ? `Free. Skips a turn: ${blocker}` : blocker;
+  actions.add('Rotate', (open ?? next!).command, open !== undefined, detail);
+  return describeFixed(fixedSides(structure));
+}
+
+const describeFixed = (sides: Sides): string[] =>
+  [`Takes in: ${sideList(sides, 'in')}.`, `Gives out: ${sideList(sides, 'out')}.`];
+
+/** One button for each side. It steps from Auto to IN to OUT, and passes over what a corridor rules out. */
+function describeSideSettings(state: SimState, { id, forced }: Structure, actions: Actions): string[] {
+  const steps = [null, 'in', 'out'] as const;
+  const { sides } = portsOf(state, id);
+  forced.forEach((way, i) => {
+    const at = steps.indexOf(way);
+    const options = [1, 2].map((by) => {
+      const command = { type: 'side', structure: id, side: i, way: steps[(at + by) % 3]! } as const;
+      return { command, result: applyCommand(state, command) };
+    });
+    const { command, result } = options.find((o) => o.result.ok) ?? options[0]!;
+    const refused = options.flatMap(({ command: c, result: r }) =>
+      (r.ok ? [] : [`${c.way ? `Not ${WAY_LABEL[c.way]}` : 'Not Auto'}: ${r.reason}`]))[0];
+    const now = way ? `Forced ${WAY_LABEL[way]}` : `Auto${sides[i] ? `, now ${WAY_LABEL[sides[i]]}` : ''}`;
+    actions.add(`${SIDE_NAMES[i]!}: ${now}`, command, result.ok,
+      `Tap for ${command.way ? `Force ${WAY_LABEL[command.way]}` : 'Auto'}${refused ? `. ${refused}` : ''}`);
+  });
+  return ['A forced side never changes by itself. It refuses corridors that go the other way.'];
+}
+
+/** A hub: how its slots work, and how they stand. */
+function describeHub({ kind, stock }: Structure): string[] {
   const { slots } = structureDef(kind);
   const free = stacksOf(kind, stock).filter((s) => s.resource === null).length;
-  const { sides } = portsOf(state, id);
-  const using = (way: 'in' | 'out') => sides.filter((s) => s === way).length;
   const sizes = slots.map(({ resource }) => `${resourceDef(resource).stack} ${resourceDef(resource).label}`);
   return [
     `Each slot holds one good: ${sizes.slice(0, -1).join(', ')} or ${sizes.at(-1)}. ${count(free, 'slot')} free.`,
-    `Sides: ${using('in')} IN, ${using('out')} OUT. They set themselves when you link.`,
     ...(slots.some((s) => s.blocksRemoval && stock[s.resource]!)
       ? ['Waste stays until a corridor takes it to a building that clears it.'] : []),
   ];
@@ -449,12 +514,12 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
   if (structure.cutOff) {
-    lines.push('⚠ A corridor here ran through a building and was cut. Its price came back. Link it again if you need it.');
+    lines.push('⚠ A corridor here did not fit the rules any more and was cut. Its price came back. Link it again if you need it.');
     actions.command('Hide the warning', { type: 'dismiss', structure: id });
   }
   if (storesOneGood(structure)) lines.push(...describeYard(structure, actions));
   if (def.convertsToEu) lines.push(...describeDepot(state, structure, actions));
-  else if (def.storageSlots) lines.push(...describeHub(state, structure));
+  else if (def.storageSlots) lines.push(...describeHub(structure));
   else {
     for (const { resource, capacity } of def.slots) {
       if (storesOneGood(structure) && structure.stores !== resource && !stock[resource]) continue;
@@ -467,6 +532,9 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     lines.push(effect + describeEcology(state, structure.hex));
   }
   offerLinks(id, kind, stock, actions, 'New corridor');
+  if (isStorage(kind)) lines.push(...describeSides(state, structure, actions));
+  if (canRotate(kind)) lines.push(...describeRotation(state, structure, actions));
+
   /** The upgrade of a corridor that is ordered, planned or under way. */
   const upgradeOf = ({ id: corridor }: Corridor) =>
     openJobs(state).find((j) => j.type === 'upgrade' && j.corridor === corridor);
@@ -533,6 +601,65 @@ function unlinkHint(state: SimState, { from, to }: Corridor): string {
   return block?.ground === 'blocked' ? `Full refund. It crosses ${block.label}, so it cannot be linked again` : 'Full refund';
 }
 
+type PlaceMode = Extract<Mode, { type: 'place' }>;
+
+const placeOrder = ({ kind, hex, facing, connect }: PlaceMode) => ({ type: 'place', kind, hex, facing, connect }) as const;
+
+/** What a building would connect to, as the order itself works it out. */
+const connectionsOf = (state: SimState, { kind, hex, facing }: PlaceMode, planning: boolean) =>
+  autoConnect(state, asPlanned({ type: 'build', kind, hex, facing }, planning));
+
+/** The first ghost: turned to get the most corridors by itself. */
+function placeMode(state: SimState, kind: StructureKind, hex: Axial, planning: boolean): PlaceMode {
+  const facing = canRotate(kind) ? bestRotation(state, asPlanned({ type: 'build', kind, hex }, planning)) : 0;
+  return { type: 'place', kind, hex, facing, connect: true };
+}
+
+/** The game with the building that is being placed, and its corridors, as planned jobs. For drawing only. */
+export function shownState(state: SimState, { mode }: Focus, planning = false): SimState {
+  if (mode?.type !== 'place') return state;
+  const { preview } = connectionsOf(state, mode, planning);
+  if (!preview) return state;
+  const isNew = (j: Job) => j.id >= state.nextId;
+  return {
+    ...preview,
+    jobs: preview.jobs.filter((j) => !isNew(j) || j.type === 'build' || mode.connect)
+      .map((j) => (isNew(j) ? { ...j, staged: true } : j)),
+  };
+}
+
+/** The building that is being placed: what it connects to, what it costs, and how to change that. */
+function describePlacing(state: SimState, mode: PlaceMode, actions: Actions, planning: boolean): string[] {
+  const { kind, facing, connect } = mode;
+  const { preview, reason, links, skipped } = connectionsOf(state, mode, planning);
+  const command = placeOrder(mode);
+  const result = applyCommand(state, asPlanned(command, planning));
+  const added = (preview?.jobs ?? []).filter((j) => j.id >= state.nextId && (connect || j.type === 'build'));
+  // Each part is priced after the ones before it, as the order does.
+  const pays = sumAmounts(...added.map((job) =>
+    quoteJob(preview!, job, openJobs(preview!).filter((j) => j.id < job.id && (planning || !j.staged))).pays));
+  actions.add(planning ? 'Add to the plan' : 'Build', command, result.ok, result.ok ? `${price(pays)} in total` : result.reason);
+  if (canRotate(kind)) {
+    actions.add('Rotate', { type: 'mode', mode: { ...mode, facing: (facing + 1) % 6 } }, true, 'Turns by one side');
+  }
+  if (structureDef(kind).slots.length > 0) {
+    actions.add(`Auto-connect: ${connect ? 'on' : 'off'}`, { type: 'mode', mode: { ...mode, connect: !connect } }, true,
+      `Tap to switch ${connect ? 'off' : 'on'}`);
+  }
+  const at = (id: number) => structureName(preview!, id);
+  return [
+    ...(reason ? [`${reason}.`] : []),
+    ...(connect ? links.map(({ order, neighbor, goods }) =>
+      `${order.from === neighbor ? '←' : '→'} ${at(neighbor)}: ${goods.map((g) => resourceDef(g).label).join(', ')}`) : []),
+    ...(connect ? skipped.map((s) => `Not connected: ${at(s.neighbor)}. ${s.reason}.`) : []),
+    ...(connect && preview && links.length + skipped.length === 0 ? ['No building next to it to connect.'] : []),
+    ...(canRotate(kind) ? describeFixed(fixedSides({ kind, facing, forced: [] })) : []),
+    'Tap another hex to move it there.',
+  ];
+}
+
+const buttonsFirst = ({ view, intents }: Panel): Panel => ({ view: view && { ...view, buttonsFirst: true }, intents });
+
 /** A block is a hex and its neighbours. */
 const BLUEPRINT_RADIUS = 1;
 
@@ -547,6 +674,11 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   if (focus.mode) {
     const any = modeTargets(state, focus.mode, planning).length > 0;
     const { type } = focus.mode;
+    if (type === 'place') return buttonsFirst(panel(`Place ${structureDef(focus.mode.kind).label}`, describePlacing(state, focus.mode, actions, planning)));
+    if (type === 'sides') {
+      const storage = structureById(state, focus.mode.structure)!;
+      return buttonsFirst(panel(`Sides of ${structureDef(storage.kind).label}`, describeSideSettings(state, storage, actions)));
+    }
     const title = {
       link: 'New corridor', relocate: 'Move building', stamp: 'Place blueprint', claim: 'Claim land',
     }[type];
@@ -594,7 +726,11 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     for (const { id, label } of STRUCTURES) {
       const { power } = structureDef(id);
       const alone = power && !power.range && !isPowered ? ', no power in reach yet' : '';
-      actions.order(label, { type: 'build', kind: id, hex }, alone);
+      // Whatever takes corridors shows as a ghost first (D36).
+      const build = { type: 'build', kind: id, hex } as const;
+      const hasGoods = structureDef(id).slots.length > 0;
+      const isOpen = hasGoods && applyCommand(state, asPlanned(build, planning)).ok;
+      actions.order(label, build, alone, isOpen ? { type: 'mode', mode: placeMode(state, id, hex, planning) } : build);
     }
   };
   const scout = () => actions.order('Send bot here', { type: 'scout', hex });

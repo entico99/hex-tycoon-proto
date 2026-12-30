@@ -1,28 +1,18 @@
 import { blockedByGoods, storesOneGood } from './accepts.ts';
 import type { Blueprint } from './blueprint.ts';
-import type { ChannelId } from './channels.ts';
-import { sharedResources } from './corridors.ts';
+import { autoConnect } from './connect.ts';
 import { credit, isBank } from './economy.ts';
 import { add, type Axial } from './hex.ts';
 import {
-  blockedByWaste, cancelJob, checkJob, checkOrder, isCovered, moveToFront, openJobs, orderedJobs,
-  payForJob, priceReason, pruneJobs, quoteJob, siteById, sumQuotes, type Quote,
+  blockedByWaste, cancelJob, checkSides, isCovered, moveToFront, openJobs, orderedJobs, payForJob,
+  priceReason, pruneJobs, quoteJob, sumQuotes, type Quote,
 } from './jobs.ts';
-import { resourceDef, sumAmounts, type ResourceId } from './resources.ts';
+import { addJob, checkAll, type JobOrder } from './orders.ts';
+import { canRotate, isStorage } from './ports.ts';
+import { sumAmounts, type ResourceId } from './resources.ts';
 import type { Job, SimState, Structure } from './state.ts';
-import { structureDef, type StructureKind } from './structures.ts';
+import { structureDef, type PortWay, type StructureKind } from './structures.ts';
 import { structureById } from './world.ts';
-
-/** Jobs for the bots, paid when ordered. With `staged`, a job is only planned, and free, until `release`. */
-export type JobOrder = (
-  | { readonly type: 'scout' | 'signal' | 'claim'; readonly hex: Axial }
-  | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind }
-  | { readonly type: 'relocate'; readonly structure: number; readonly hex: Axial }
-  /** Without a channel, the first one that both ends share. */
-  | { readonly type: 'link'; readonly from: number; readonly to: number; readonly channel?: ChannelId }
-  | { readonly type: 'upgrade'; readonly corridor: number }
-  | { readonly type: 'retool' }
-) & { readonly staged?: boolean };
 
 /** Everything a player can do. Commands run between ticks. */
 export type Command =
@@ -34,6 +24,19 @@ export type Command =
       readonly hex: Axial;
       readonly staged?: boolean;
     }
+  /** Orders a building, and with `connect` corridors to the neighbours it fits, all for one price (D36). */
+  | {
+      readonly type: 'place';
+      readonly kind: StructureKind;
+      readonly hex: Axial;
+      readonly facing: number;
+      readonly connect: boolean;
+      readonly staged?: boolean;
+    }
+  /** Turns a building, at once and for free (D33). */
+  | { readonly type: 'rotate'; readonly structure: number; readonly facing: number }
+  /** Forces a side of storage to IN or OUT, or gives it back to Auto with null (D35). */
+  | { readonly type: 'side'; readonly structure: number; readonly side: number; readonly way: PortWay | null }
   /** Pays for and starts what is staged, as far as storage and the bank go. The rest stays staged. */
   | { readonly type: 'release' }
   /** Drops everything that is staged. */
@@ -65,36 +68,6 @@ const refuse = (reason: string): CommandResult => ({ ok: false, reason });
 const change = (state: SimState, structure: Structure, by: Partial<Structure>): SimState => ({
   ...state, structures: state.structures.map((s) => (s === structure ? { ...s, ...by } : s)),
 });
-
-const checkAll = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>
-  checkJob(state, job, others) ?? checkOrder(state, job, others);
-
-/**
- * Adds a job, checked but not paid yet. A planned one must fit in with everything that is ordered and
- * planned. An order looks only at other orders: the plan is a preview that may never be started.
- */
-function addJob(state: SimState, { staged = false, ...request }: JobOrder): string | { state: SimState; job: Job } {
-  const others = openJobs(state);
-  const base = { id: state.nextId, staged, paid: {}, paidEu: 0, carried: 0, delivered: 0, remainingTicks: 0 };
-  let job: Job;
-  if (request.type === 'link') {
-    const [from, to] = [siteById(state, request.from, others), siteById(state, request.to, others)];
-    const shared = from && to ? sharedResources(from.kind, to.kind)[0] : undefined;
-    // One channel per corridor (D5). If nothing is shared, any channel gives the right refusal.
-    job = { ...base, ...request, channel: request.channel ?? (shared ? resourceDef(shared).channel : 'solids') };
-  } else {
-    job = { ...base, ...request };
-  }
-  const planned = state.jobs.filter((j) => j.staged);
-  const reason = checkAll(state, job, staged ? others : orderedJobs(state));
-  if (reason !== undefined) {
-    const isPlanned = !staged && planned.length > 0 && checkAll(state, job, others) === undefined;
-    return isPlanned ? 'Start the plan first' : reason;
-  }
-  const queue = state.jobs.filter((j) => !j.staged);
-  const jobs = staged ? [...queue, ...planned, job] : [...queue, job, ...planned];
-  return { state: { ...state, nextId: state.nextId + 1, jobs }, job };
-}
 
 /** Orders jobs all together or not at all: one check of the whole price, then it is paid (D18). */
 function orderAll(state: SimState, requests: readonly (() => JobOrder)[]): CommandResult {
@@ -138,12 +111,38 @@ const HANDLERS: Handlers = {
     return orderAll(state, [
       ...blueprint.structures.map((s, i) => (): JobOrder => {
         ids.push(state.nextId + i);
-        return { type: 'build', kind: s.kind, hex: add(hex, s.hex), staged };
+        return { type: 'build', kind: s.kind, hex: add(hex, s.hex), facing: s.facing ?? 0, staged };
       }),
       ...blueprint.links.map((l) => (): JobOrder => ({
         type: 'link', ...l, from: ids[l.from]!, to: ids[l.to]!, staged,
       })),
     ]);
+  },
+
+  place(state, { kind, hex, facing, connect, staged = false }) {
+    const build = { type: 'build', kind, hex, facing, staged } as const;
+    const { links } = connect ? autoConnect(state, build) : { links: [] };
+    return orderAll(state, [build, ...links.map(({ order }) => order)].map((o) => () => o));
+  },
+
+  rotate(state, { structure: id, facing }) {
+    const structure = structureById(state, id);
+    if (!structure) return refuse('That structure is gone');
+    if (!canRotate(structure.kind)) return refuse('Turning it makes no difference');
+    if (!Number.isInteger(facing) || facing < 0 || facing > 5) return refuse('There is no such rotation');
+    if (structure.facing === facing) return refuse('It stands that way already');
+    const reason = checkSides(state, id, { facing });
+    return reason ? refuse(reason) : ok(change(state, structure, { facing }));
+  },
+
+  side(state, { structure: id, side, way }) {
+    const structure = structureById(state, id);
+    if (!structure) return refuse('That structure is gone');
+    if (!isStorage(structure.kind) || structure.forced[side] === undefined) return refuse('It has no such side to set');
+    if (structure.forced[side] === way) return refuse('It is set to that already');
+    const forced = structure.forced.map((old, i) => (i === side ? way : old));
+    const reason = checkSides(state, id, { forced });
+    return reason ? refuse(reason) : ok(change(state, structure, { forced }));
   },
 
   release(state) {

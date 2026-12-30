@@ -2,6 +2,7 @@ import type { ChannelId } from './channels.ts';
 import type { ChunkCoord } from './chunk.ts';
 import type { EcologyField } from './ecology.ts';
 import type { Axial } from './hex.ts';
+import type { Sides } from './ports.ts';
 import type { Amounts, ResourceId } from './resources.ts';
 import type { StructureKind } from './structures.ts';
 import type { TechId } from './techs.ts';
@@ -50,7 +51,11 @@ export interface Structure {
    * structures that are not limited to one. Refunds may still leave other goods here.
    */
   readonly stores: ResourceId | null;
-  /** A corridor of it ran through a building in an older save and was cut (D24). Until it is linked again or the player saw it. */
+  /** How often it is turned by one side, 0 to 5. Always 0 if turning makes no difference (D33). */
+  readonly facing: number;
+  /** The six sides of storage as the player set them, null for Auto (D35). Empty for other buildings. */
+  readonly forced: Sides;
+  /** A corridor of it did not fit the rules when an older save was loaded, and was cut (D24, D33). Until it is linked again or the player saw it. */
   readonly cutOff: boolean;
   /** Telemetry from the last tick. Nothing in the sim reads it. */
   readonly status: StructureStatus;
@@ -105,7 +110,7 @@ export type Job = {
   readonly remainingTicks: number;
 } & (
   | { readonly type: 'scout' | 'signal' | 'claim'; readonly hex: Axial }
-  | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind }
+  | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind; readonly facing: number }
   | { readonly type: 'relocate'; readonly structure: number; readonly hex: Axial }
   | {
       readonly type: 'link';

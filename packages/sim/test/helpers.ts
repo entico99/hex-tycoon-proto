@@ -55,6 +55,11 @@ export const ownAll = (state: SimState): SimState => ({
 /** The same game after the Power Network was discovered. */
 export const networked = (state: SimState): SimState => ({ ...state, techs: ['power-network'] });
 
+/** Turns a building without asking, 0 to 5. */
+export const turned = (state: SimState, id: number, facing: number): SimState => ({
+  ...state, structures: state.structures.map((s) => (s.id === id ? { ...s, facing } : s)),
+});
+
 export const units = (state: SimState, id: number, resource: ResourceId): number =>
   (state.structures.find((s) => s.id === id)?.stock[resource] ?? 0) / UNIT;
 

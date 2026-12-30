@@ -5,7 +5,7 @@ import {
   structureDef, tick, ticksLeft, TOOL_TIERS, toolTicks, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, Job, SimState, StructureKind } from '../src/index.ts';
-import { base, link, networked, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { base, link, networked, ownAll, play, reasonFor, run, SEED, settle, turned, units } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -153,7 +153,7 @@ test('cancelling a job also drops what depended on it', () => {
     rich(),
     { type: 'claim', hex: { q: 2, r: 0 } },
     { type: 'claim', hex: { q: 3, r: 0 } },
-    build('smelter', { q: 2, r: 0 }),
+    { ...build('smelter', { q: 2, r: 0 }), facing: 3 },
     { type: 'link', from: 1, to: 4 },
     build('yard', FREE),
   );
@@ -187,10 +187,10 @@ test('staged jobs wait for release, cost nothing until then, and can be discarde
 });
 
 test('a blueprint repeats a layout with its corridors, or nothing at all', () => {
-  const site = link(base(['yard', HOME, { scrap: 200 }], ['smelter', FREE]), 2, 1);
+  const site = turned(link(base(['yard', HOME, { scrap: 200 }], ['smelter', FREE]), 2, 1), 2, 3);
   const blueprint = captureBlueprint(site, HOME, 1);
   expect(blueprint).toEqual({
-    structures: [{ kind: 'yard', hex: HOME }, { kind: 'smelter', hex: FREE }],
+    structures: [{ kind: 'yard', hex: HOME, facing: 0 }, { kind: 'smelter', hex: FREE, facing: 3 }],
     links: [{ from: 1, to: 0, channel: 'solids' }],
   });
   const target = { q: 1, r: 0 }; // its west neighbour is HOME, which is taken

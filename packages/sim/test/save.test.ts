@@ -13,8 +13,10 @@ import {
   SAVE_VERSION,
   SaveError,
   serialize,
+  structureById,
   terrainAt,
   UNIT,
+  wrongEnd,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
 
@@ -140,7 +142,19 @@ const fixture = (version: number) => {
     ...chunk,
     terrain: [...chunk.terrain].map((x, i) => (chunk.seen[i] === '0' && fresh[c]!.terrain[i] === 'w' ? 'w' : x)).join(''),
   });
-  return { json, old: { ...old, map: { ...old.map, chunks: old.map.chunks.map(flood) } } };
+  // Sides came with version 14, all on Auto.
+  const turned = (x: { kind?: string } | null) => (x?.kind ? { ...x, facing: 0 } : x);
+  return {
+    json,
+    old: {
+      ...old,
+      map: { ...old.map, chunks: old.map.chunks.map(flood) },
+      structures: old.structures.map((x: { kind: string }) => ({
+        ...turned(x), forced: ['yard', 'hub'].includes(x.kind) ? Array(6).fill(null) : [],
+      })),
+      ...(old.jobs ? { jobs: old.jobs.map(turned), bots: old.bots.map((b: { job: object | null }) => ({ ...b, job: turned(b.job) })) } : {}),
+    },
+  };
 };
 
 test('a version 2 save gets deposits, but never under land that was already seen', () => {
@@ -310,7 +324,7 @@ test('an older save knows the Power Network after 5 claims, and not before', () 
 });
 
 test('a version 12 save: water appears only in the fog, pumps run on, and pump orders without water come back', () => {
-  const { json } = fixture(12);
+  const { json, old } = fixture(12);
   const before = JSON.parse(json).state;
   const { state } = deserialize(json);
   const water = hexesOf(state.map).filter((h) => terrainAt(state.map, h)!.id === 'water');
@@ -324,10 +338,61 @@ test('a version 12 save: water appears only in the fog, pumps run on, and pump o
   expect(before.jobs.map((j: { type: string }) => j.type)).toEqual(['build', 'build', 'claim']);
   expect(state.jobs.map((j) => j.type)).toEqual(['claim']);
   expect(funds(state).metal! - funds(before).metal!).toBe(10 * UNIT);
-  expect(state.bots).toEqual(before.bots);
+  expect(state.bots).toEqual(old.bots);
 });
 
-test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])('a version %s save plays on, and saves again', (version) => {
+/** Everything of value in a game, in storage or paid for something: micro-units of Scrap and Components. */
+const worth = ({ structures, corridors, jobs, bots }: Pick<SimState, 'structures' | 'corridors' | 'jobs' | 'bots'>) => {
+  const all = [
+    ...structures.flatMap((s) => [s.paid, s.stock]),
+    ...[...corridors, ...jobs, ...bots.flatMap((b) => (b.job ? [b.job] : []))].map((x) => x.paid),
+  ];
+  return (['scrap', 'metal'] as const).map((good) => all.reduce((sum, a) => sum + (a[good] ?? 0), 0));
+};
+
+test('a version 13 save: buildings turn to fit their corridors, and what cannot fit is paid back once', () => {
+  const { json } = fixture(13);
+  const before = JSON.parse(json).state as SimState;
+  const { state, seed } = deserialize(json);
+  // The first Grinder keeps its whole loop with the depot. The second one gave out on three sides that no
+  // rotation covers, so one corridor goes, with its upgrade.
+  const gone = before.corridors.filter((c) => !state.corridors.some((x) => x.id === c.id));
+  expect(gone).toHaveLength(1);
+  expect(gone[0]!.paid).toEqual({ scrap: UNIT, metal: UNIT });
+  expect(state.structures.filter((s) => s.cutOff).map((s) => s.id).sort()).toEqual([gone[0]!.from, gone[0]!.to].sort());
+  for (const c of state.corridors) {
+    expect(wrongEnd(structureById(state, c.from)!, structureById(state, c.to)!, state.corridors)).toBeUndefined();
+  }
+  // One of three ordered corridors does not fit the Grinder that is still being built.
+  const links = (s: SimState) => s.jobs.filter((j) => j.type === 'link').length;
+  expect([links(before), links(state)]).toEqual([3, 2]);
+  // Nothing is lost, and nothing is paid twice.
+  expect(worth(state)).toEqual(worth(before));
+  // Loading the old save again, or the new one, gives the same game.
+  expect(deserialize(json).state).toEqual(state);
+  const again = deserialize(serialize(state, seed)).state;
+  expect(again).toEqual(state);
+  expect(worth(deserialize(serialize(again, seed)).state)).toEqual(worth(before));
+});
+
+test('older saves that also lose crossing corridors are paid back once', () => {
+  for (const version of [7, 8, 9, 10, 12, 13]) {
+    const { json } = fixture(version);
+    const { state, seed } = deserialize(json);
+    expect(worth(deserialize(serialize(state, seed)).state), `version ${version}`).toEqual(worth(state));
+    if (version !== 12) expect(worth(state), `version ${version}`).toEqual(worth(JSON.parse(json).state));
+  }
+});
+
+test('sides and rotations are checked when a save is loaded', () => {
+  for (const change of [{ facing: 6 }, { facing: null }, { forced: [] }, { forced: Array(6).fill('up') }]) {
+    const save = JSON.parse(serialize(createInitialState(7), 7));
+    Object.assign(save.state.structures[0], change);
+    expect(() => deserialize(JSON.stringify(save))).toThrow(SaveError);
+  }
+});
+
+test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
   const ready = settle(stocked(banked(state, 1000), 500), seed);
   const later = ready.jobs.length > 0 ? settle(play(ready, { type: 'release' }), seed) : ready;

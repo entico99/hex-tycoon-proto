@@ -18,6 +18,9 @@ export interface Slot {
   readonly blocksRemoval?: boolean;
 }
 
+/** Which way goods pass a side of a building. */
+export type PortWay = 'in' | 'out';
+
 export interface StructureDef {
   readonly id: string;
   readonly label: string;
@@ -41,6 +44,11 @@ export interface StructureDef {
   readonly power?: { readonly makes?: number; readonly uses?: number; readonly range?: number };
   /** Milli-points per second that it changes the ecology of its hex at full speed (D3). */
   readonly ecology?: number;
+  /**
+   * The six sides in DIRECTIONS order, before it is turned (D33). Left out if every side can be used:
+   * storage, and buildings that only take in or only give out.
+   */
+  readonly sides?: readonly PortWay[];
   /** Makes something from nothing. The first corridor from one to storage is free (D28). */
   readonly restarts?: boolean;
   /** What it holds can be spent on building. */
@@ -48,8 +56,7 @@ export interface StructureDef {
   /** Corridors fill it with one good only: the first to arrive, or the player's choice (D23). */
   readonly singleItem?: boolean;
   /**
-   * A hub (D32): all its goods share this many slots, one stack each. Its six sides set themselves
-   * to IN or OUT. It moves only while it is empty.
+   * A hub (D32): all its goods share this many slots, one stack each. It moves only while it is empty.
    */
   readonly storageSlots?: number;
   /** Whatever arrives becomes EU in the same tick (D22). It never holds goods. */
@@ -60,6 +67,9 @@ export interface StructureDef {
 export const WASTE_ABSORPTION = 100;
 
 const HUB_SLOTS = 6;
+
+/** Goods come in on one half and go out on the other. */
+const HALVES = ['in', 'in', 'in', 'out', 'out', 'out'] as const;
 
 /**
  * All numbers are placeholders for balancing. Scrap only pays for what leads up to the Grinder.
@@ -90,6 +100,7 @@ export const STRUCTURES = [
       },
     ],
     recipe: { consumes: { scrap: 2000 }, produces: { metal: 1000, slag: 500 } },
+    sides: HALVES,
     ecology: -600,
   },
   {
@@ -187,6 +198,7 @@ export const STRUCTURES = [
       { resource: 'scrap', capacity: 20, accepts: false, offers: true },
     ],
     recipe: { consumes: { slag: 500, water: 1000 }, produces: { scrap: 250 } },
+    sides: HALVES,
     power: { uses: 1000 },
   },
   {

@@ -3,7 +3,7 @@ import {
   crosses, deserialize, distance, funds, groundInTheWay, resolveCrossings, reveal, serialize, UNIT, wayBetween,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { base, link, ownAll, play, reasonFor, run, SEED, settle } from './helpers.ts';
+import { base, link, ownAll, play, reasonFor, run, SEED, settle, turned } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -105,7 +105,7 @@ test('a corridor that is only ordered keeps its way free too', () => {
 
 test('a building that an older save was putting on a corridor cuts it, with a refund', () => {
   const before = line();
-  const job = { id: 5, type: 'build', kind: 'yard', hex: HOME, staged: false, paid: { scrap: 20 * UNIT }, paidEu: 0, carried: 0, delivered: 20 * UNIT, remainingTicks: 5 } as const;
+  const job = { id: 5, type: 'build', kind: 'yard', hex: HOME, facing: 0, staged: false, paid: { scrap: 20 * UNIT }, paidEu: 0, carried: 0, delivered: 20 * UNIT, remainingTicks: 5 } as const;
   const s = { ...before, nextId: 6, bots: [{ ...before.bots[0]!, hex: HOME, job }] };
   const { state } = deserialize(serialize(s, SEED));
   const done = settle(state);
@@ -119,7 +119,8 @@ test('a building that an older save was putting on a corridor cuts it, with a re
 const SHORE = { q: -1, r: 1 };
 const BEYOND = { q: -3, r: 1 };
 const NO_CROSSING = 'Corridors cannot cross Water (-2,1)';
-const lake = () => ownAll(base(['yard', YARD, { scrap: 100, metal: 50 }], ['smelter', SHORE], ['yard', BEYOND, { metal: 1 }]));
+/** Turned so that the Grinder gives out to the north and west. */
+const lake = () => turned(ownAll(base(['yard', YARD, { scrap: 100, metal: 50 }], ['smelter', SHORE], ['yard', BEYOND, { metal: 1 }])), 2, 4);
 const relocate = (structure: number, hex: { q: number; r: number }): Command => ({ type: 'relocate', structure, hex });
 
 test('a new corridor cannot cross water, ordered, planned or between planned buildings', () => {
@@ -155,7 +156,7 @@ test('the way between two hexes agrees with what a line crosses, in every direct
 });
 
 test('a move cannot drag a corridor over water, also one that is only ordered', () => {
-  const dry = ownAll(base(['yard', YARD, { scrap: 100 }], ['smelter', SHORE], ['yard', HOME, { metal: 1 }]));
+  const dry = turned(ownAll(base(['yard', YARD, { scrap: 100 }], ['smelter', SHORE], ['yard', HOME, { metal: 1 }])), 2, 4);
   const order = { type: 'link', from: 2, to: 3 } as const;
   for (const s of [play(dry, order), settle(play(dry, order))]) {
     expect(reasonFor(s, relocate(3, BEYOND))).toBe(NO_CROSSING);

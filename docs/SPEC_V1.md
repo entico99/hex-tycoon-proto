@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, the storage tiers above the Supply Depot (D32), and D33, which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33, D35 and D36 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -262,15 +262,22 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - The Supply Depot is a hub for several goods. It costs 25 Components (a placeholder), and what it holds can be spent like the goods in a yard. Tiers above it come later. Yards stay as they are, also for Components.
 - **Slots.** It has 6 slots. Each holds one stack of one good: 50 Scrap, 100 Components or 50 Waste, because bulky goods stack lower. All goods share the slots. If two goods want the last one in the same tick, the oldest corridor gets it. The numbers are placeholders.
 - **Waste** can be stored. It does nothing there and does not shrink. It leaves only through a corridor to a building that takes it. While the depot is full, a Grinder that sends waste there stalls as usual (D2). Water stays out.
-- **Sides.** The six sides set themselves and never cause a refusal. What comes in turns the side it arrives at to IN. What goes out takes the nearest side that is not IN. While something goes out, one side is kept for it. Sides follow from the corridors, so nothing about them is saved.
+- **Sides** set themselves, unless the player forces them (D35).
 - **Corridors stay one-way.** Two buildings share at most one corridor per channel. The exception (Marcin, 2026-12-29): a depot may have a second, separate one in the opposite direction if the two never carry the same good. So one depot can feed a Grinder and take its Components back. Goods never go in a circle between two depots, or a depot and a yard. A depot can take both goods and waste from a Grinder, so the player picks the channel when linking.
 - **Moving** is refused unless the depot is completely empty. Once a move is ordered, nothing more goes in. **Removing** is refused only while waste is inside (D14); other goods go back to storage. One Storage Yard always has to stay.
 
-### D33. In and out sides set themselves
+### D33. Fixed sides and rotation
 
-- A building starts neutral. Its first corridor, other than one for waste, sets which side is in and which is out.
-- It keeps them when it is unlinked, and turns by itself when it is moved or linked again.
-- One exception: waste may be the first corridor for a building that does nothing but clear waste, such as the Basic Waste Processor.
+Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that set themselves by the first corridor.
+
+- A Grinder and a Recycler have three IN sides next to each other and three OUT sides across from them. Every corridor obeys them, also one that the player links by hand.
+- A corridor uses the side that faces the other building. A line that runs right between two sides may use either.
+- Two corridors between the same two buildings, one each way, are the exception: the one back may use the side right next to the first one. So one depot can still serve a Grinder's whole loop (D32).
+- Turning a building is free and happens at once. Turning or moving is refused if a corridor would end on a wrong side. The refusal names that corridor.
+- "Link to…" marks only buildings that a right side faces. A refusal names the side and says to rotate.
+- Extractors and Pumps only give, and Waste Processors and Wetlands only take. All their sides are alike, so they do not turn. Neither does storage (D35).
+- A copied block keeps how its buildings are turned, but not the forced sides of storage.
+- In an older save, each Grinder and Recycler turns to where most of its corridors fit. The rest are cut and paid back in full, once, and the building says so.
 
 ### D34. Water tiles
 
@@ -288,6 +295,22 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - Bridges and floating corridors are a later unlock (Parking Lot).
 - An older save gets water only where the player has not looked yet. Pumps that already stand run on where they are. A pump that was ordered or planned in a place without water is dropped, and its price comes back.
 - Drilling for water is in the Parking Lot.
+
+### D35. Sides of storage
+
+- Storage Yards and Supply Depots have the same six sides, and the map shows an arrow on each one in use. A yard still holds one good and switches only while empty (D23), and still moves with its goods.
+- **Auto** is the default for every side. What comes in turns the side it arrives at to IN. What goes out takes the nearest side that is not IN. While something goes out, one side is kept for it. This follows from the corridors, so it is never saved.
+- **Force IN and Force OUT** set one side for good. It never changes by itself. A corridor that would need it the other way is refused, with the reason. The sides on Auto arrange themselves around it.
+- A side cannot be forced against a corridor that is there or ordered, until that one is unlinked or cancelled.
+- Waste is a good like any other here: it does nothing by itself.
+
+### D36. Corridors that come with a new building
+
+- Picking a building shows it as a ghost, with its corridors to the six hexes around it. A suggested rotation gives it the most corridors. The player can turn it, move it, or switch auto-connect off.
+- The panel lists each corridor, one price for everything, and each neighbour that gets none with the reason. Nothing is paid before "Build", which orders all of it or nothing. A skipped neighbour costs nothing.
+- One corridor for each neighbour. It passes the same checks as one that the player orders: sides, forced sides, one good per yard, water, unexplored land and buildings in the way.
+- Never by itself, though the player may link it: storage to storage, anything into an Exploration Depot, because that is for good, and waste into storage. Waste goes only to buildings that clear it.
+- It happens only when a building is placed. Moving, turning or unlinking never adds a corridor.
 
 ## Rules and numbers
 
@@ -397,4 +420,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.

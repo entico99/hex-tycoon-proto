@@ -108,7 +108,7 @@ test('link: one channel, no duplicates, cost grows with length', () => {
 
 test('undoing returns everything that was paid', () => {
   const start = base(['yard', YARD, { scrap: 200 }], ['yard', HOME, { metal: 200 }]);
-  const started = run(play(start, build('smelter', FREE)), 1);
+  const started = run(play(start, { ...build('smelter', FREE), facing: 3 }), 1);
   expect(funds(started).scrap).toBe(170 * UNIT);
   const job = started.bots[0]!.job!.id;
   expect(funds(play(started, { type: 'cancel', job }))).toEqual(funds(start));

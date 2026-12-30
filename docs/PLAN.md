@@ -65,6 +65,7 @@ One pull request each, in this order.
 After the follow-ups:
 
 - [x] Supply Depot: slots, stacks, waste as a stored good, sides that set themselves (D32)
+- [x] Sides of yards, forced sides, rotation of Grinders and Recyclers, and corridors that come with a new building (D33, D35, D36)
 
 Next, once Marcin says so: the research tree.
 
@@ -80,11 +81,11 @@ Next, once Marcin says so: the research tree.
 - Power Pylon as an overlay or layer of its own. It stays a building for now; generators such as the Crystal Focus stay buildings for good.
 - Power: distributed grids and underground lines, as later unlocks (D25); batteries
 - Water: a pipe network with its own routing, bypasses and overpasses, freezing, mechanical transport, tanks (D27)
-- v2 logistics: belts on hexes, ports on six sides, mergers, splitters, sorters and logic gates, rotation, copy and paste
+- v2 logistics: belts on hexes, ports on six sides, mergers, splitters, sorters and logic gates
 - Grinders with several inputs (ore plus fuel)
 - Connector tiers with their own silhouette and colour, logistics bot shuttles, separate research for machines and for logistics
 - Storage tiers above the Supply Depot (D32), limits on how many slots one good may take, and Water in a hub
-- In and out sides that set themselves on other buildings than the Supply Depot (D33)
+- Auto-connect for buildings that are moved, and for storage next to storage (D36)
 - What research does with stored waste (D32), and hauling and backpack research (D31)
 - Haul and dispatch queues for the robot (D31)
 - Drilling for water
