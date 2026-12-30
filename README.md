@@ -18,4 +18,14 @@ npm run sync          # rebuild the web app and copy it in
 npm run open:android  # or open:ios
 ```
 
+| Control | Does |
+|---|---|
+| Mouse over a hex | Tells what is there |
+| 1 to 9, 0, - | Pick a building, then click the map |
+| R, Shift+R | Rotate the ghost, or what is under the mouse |
+| Esc, right click | Back |
+| C | Claim land |
+| WASD, arrows, left or middle drag | Move the map |
+| Q, E, wheel | Zoom |
+
 Start with [docs/PLAN.md](docs/PLAN.md), [docs/GUARDRAILS.md](docs/GUARDRAILS.md) and [docs/SPEC_V1.md](docs/SPEC_V1.md).

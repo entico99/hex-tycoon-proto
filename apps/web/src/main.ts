@@ -3,14 +3,17 @@ import './style.css';
 import { createRenderer } from '@hex/render';
 import {
   applyCommand, createInitialState, deserialize, FIXED_STEP_MS, SaveError, serialize, siteById,
-  driftOf, openJobs, tick, type Axial, type Command,
+  driftOf, equals, openJobs, ORIGIN, tick, type Axial, type Command, type StructureKind,
 } from '@hex/sim';
-import { createHud } from '@hex/ui';
+import { createHud, type TooltipView } from '@hex/ui';
 import { registerSW } from 'virtual:pwa-register';
 import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './autosave.ts';
+import { describeHover } from './hover.ts';
+import { attachKeys } from './keys.ts';
 import { startLoop } from './loop.ts';
 import {
-  asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, seeksPower, shownState, stockItems, tapMode, type Focus, type Mode, type Panel,
+  asPlanned, buildItems, describePanel, discoveryNote, LENSES, modeTargets, moveGhost, NO_FOCUS, placeMode, rotateAt, seeksPower, shownState,
+  stockItems, tapMode, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
@@ -34,7 +37,13 @@ let planning = false;
 /** Index in LENSES. */
 let lens = 0;
 
-const renderer = createRenderer(canvas, onTap);
+/** The hex under the mouse, and where the mouse is. */
+let hover: { readonly hex: Axial; readonly at: { readonly x: number; readonly y: number } } | null = null;
+/** Where the last building was ordered. Until the mouse moves on, it is no reason to refuse the next one. */
+let justPlaced: Axial | null = null;
+let tooltip: TooltipView | null = null;
+
+const renderer = createRenderer(canvas, { onTap, onHover, onCancel: goBack });
 
 const hud = createHud(hudRoot, {
   onSave() {
@@ -70,10 +79,8 @@ const hud = createHud(hudRoot, {
     focus = focus.jobs ? NO_FOCUS : { ...NO_FOCUS, jobs: true };
     refresh();
   },
-  onToggleClaiming() {
-    focus = focus.mode?.type === 'claim' ? NO_FOCUS : { ...NO_FOCUS, mode: { type: 'claim' } };
-    refresh();
-  },
+  onToggleClaiming: toggleClaiming,
+  onPickBuilding: (id) => pickBuilding(id as StructureKind),
   onNextLens() {
     lens = (lens + 1) % LENSES.length;
     hud.notify(LENSES[lens]!.hint);
@@ -90,12 +97,82 @@ const hud = createHud(hudRoot, {
     refresh();
     if (isEntering) showFocus();
   },
-  onClosePanel() {
-    // Leaving a mode goes back to the hex it started from.
-    focus = focus.mode ? { ...focus, mode: null } : focus.restart ? { ...NO_FOCUS, jobs: true } : NO_FOCUS;
-    refresh();
-  },
+  onClosePanel: goBack,
 });
+
+function toggleClaiming() {
+  focus = focus.mode?.type === 'claim' ? NO_FOCUS : { ...NO_FOCUS, mode: { type: 'claim' } };
+  refresh();
+}
+
+/** Leaving a mode goes back to the hex it started from. */
+function goBack() {
+  focus = focus.mode ? { ...focus, mode: null } : focus.restart ? { ...NO_FOCUS, jobs: true } : NO_FOCUS;
+  refresh();
+}
+
+/** A ghost that follows the mouse. Picking the same building again puts it away. */
+function pickBuilding(kind: StructureKind) {
+  const item = buildItems(state, focus.mode).find((i) => i.id === kind);
+  if (!item) return;
+  if (!item.enabled) return hud.notify(item.detail);
+  justPlaced = null;
+  focus = item.active ? NO_FOCUS
+    : { ...NO_FOCUS, mode: { ...placeMode(state, kind, hover?.hex ?? focus.hex ?? ORIGIN, planning), follows: true } };
+  refresh();
+}
+
+function rotate(way: 1 | -1) {
+  const turn = rotateAt(state, focus.mode, hover?.hex ?? focus.hex, way);
+  if (turn.type === 'mode') focus = { ...focus, mode: turn.mode };
+  else if (turn.type === 'command') run(turn.command);
+  else if (turn.type === 'refused') hud.notify(turn.reason);
+  refresh();
+}
+
+attachKeys((action) => {
+  switch (action.type) {
+    case 'build': {
+      const item = buildItems(state, focus.mode)[action.index];
+      return item && pickBuilding(item.id as StructureKind);
+    }
+    case 'rotate': return rotate(action.way);
+    case 'zoom': return renderer.zoomBy(action.by === 1 ? 1.25 : 0.8);
+    case 'claim': return toggleClaiming();
+    case 'cancel': return goBack();
+  }
+}, (dx, dy) => renderer.panBy(dx, dy));
+
+const isFollowing = (mode: Mode | null) => mode?.type === 'place' && mode.follows === true;
+
+function onHover(hex: Axial | null, at: { x: number; y: number }) {
+  const isSame = hex && hover && equals(hex, hover.hex);
+  hover = hex && { hex, at };
+  if (!isSame) justPlaced = null;
+  const { mode } = focus;
+  if (hex && !isSame && mode?.type === 'place' && mode.follows) {
+    focus = { ...focus, mode: moveGhost(state, mode, hex, planning) };
+    refresh();
+  } else if (hex && isSame) hud.setTooltip(tooltip, at);
+  else showHover();
+}
+
+/** The tooltip and the outline of the hex under the mouse. */
+function showHover() {
+  if (!hover) {
+    tooltip = null;
+    renderer.setHover(null);
+    return hud.setTooltip(null);
+  }
+  const { hex, at } = hover;
+  const isPlaced = justPlaced !== null && equals(justPlaced, hex);
+  const info = describeHover(state, isPlaced ? null : focus.mode, hex, planning);
+  // The panel of this hex says it already.
+  const isOpen = !focus.mode && focus.hex !== null && equals(focus.hex, hex);
+  tooltip = isOpen ? null : info.tooltip;
+  renderer.setHover(info.tooltip || focus.mode ? { hex, refused: info.refused } : null);
+  hud.setTooltip(tooltip, at);
+}
 
 function restart() {
   seed = NEW_SEED;
@@ -117,18 +194,19 @@ function onTap(hex: Axial) {
   else if (focus.mode) {
     const tap = tapMode(state, focus.mode, hex, planning);
     // A ghost takes the focus along. A corridor is drawn over several taps.
-    if (tap.type === 'mode') focus = { ...focus, hex: tap.mode.type === 'link' ? focus.hex : hex, mode: tap.mode };
+    if (tap.type === 'mode') focus = { ...focus, hex: tap.mode.type === 'link' || isFollowing(tap.mode) ? focus.hex : hex, mode: tap.mode };
     else if (tap.type === 'refused') hud.notify(tap.reason);
     else {
       const done = tap.type === 'none' || run(tap.command);
       // Claiming goes on until it is switched off. After a refusal every mode stays on.
-      if (done && focus.mode.type !== 'claim') focus = { ...focus, mode: null };
+      if (done && isFollowing(focus.mode)) justPlaced = hex;
+      else if (done && focus.mode.type !== 'claim') focus = { ...focus, mode: null };
     }
   } else {
     focus = { ...NO_FOCUS, hex };
   }
   refresh();
-  showFocus();
+  if (!isFollowing(focus.mode)) showFocus();
 }
 
 /** Moves the map so that the panel does not cover the hex. A ghost shows with its neighbours. */
@@ -153,7 +231,11 @@ function refresh() {
   const { channel, label } = LENSES[lens]!;
   hud.setLens(label, channel !== null);
   renderer.setLens(channel, driftOf(seed));
-  renderer.setState(shownState(state, focus, planning));
+  const shown = shownState(state, focus, planning);
+  // Ghosts of buildings and pieces have a layer of their own, so moving one never redraws the map.
+  const isGhost = focus.mode?.type === 'place' || focus.mode?.type === 'piece';
+  renderer.setState(isGhost ? state : shown);
+  renderer.setGhost(isGhost && shown !== state && !(justPlaced && focus.mode?.type === 'place' && equals(focus.mode.hex, justPlaced)) ? shown : null, state.nextId);
   const claiming = focus.mode?.type === 'claim';
   renderer.setSelection({
     hex: panel.view ? focus.hex : null,
@@ -166,6 +248,8 @@ function refresh() {
   hud.setStock(stockItems(state));
   hud.setJobCount(openJobs(state).length);
   hud.setPanel(panel.view);
+  hud.setBuildBar(buildItems(state, focus.mode));
+  showHover();
 }
 refresh();
 

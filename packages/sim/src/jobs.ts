@@ -335,6 +335,10 @@ function checkMove(
   return checkPlacement(state, hex, structure.kind, others);
 }
 
+/** Why a kind of building cannot be built anywhere yet, or undefined if it can. */
+export const lockOf = (state: SimState, kind: StructureKind): string | undefined =>
+  missingTech(state, structureDef(kind).tech);
+
 function missingTech({ techs, expansion }: SimState, tech: TechId | undefined): string | undefined {
   if (!tech || techs.includes(tech)) return undefined;
   const { label, claims } = techDef(tech);
