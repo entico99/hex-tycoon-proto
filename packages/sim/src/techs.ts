@@ -3,14 +3,22 @@ interface TechDef {
   readonly label: string;
   /** Discovered as soon as the player has claimed this many hexes. A placeholder for balancing. */
   readonly claims?: number;
+  /** Research: the player buys it once from the bank, for this many Exploration Units (D51). A placeholder too. */
+  readonly eu?: number;
+  /** What research changes, for the player. */
+  readonly effect?: string;
 }
 
 /**
- * Technologies that gate buildings, land, tools and sensors. Only the Power Network can be found so
- * far (D30). The rest are stubs until Phase 3. SimState.techs lists the unlocked ones.
+ * Technologies that gate buildings, land, tools and sensors, or improve buildings. The Power Network
+ * is found by claiming (D30), and those with a price in EU are researched (D51). The rest are stubs
+ * until Phase 3. SimState.techs lists the unlocked ones.
  */
 export const TECHS = [
   { id: 'power-network', label: 'Power Network', claims: 5 },
+  { id: 'better-processing', label: 'Better Processing', eu: 300, effect: 'Basic Waste Processors clear four times as much Waste' },
+  { id: 'better-venting', label: 'Better Venting', eu: 600, effect: 'Every building that holds Waste loses it 50% faster by itself' },
+  { id: 'high-flow-recycling', label: 'High-flow Recycling', eu: 1200, effect: 'Recyclers work twice as fast on the same Power' },
   { id: 'electricity', label: 'Electricity' },
   { id: 'improved-sensors', label: 'Improved Sensors' },
   { id: 'long-range-sensors', label: 'Long-range Sensors' },
@@ -19,6 +27,9 @@ export const TECHS = [
 export type TechId = (typeof TECHS)[number]['id'];
 
 export const techDef = (id: TechId): TechDef => TECHS.find((t) => t.id === id)!;
+
+/** What can be researched, in the order it is offered. */
+export const RESEARCH: readonly TechId[] = TECHS.filter((t) => 'eu' in t).map((t) => t.id);
 
 export const isTechId = (id: unknown): id is TechId => TECHS.some((t) => t.id === id);
 

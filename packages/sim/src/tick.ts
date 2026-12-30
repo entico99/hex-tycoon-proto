@@ -25,7 +25,7 @@ export function tick(state: SimState, dt: number, seed: number): SimState {
   }
   const afterBots = runBots(state, dt, rngForTick(seed, state.tick));
   const packed = packedStructures(afterBots);
-  const produced = runProduction(afterBots.structures, dt, packed, (s) => ecologyAt(state, s.hex));
+  const produced = runProduction(afterBots.structures, dt, packed, (s) => ecologyAt(state, s.hex), afterBots.techs);
   const moved = runCorridors(produced, afterBots.corridors, dt, packed);
   const { structures, eu } = convertDeliveries(moved.structures);
   const { expansion } = afterBots;

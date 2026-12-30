@@ -82,7 +82,7 @@ test('claim: must be explored and touch your land, however far from the start', 
   expect(reasonFor(s, claim({ q: 3, r: 0 }))).toBe('Must touch your land');
   expect(reasonFor(s, claim({ q: 6, r: 0 }))).toBe('Not explored yet');
   const path = [2, 3, 4, 5, 6, 7].map((q) => ({ q, r: 0 }));
-  let far = s;
+  let far = banked(s, 10_000);
   for (const hex of path) far = settle(play(far, claim(hex)));
   expect(path.every((hex) => isClaimed(far.map, hex))).toBe(true);
 });

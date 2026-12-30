@@ -16,6 +16,10 @@ test('R turns one way, and with Shift the other', () => {
   expect(press('KeyR', 'R', { shiftKey: true })).toEqual({ type: 'rotate', way: -1 });
 });
 
+test('I opens the robot and its cargo', () => {
+  expect(press('KeyI', 'i')).toEqual({ type: 'cargo' });
+});
+
 test('W and arrow up move the same way, opposite to S', () => {
   expect(press('KeyW', 'w')).toEqual(press('ArrowUp', 'ArrowUp'));
   expect(press('KeyS', 's')).toMatchObject({ x: 0, y: -1 });

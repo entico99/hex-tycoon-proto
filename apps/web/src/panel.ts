@@ -1,9 +1,10 @@
 import {
   absorptionAt, addJob, applyCommand, autoConnect, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, BACKPACK_SLOTS, HAND_GRIND, isHaulGround, ORIGIN, packBeside, slotsTaken, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
-  amountOf, homeFor, leftOutNote, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
+  amountOf, homeFor, lacksRoom, leftOutNote, nextJob, packSlots, reliefFor, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
   isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
-  stacksOf, stageOf, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
+  improvementsOf, RESEARCH, workDef, type TechId,
+  stacksOf, stageOf, sumAmounts, type Stack, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type PortWay, type Sides, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type GridReport, type Job, type JobOrder, type ResourceId, type SimState, type Structure,
   lockOf, type StructureKind, type StructureStatus, type Bend, type Line, type Piece,
@@ -49,6 +50,8 @@ export interface Focus {
   readonly mode: Mode | null;
   /** The job list is open instead of a hex. */
   readonly jobs: boolean;
+  /** The robot is open: what it does, and what lies in its slots (D50). */
+  readonly cargo?: boolean;
   /** The player is asked whether to start over. */
   readonly restart?: boolean;
 }
@@ -59,10 +62,11 @@ export const NO_FOCUS: Focus = { hex: null, mode: null, jobs: false };
 export const asPlanned = <T extends Command>(command: T, planning: boolean): T =>
   planning ? { ...command, staged: true } : command;
 
-/** What a panel button does: a sim command, a new mode for the next tap, or a new game. */
+/** What a panel button does: a sim command, a new mode for the next tap, the panel of the robot, or a new game. */
 export type Intent =
   | Command
   | { readonly type: 'mode'; readonly mode: Mode }
+  | { readonly type: 'show-cargo' }
   | { readonly type: 'ask-restart' }
   | { readonly type: 'restart' };
 
@@ -271,6 +275,22 @@ function offerPickup(state: SimState, kind: StructureKind, actions: Actions, lab
       : `Robots take nothing for building from any ${structureDef(kind).label}`);
 }
 
+/** A button for each of these technologies that can still be researched (D51). */
+function offerResearch(state: SimState, offered: readonly TechId[], actions: Actions) {
+  for (const tech of offered.filter((t) => !state.techs.includes(t))) {
+    const { label, eu, effect } = techDef(tech);
+    const command = { type: 'research', tech } as const;
+    const result = applyCommand(state, command);
+    actions.add(`Research ${label}: ${eu} EU`, command, result.ok, result.ok ? effect : `${effect}. ${result.reason}`);
+  }
+}
+
+/** What was researched so far. */
+function describeResearch(state: SimState): string[] {
+  const known = RESEARCH.filter((t) => state.techs.includes(t));
+  return known.length > 0 ? [`Researched: ${known.map((t) => techDef(t).label).join(', ')}.`] : [];
+}
+
 /** Collects buttons. Whether one is enabled always comes from the sim, through a dry run. */
 class Actions {
   readonly list: PanelAction[] = [];
@@ -289,6 +309,8 @@ class Actions {
     if (!result.ok) return this.add(label, intent, false, result.reason);
     const job = result.state.jobs.find((j) => j.id === this.state.nextId)!;
     const quote = quoteJob(this.state, job, this.planning ? openJobs(this.state) : undefined);
+    // The work is nothing beside the walk, which no button counts.
+    if (job.type === 'unload') return this.add(label, intent, true, 'The robot walks there');
     const { eu, pays } = quote;
     const cost = eu === null ? price(pays) : `${eu} EU`;
     const trips = tripsFor(scaleAmounts(pays, UNIT));
@@ -314,7 +336,7 @@ export const structureName = (state: SimState, id: number): string => {
 
 const JOB_LABEL: Readonly<Record<Job['type'], string>> = {
   scout: 'Scout', signal: 'Re-scan', claim: 'Claim', build: 'Build', relocate: 'Move',
-  gather: 'Gather by hand', grind: 'Grind by hand', link: 'Link', lay: 'Lay corridor piece', upgrade: 'Upgrade', retool: 'Better tools',
+  gather: 'Gather by hand', grind: 'Grind by hand', unload: 'Unload', link: 'Link', lay: 'Lay corridor piece', upgrade: 'Upgrade', retool: 'Better tools',
 };
 
 export function jobLabel(state: SimState, job: Job): string {
@@ -329,6 +351,7 @@ export function jobLabel(state: SimState, job: Job): string {
       const tier = CORRIDOR_TIERS[corridor.tier + 1]!.label;
       return `${tier} ${structureName(state, corridor.from)} → ${structureName(state, corridor.to)}`;
     }
+    case 'unload': return `${name} ${resourceDef(job.resource).label} into ${structureName(state, job.structure)}`;
     case 'retool': return name;
     default: return `${name} ${at(job.hex)}`;
   }
@@ -416,13 +439,13 @@ function describeHub({ kind, stock }: Structure): string[] {
   ];
 }
 
+const slotCell = ({ resource, amount, size }: Stack): PanelCell =>
+  (resource === null
+    ? { label: 'Empty', value: '', fill: 0 }
+    : { label: resourceDef(resource).label, value: `${Math.floor(amount / UNIT)}/${size / UNIT}`, fill: amount / size });
+
 /** The slots of storage, for the panel to draw. */
-const slotCells = ({ kind, stock }: Structure): PanelCell[] =>
-  stacksOf(kind, stock).map(({ resource, amount, size }) =>
-    resource === null
-      ? { label: 'Empty', value: '', fill: 0 }
-      : { label: resourceDef(resource).label, value: `${Math.floor(amount / UNIT)}/${size / UNIT}`, fill: amount / size },
-  );
+const slotCells = ({ kind, stock }: Structure): PanelCell[] => stacksOf(kind, stock).map(slotCell);
 
 /**
  * One button for each channel that a building gives, so a corridor never carries the wrong thing. A
@@ -516,14 +539,67 @@ export function openingHint(state: SimState): string | undefined {
 const offerGrind = (actions: Actions, hex: Axial) =>
   actions.order(`Grind ${price(HAND_GRIND.makes)} by hand`, { type: 'grind', hex });
 
+const goodsList = (goods: Amounts): string =>
+  entries(goods).flatMap(([id, n]) => (n > 0 ? [`${amountOf(n)} ${resourceDef(id).label}`] : [])).join(', ');
+
+/** Goods on the robot that no order has set aside. */
+const freeCargo = (state: SimState): [ResourceId, number][] =>
+  entries(sumAmounts(...state.bots.map((b) => b.cargo))).filter(([, held]) => held > 0);
+
+const unloadLabel = (resource: ResourceId, held: number, where: string): string =>
+  `Unload ${amountOf(held)} ${resourceDef(resource).label} ${where}`;
+
+/** How many slots of the robot are in use, for the HUD and for buttons. */
+export const cargoCount = (state: SimState): string =>
+  `${packSlots(state, state.bots[0]!).filter((s) => s.resource !== null).length}/${BACKPACK_SLOTS}`;
+
+/** The slots of the robot, with how much of each is set aside for a job. */
+const cargoCells = (state: SimState): PanelCell[] => packSlots(state, state.bots[0]!).map((slot) => {
+  const cell = slotCell(slot);
+  return slot.reserved > 0 ? { ...cell, note: `${amountOf(slot.reserved)} reserved` } : cell;
+});
+
 /** What a bot does with goods that belong to no job, or undefined if it has none. */
 function describeCargo(state: SimState, bot: SimState['bots'][number]): string | undefined {
-  const goods = entries(bot.cargo).map(([id, n]) => `${amountOf(n)} ${resourceDef(id).label}`).join(', ');
+  const goods = goodsList(bot.cargo);
   if (!goods) return undefined;
-  const slots = `${slotsTaken(packBeside(state, bot))} of ${BACKPACK_SLOTS} slots`;
-  const home = bot.job ? undefined : homeFor(state, bot);
-  return home ? `Now: bringing ${goods} to ${structureName(state, home.id)}, ${slots}`
-    : `In the backpack, ${slots}: ${goods}. ${bot.job ? 'The next order can use it.' : 'No storage has room for it, but an order can use it.'}`;
+  const next = bot.job ? undefined : nextJob(state);
+  const relief = next && lacksRoom(state, next, bot) ? reliefFor(state, bot) : undefined;
+  return relief ? `Now: unloading into ${structureName(state, relief.home.id)}, to make room for the next job`
+    : `The robot holds ${goods}, in ${slotsTaken(packBeside(state, bot))} of ${BACKPACK_SLOTS} slots. Orders can use it. See Cargo.`;
+}
+
+/** Orders whose goods are listed one by one for the robot. */
+const RESERVED_SHOWN = 6;
+
+/** The robot: what it does, what is set aside for which order, and buttons to put its goods down (D50). */
+function describeRobot(state: SimState, actions: Actions): string[] {
+  const bot = state.bots[0]!;
+  const { job } = bot;
+  const making = describeCargo(state, bot);
+  const reserved = [...(job ? [job] : []), ...orderedJobs(state).filter((j) => j !== job)].flatMap((j) => {
+    const onBoard = goodsList(sumAmounts(j.carried, ...j.sources.filter((s) => s.from === null).map((s) => ({ [s.resource]: s.amount }))));
+    const waiting = sourceList(state, j.sources.filter((s) => s.from !== null));
+    return [
+      ...(onBoard ? [`Reserved on the robot: ${onBoard} for ${jobLabel(state, j)}`] : []),
+      ...(waiting ? [`Reserved in storage: ${waiting} for ${jobLabel(state, j)}`] : []),
+    ];
+  });
+  for (const [resource, held] of freeCargo(state)) {
+    const home = homeFor(state, bot, resource);
+    if (home) actions.order(unloadLabel(resource, held, `into ${structureName(state, home.id)}`), { type: 'unload', structure: home.id, resource });
+    else actions.add(unloadLabel(resource, held, 'into storage'), { type: 'unload', structure: 0, resource }, false, `No storage in reach has room for ${resourceDef(resource).label}`);
+  }
+  if (job) offerCancel(state, job, actions);
+  offerGrind(actions, isHaulGround(state.map, bot.hex) ? bot.hex : ORIGIN);
+  const sizes = RESOURCES.flatMap(({ label, stack, channel }) => (channel === 'solids' ? [`${stack} ${label}`] : []));
+  return [
+    job ? `Now: ${jobLabel(state, job)}: ${jobStatus(state, job)}` : making?.startsWith('Now') ? making : 'Now: nothing to do.',
+    ...reserved.slice(0, RESERVED_SHOWN),
+    ...(reserved.length > RESERVED_SHOWN ? [`and ${reserved.length - RESERVED_SHOWN} more. See Jobs.`] : []),
+    `A slot holds ${sizes.join(' or ')}.`,
+    'Goods stay on the robot until an order uses them, you unload them, or a job needs the room.',
+  ];
 }
 
 export function jobStatus(state: SimState, job: Job): string {
@@ -567,7 +643,7 @@ function describePlan(state: SimState, staged: number, actions: Actions): string
 }
 
 function describeJobs(state: SimState, actions: Actions, planning: boolean): string[] {
-  const lines = [`Tools: ${TOOL_TIERS[state.tooling]!.label}`];
+  const lines = [`Tools: ${TOOL_TIERS[state.tooling]!.label}`, ...describeResearch(state)];
   for (const bot of state.bots) {
     const { job } = bot;
     const cargo = describeCargo(state, bot);
@@ -586,6 +662,7 @@ function describeJobs(state: SimState, actions: Actions, planning: boolean): str
   const retool = openJobs(state).find((j) => j.type === 'retool');
   if (next && retool && (!retool.staged || planning)) actions.add(next.label, { type: 'retool' }, false, `Ordered: ${jobStatus(state, retool)}`);
   else if (next) actions.order(next.label, { type: 'retool' });
+  offerResearch(state, RESEARCH, actions);
   const here = state.bots[0]!.hex;
   offerGrind(actions, isHaulGround(state.map, here) ? here : ORIGIN);
   state.jobs.slice(0, JOBS_SHOWN).forEach((job, i) => {
@@ -621,8 +698,8 @@ function describeMaker({ status, speed }: Structure, makes: number): string {
 }
 
 /** Everything a building takes and gives at full speed, power included. */
-function describeRecipe(kind: StructureKind): string[] {
-  const { recipe, power } = structureDef(kind);
+function describeRecipe({ techs }: SimState, kind: StructureKind): string[] {
+  const { recipe, power } = workDef(kind, techs);
   const watts = { consumes: power?.uses, produces: power?.makes };
   return RECIPE_VERBS.flatMap(([side, verb]) => {
     const parts = entries(recipe?.[side] ?? {}).map(([id, n]) => `${n / 1000} ${resourceDef(id).label}`);
@@ -660,8 +737,8 @@ function describePower(state: SimState, structure: Structure): string[] {
 }
 
 /** The recipe while the grid is short: each full rate beside the rate now (D38). */
-function describeThrottle({ kind, speed, wants, venting }: Structure): string[] {
-  const { recipe, power } = structureDef(kind);
+function describeThrottle({ techs }: SimState, { kind, speed, wants, venting }: Structure): string[] {
+  const { recipe, power } = workDef(kind, techs);
   const short = (milli: number) => String(Number((milli / 1000).toFixed(2)));
   const both = (label: string, full: number) => `${short(full)} → ${short((full * speed) / 1000)} ${label}`;
   const goods = (amounts: Amounts = {}) => entries(amounts).map(([id, full]) => both(resourceDef(id).label, full));
@@ -678,6 +755,8 @@ function describeThrottle({ kind, speed, wants, venting }: Structure): string[] 
 export function discoveryNote(before: SimState, after: SimState): string | undefined {
   const found = after.techs.filter((t) => !before.techs.includes(t));
   if (found.length === 0) return undefined;
+  const bought = found.filter((t) => techDef(t).eu !== undefined);
+  if (bought.length > 0) return `Researched: ${bought.map((t) => `${techDef(t).label}. ${techDef(t).effect}`).join('. ')}.`;
   const names = found.map((t) => techDef(t).label).join(', ');
   const unlocked = STRUCTURES.map((s) => structureDef(s.id)).filter((s) => s.tech && found.includes(s.tech));
   const build = unlocked.length > 0 ? ` You can now build: ${unlocked.map((s) => s.label).join(', ')}.` : '';
@@ -708,7 +787,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   const lines: string[] = [];
   if (def.recipe) {
     lines.push(describeWork(structure)!,
-      ...(status !== 'off-grid' && status !== 'packed' && isThrottled(structure) ? describeThrottle(structure) : describeRecipe(kind)));
+      ...(status !== 'off-grid' && status !== 'packed' && isThrottled(structure) ? describeThrottle(state, structure) : describeRecipe(state, kind)));
   }
   lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
@@ -731,6 +810,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     lines.push(effect + describeEcology(state, structure.hex));
   }
   offerLinks(state, id, kind, stock, actions, planning, 'Or drag from the building');
+  offerResearch(state, improvementsOf(kind), actions);
   if (isStorage(kind)) lines.push(...describeSides(state, structure, actions));
   if (canRotate(kind)) lines.push(...describeRotation(state, structure, actions));
 
@@ -757,6 +837,9 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     lines.push(`To remove it, empty it first: ${left}${when}.`);
   }
   offerPickup(state, kind, actions, 'Allow build pickup');
+  if (isStorage(kind)) {
+    for (const [resource, held] of freeCargo(state)) actions.order(unloadLabel(resource, held, 'here'), { type: 'unload', structure: id, resource });
+  }
   const held = blockedMove(state, structure);
   const relocate: Intent = { type: 'mode', mode: { type: 'relocate', structure: id } };
   actions.add(`Move ${def.label}`, relocate, !held, held ?? (state.corridors.some((c) => c.from === id || c.to === id)
@@ -1094,10 +1177,18 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     return panel('Jobs', lines);
   }
 
+  if (focus.cargo) return panel('Robot', describeRobot(state, actions), cargoCells(state));
+
   const { hex } = focus;
   const known = hex && survey(state.map, hex);
   if (!hex || !known || known.kind === 'outside') return { view: null, intents: actions.intents };
 
+  const offerRobot = () => {
+    if (state.bots.some((b) => equals(b.hex, hex))) actions.add('Robot', { type: 'show-cargo' }, true, `Cargo: ${cargoCount(state)} slots`);
+  };
+  // On a building or a corridor its own buttons come first.
+  const isBuilt = buildingAt(state, hex) !== undefined || pieceAt(state, hex) !== undefined;
+  if (!isBuilt) offerRobot();
   const jobs = openJobs(state).filter((j) => 'hex' in j && equals(j.hex, hex));
   /** Buttons to drop the jobs on this hex, and why each one is waiting. */
   const cancel = (): string[] => jobs.map((job) => {
@@ -1153,6 +1244,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     if (planned) {
       offerLinks(state, planned.id, planned.kind, {}, actions, planning, 'From the planned building');
     }
+    if (isBuilt) offerRobot();
     offerGather();
     if (!building) offerGrind(actions, hex);
     if (hasRoom(state, hex, planning ? openJobs(state) : orderedJobs(state))) offerBuildings();

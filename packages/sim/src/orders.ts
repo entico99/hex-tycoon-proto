@@ -2,7 +2,7 @@ import type { ChannelId } from './channels.ts';
 import { sharedResources } from './corridors.ts';
 import type { Axial } from './hex.ts';
 import { checkJob, checkOrder, openJobs, orderedJobs, siteById, UNPAID } from './jobs.ts';
-import { resourceDef } from './resources.ts';
+import { resourceDef, type ResourceId } from './resources.ts';
 import type { Job, SimState } from './state.ts';
 import type { StructureKind } from './structures.ts';
 
@@ -15,6 +15,8 @@ export type JobOrder = (
   /** For two buildings side by side. Without a channel, the first one that both ends share. */
   | { readonly type: 'link'; readonly from: number; readonly to: number; readonly channel?: ChannelId }
   | { readonly type: 'upgrade'; readonly corridor: number }
+  /** Brings what the bot holds of one good to storage. Nothing else does, unless a job needs the room (D50). */
+  | { readonly type: 'unload'; readonly structure: number; readonly resource: ResourceId }
   | { readonly type: 'retool' }
 ) & { readonly staged?: boolean };
 

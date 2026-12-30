@@ -2,7 +2,7 @@ import { takes } from './accepts.ts';
 import { credit, isBank, isMoving } from './economy.ts';
 import { distance, type Axial } from './hex.ts';
 import { haulReach, isHaulGround } from './paths.ts';
-import { entries, lessAmounts, sumAmounts, type Amounts, type ResourceId } from './resources.ts';
+import { entries, lessAmounts, resourceDef, sumAmounts, type Amounts, type ResourceId } from './resources.ts';
 import { roomFor } from './stacks.ts';
 import type { Bot, Job, SimState, Source, Structure } from './state.ts';
 import { PICKUP_ROLES, structureDef, type PickupMode, type StructureKind } from './structures.ts';
@@ -38,6 +38,7 @@ const gives = (kind: StructureKind, resource: ResourceId): boolean => {
 /**
  * Where the goods for a site would come from (D45): from backpacks, then from storage, then from
  * machines, the nearest first. Only allowed buildings count that claimed land joins to the site.
+ * A bot that a trip left outside that land comes back with its goods.
  */
 export function planSources(
   state: SimState, site: Axial, goods: Amounts, others: readonly Job[] = [], withPack = true,
@@ -46,7 +47,7 @@ export function planSources(
   const rank = ({ kind }: Structure) => PICKUP_ROLES.indexOf(structureDef(kind).pickup!);
   const givers = state.structures.filter((s) => structureDef(s.kind).pickup)
     .sort((a, b) => rank(a) - rank(b) || distance(a.hex, site) - distance(b.hex, site) || a.id - b.id);
-  const packs = withPack ? sumAmounts(...state.bots.filter((b) => reach(b.hex)).map((b) => b.cargo)) : {};
+  const packs = withPack ? sumAmounts(...state.bots.filter((b) => reach(b.hex) || !isHaulGround(state.map, b.hex)).map((b) => b.cargo)) : {};
 
   const sources: Source[] = [];
   const short: Partial<Record<ResourceId, number>> = {};
@@ -97,10 +98,18 @@ export function takeOut(state: SimState, sources: readonly Source[]): SimState {
   };
 }
 
+/** Why a bot cannot put a good down in a building, or undefined if it can (D50). */
+export function unloadProblem(state: SimState, s: Structure, resource: ResourceId): string | undefined {
+  const { label } = resourceDef(resource);
+  if (!isBank(s)) return 'Only storage takes goods from the robot';
+  if (!takes(s, resource)) return s.stores ? `This yard stores only ${resourceDef(s.stores).label}` : `It does not store ${label}`;
+  if (structureDef(s.kind).storageSlots !== undefined && isMoving(state, s.id)) return 'It has to stay empty until it is moved';
+  return roomFor(s.kind, s.stock, resource) > 0 ? undefined : `No room for ${label}`;
+}
+
 /** Whether storage would keep a good that a bot puts down there. */
 const isHomeFor = (state: SimState, s: Structure, resource: ResourceId): boolean =>
-  isBank(s) && takes(s, resource) && roomFor(s.kind, s.stock, resource) > 0 &&
-  !(structureDef(s.kind).storageSlots !== undefined && isMoving(state, s.id));
+  unloadProblem(state, s, resource) === undefined;
 
 /** Puts as much of a good into a building as fits. A free yard settles on it (D23). */
 function putInto(state: SimState, to: Structure, resource: ResourceId, amount: number): { state: SimState; put: number } {
@@ -137,32 +146,40 @@ export const missingGoods = ({ paid, sources, carried, delivered }: Job): Amount
 export const reservedAt = (jobs: readonly Job[], id: number): Amounts =>
   sumAmounts(...jobs.flatMap((j) => j.sources).filter((s) => s.from === id).map((s) => ({ [s.resource]: s.amount })));
 
+/** Whether a bot can carry goods there. One that a scouting trip left elsewhere goes back to its land first, whatever part of it. */
+const packReach = (state: SimState, { hex }: Bot): ((to: Axial) => boolean) =>
+  isHaulGround(state.map, hex) ? haulReach(state, hex) : () => true;
+
 /**
- * Where a bot brings goods that belong to no job (D45): to the nearest storage that keeps them, else to the
- * nearest that would take them. Undefined if it has none, or if there is no room for them.
+ * The storage where a bot can put down one good of its own: the nearest that keeps it, else the
+ * nearest that would take it. Undefined if there is no room.
  */
-export function homeFor(state: SimState, { hex, cargo }: Bot): Structure | undefined {
-  if (entries(cargo).length === 0) return undefined;
-  // One that a scouting trip left elsewhere goes back to its land first, whatever part of it.
-  const reach = isHaulGround(state.map, hex) ? haulReach(state, hex) : () => true;
-  for (const [resource] of entries(cargo)) {
-    const [home] = state.structures.filter((s) => isHomeFor(state, s, resource) && reach(s.hex))
-      .sort((a, b) => Number(b.stores === resource) - Number(a.stores === resource) ||
-        distance(a.hex, hex) - distance(b.hex, hex) || a.id - b.id);
-    if (home) return home;
+export function homeFor(state: SimState, bot: Bot, resource: ResourceId): Structure | undefined {
+  const reach = packReach(state, bot);
+  return state.structures.filter((s) => isHomeFor(state, s, resource) && reach(s.hex))
+    .sort((a, b) => Number(b.stores === resource) - Number(a.stores === resource) ||
+      distance(a.hex, bot.hex) - distance(b.hex, bot.hex) || a.id - b.id)[0];
+}
+
+/** What a bot would put down first to make room, and where (D50). Undefined if nothing helps. */
+export function reliefFor(state: SimState, bot: Bot): { home: Structure; resource: ResourceId } | undefined {
+  for (const [resource, amount] of entries(bot.cargo)) {
+    const home = amount > 0 ? homeFor(state, bot, resource) : undefined;
+    if (home) return { home, resource };
   }
   return undefined;
 }
 
-/** Puts everything from the backpack of a bot into storage that it takes. */
-export function unload(state: SimState, bot: Bot, home: Structure): SimState {
-  let { cargo } = bot;
-  for (const [resource, amount] of entries(cargo)) {
-    const to = structureById(state, home.id)!;
-    if (!isHomeFor(state, to, resource)) continue;
-    const result = putInto(state, to, resource, amount);
-    state = result.state;
-    cargo = lessAmounts(cargo, { [resource]: result.put });
-  }
-  return { ...state, bots: state.bots.map((b) => (b === bot ? { ...b, cargo } : b)) };
+/** Whether some bot has free goods of this kind, and claimed land joins it to a hex. */
+export const canUnload = (state: SimState, resource: ResourceId, to: Axial): 'yes' | 'none' | 'no-path' => {
+  const holders = state.bots.filter((b) => (b.cargo[resource] ?? 0) > 0);
+  return holders.length === 0 ? 'none' : holders.some((b) => packReach(state, b)(to)) ? 'yes' : 'no-path';
+};
+
+/** Puts as much of one good as fits from the backpack of a bot into storage. */
+export function unload(state: SimState, bot: Bot, id: number, resource: ResourceId): SimState {
+  const to = structureById(state, id);
+  if (!to || !isHomeFor(state, to, resource)) return state;
+  const { state: next, put } = putInto(state, to, resource, bot.cargo[resource] ?? 0);
+  return { ...next, bots: next.bots.map((b) => (b === bot ? { ...b, cargo: lessAmounts(b.cargo, { [resource]: put }) } : b)) };
 }

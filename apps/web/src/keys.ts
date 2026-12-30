@@ -5,7 +5,7 @@ export type KeyAction =
   | { readonly type: 'pan'; readonly x: number; readonly y: number }
   | { readonly type: 'zoom'; readonly by: 1 | -1 }
   | { readonly type: 'lens'; readonly id: 'power' | 'throughput' | 'blockers' }
-  | { readonly type: 'claim' | 'cancel' };
+  | { readonly type: 'claim' | 'cargo' | 'cancel' };
 
 type KeyPress = Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>;
 
@@ -33,6 +33,7 @@ export function keyAction({ code, key, shiftKey, ctrlKey, metaKey, altKey }: Key
   if (code in LENS_CODES) return { type: 'lens', id: LENS_CODES[code as keyof typeof LENS_CODES] };
   switch (key.toLowerCase()) {
     case 'r': return { type: 'rotate', way: shiftKey ? -1 : 1 };
+    case 'i': return { type: 'cargo' };
     case 'c': return { type: 'claim' };
     default: return undefined;
   }

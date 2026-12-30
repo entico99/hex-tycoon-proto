@@ -7,6 +7,8 @@ export interface HudActions {
   /** While planning, new jobs wait until the player starts them. */
   onTogglePlanning(on: boolean): void;
   onShowJobs(): void;
+  /** The robot and what it holds. */
+  onShowCargo(): void;
   /** While claiming, a tap on the map claims land. */
   onToggleClaiming(): void;
   onPickLens(id: string): void;
@@ -32,6 +34,8 @@ export interface PanelCell {
   readonly value: string;
   /** 0 to 1. */
   readonly fill: number;
+  /** A third line, for a part that is spoken for. */
+  readonly note?: string;
 }
 
 export interface PanelView {
@@ -89,6 +93,8 @@ export interface Hud {
   setTooltip(view: TooltipView | null, at?: { readonly x: number; readonly y: number }): void;
   setStock(items: readonly StockItem[]): void;
   setJobCount(count: number): void;
+  /** Slots of the robot in use, such as "2/4". */
+  setCargo(count: string): void;
   setPlanning(on: boolean): void;
   setClaiming(on: boolean): void;
   setLenses(items: readonly LensItem[]): void;
@@ -149,6 +155,8 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   coords.setAttribute('aria-pressed', 'false');
 
   const jobs = button('Jobs', () => actions.onShowJobs());
+  const cargo = button('Cargo', () => actions.onShowCargo());
+  cargo.title = 'What the robot holds. Key: I';
   const claiming = button('Claim', () => actions.onToggleClaiming());
   claiming.setAttribute('aria-pressed', 'false');
   const planning = button('Plan', () =>
@@ -213,7 +221,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
 
   root.classList.add('hud');
   root.append(
-    element('div', 'hud-head', element('div', 'hud-bar hud-top', stock, jobs, planning, claiming, lenses, message), legend),
+    element('div', 'hud-head', element('div', 'hud-bar hud-top', stock, jobs, cargo, planning, claiming, lenses, message), legend),
     element(
       'div',
       'hud-bottom',
@@ -236,11 +244,13 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   /** The label and value of a slot are text, so its fill says nothing that cannot be read. */
   function setCells(list: readonly PanelCell[]) {
     while (cells.children.length > list.length) cells.lastElementChild!.remove();
-    list.forEach(({ label, value, fill }, i) => {
+    cells.classList.toggle('hud-cells-large', list.length <= 4);
+    list.forEach(({ label, value, fill, note = '' }, i) => {
       const el = (cells.children[i] ??
-        cells.appendChild(element('div', 'hud-cell', element('span', ''), element('span', '')))) as HTMLElement;
+        cells.appendChild(element('div', 'hud-cell', element('span', ''), element('span', ''), element('span', 'hud-cell-note')))) as HTMLElement;
       setText(el.children[0]!, label);
       setText(el.children[1]!, value);
+      setText(el.children[2]!, note);
       const level = `${Math.round(fill * 100)}%`;
       if (el.style.getPropertyValue('--fill') !== level) el.style.setProperty('--fill', level);
     });
@@ -323,6 +333,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
       }, TOOLTIP_MS);
     },
     setJobCount: (count) => setText(jobs, count > 0 ? `Jobs ${count}` : 'Jobs'),
+    setCargo: (count) => setText(cargo, `Cargo ${count}`),
     setPlanning: (on) => planning.setAttribute('aria-pressed', String(on)),
     setClaiming: (on) => claiming.setAttribute('aria-pressed', String(on)),
     setLenses(items) {
