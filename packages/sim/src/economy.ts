@@ -1,5 +1,6 @@
 import { entries, sumAmounts, type Amounts, type ResourceId } from './resources.ts';
 import type { Job, SimState, Structure } from './state.ts';
+import { roomFor } from './stacks.ts';
 import { structureDef } from './structures.ts';
 
 export const isBank = (s: Structure): boolean => structureDef(s.kind).bank === true;
@@ -25,14 +26,22 @@ export function pay(state: SimState, cost: Amounts): SimState | undefined {
   return entries(owed).some(([, amount]) => amount > 0) ? undefined : { ...state, structures };
 }
 
+/** Whether a move is ordered. A hub has to stay empty for it, so nothing is put there. */
+const isMoving = ({ bots, jobs }: SimState, id: number): boolean =>
+  [...bots.map((b) => b.job), ...jobs].some((j) => j?.type === 'relocate' && !j.staged && j.structure === id);
+
 /**
- * Puts each good in the oldest yard that stores it, else in one that is still free, else in the
- * oldest one. It may go over capacity or mix goods there, so a refund is never lost.
+ * Puts each good in the oldest yard that stores it, else in a yard that is still free or a hub with
+ * room for all of it, else in the oldest yard. It may go over capacity or mix goods there, so a refund is never lost.
  */
 export function credit(state: SimState, amounts: Amounts): SimState {
   for (const [id, amount] of entries(amounts)) {
     const banks = state.structures.filter((s) => isBank(s) && s.stock[id] !== undefined);
-    const bank = banks.find((s) => s.stores === id) ?? banks.find((s) => s.stores === null) ?? banks[0];
+    const isHub = (s: Structure) => structureDef(s.kind).storageSlots !== undefined;
+    const isFree = (s: Structure) =>
+      isHub(s) ? !isMoving(state, s.id) && roomFor(s.kind, s.stock, id) >= amount : s.stores === null;
+    const bank =
+      banks.find((s) => s.stores === id) ?? banks.find(isFree) ?? banks.find((s) => !isHub(s)) ?? banks[0];
     if (!bank || amount === 0) continue;
     const stock = { ...bank.stock, [id]: bank.stock[id]! + amount };
     const stores = structureDef(bank.kind).singleItem ? (bank.stores ?? id) : null;

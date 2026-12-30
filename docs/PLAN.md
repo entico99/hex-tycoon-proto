@@ -62,7 +62,11 @@ One pull request each, in this order.
 - [x] PR 4: Crystal Focus, power from the base core, and the Power Network as a discovery (D30). The power chain is back in the build list.
 - [x] PR 5: visible water tiles for pumps, open along the shoreline (D34)
 
-Next, once Marcin says so: the Supply Depot (D32), then the research tree.
+After the follow-ups:
+
+- [x] Supply Depot: slots, stacks, waste as a stored good, sides that set themselves (D32)
+
+Next, once Marcin says so: the research tree.
 
 ## List 2: Parking Lot (no code)
 
@@ -79,8 +83,9 @@ Next, once Marcin says so: the Supply Depot (D32), then the research tree.
 - v2 logistics: belts on hexes, ports on six sides, mergers, splitters, sorters and logic gates, rotation, copy and paste
 - Grinders with several inputs (ore plus fuel)
 - Connector tiers with their own silhouette and colour, logistics bot shuttles, separate research for machines and for logistics
-- Supply Depot and higher storage tiers (D32)
-- In and out sides that set themselves (D33)
+- Storage tiers above the Supply Depot (D32), limits on how many slots one good may take, and Water in a hub
+- In and out sides that set themselves on other buildings than the Supply Depot (D33)
+- What research does with stored waste (D32), and hauling and backpack research (D31)
 - Haul and dispatch queues for the robot (D31)
 - Drilling for water
 - Exploring and claiming water off the shore, as a researched unlock (D34)

@@ -1,3 +1,4 @@
+import type { ChannelId } from './channels.ts';
 import { add, distance, type Axial } from './hex.ts';
 import type { SimState } from './state.ts';
 import type { StructureKind } from './structures.ts';
@@ -6,7 +7,7 @@ import type { StructureKind } from './structures.ts';
 export interface Blueprint {
   readonly structures: readonly { readonly kind: StructureKind; readonly hex: Axial }[];
   /** Corridors, as positions in `structures`. */
-  readonly links: readonly { readonly from: number; readonly to: number }[];
+  readonly links: readonly { readonly from: number; readonly to: number; readonly channel?: ChannelId }[];
 }
 
 /** Copies the buildings around a hex and the corridors between them. */
@@ -19,7 +20,7 @@ export function captureBlueprint(state: SimState, center: Axial, radius: number)
     })),
     links: state.corridors.flatMap((c) => {
       const [from, to] = [at.get(c.from), at.get(c.to)];
-      return from === undefined || to === undefined ? [] : [{ from, to }];
+      return from === undefined || to === undefined ? [] : [{ from, to, channel: c.channel }];
     }),
   };
 }

@@ -25,8 +25,17 @@ export interface PanelAction {
   readonly enabled: boolean;
 }
 
+/** One hex-shaped slot. */
+export interface PanelCell {
+  readonly label: string;
+  readonly value: string;
+  /** 0 to 1. */
+  readonly fill: number;
+}
+
 export interface PanelView {
   readonly title: string;
+  readonly cells: readonly PanelCell[];
   readonly lines: readonly string[];
   readonly actions: readonly PanelAction[];
 }
@@ -107,12 +116,14 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   lens.classList.add('hud-lens');
 
   const title = element('h2', 'hud-title');
+  const cells = element('div', 'hud-cells');
   const lines = element('div', 'hud-lines');
   const buttons = element('div', 'hud-actions');
   const panel = element(
     'section',
     'hud-panel',
     element('div', 'hud-panel-head', title, button('×', () => actions.onClosePanel(), 'Close')),
+    cells,
     lines,
     buttons,
   );
@@ -138,6 +149,19 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
       ),
     ),
   );
+
+  /** The label and value of a slot are text, so its fill says nothing that cannot be read. */
+  function setCells(list: readonly PanelCell[]) {
+    while (cells.children.length > list.length) cells.lastElementChild!.remove();
+    list.forEach(({ label, value, fill }, i) => {
+      const el = (cells.children[i] ??
+        cells.appendChild(element('div', 'hud-cell', element('span', ''), element('span', '')))) as HTMLElement;
+      setText(el.children[0]!, label);
+      setText(el.children[1]!, value);
+      const level = `${Math.round(fill * 100)}%`;
+      if (el.style.getPropertyValue('--fill') !== level) el.style.setProperty('--fill', level);
+    });
+  }
 
   /** One button per action id. A button is never reused for another action while pressed. */
   function setActions(list: readonly PanelAction[]) {
@@ -179,6 +203,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
       panel.hidden = view === null;
       if (!view) return;
       setText(title, view.title);
+      setCells(view.cells);
       setLines(lines, 'p', view.lines);
       setActions(view.actions);
     },

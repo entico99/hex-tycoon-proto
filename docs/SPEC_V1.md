@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D33. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and D30, D32 and D33, which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, the storage tiers above the Supply Depot (D32), and D33, which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -180,7 +180,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - Conversion is final. EU never turn back into goods.
 - Waste has no EU value, so a depot is no way around the trickle (D10, D11) or the removal rule (D14).
 - A new depot takes every good that has an EU value. The player can block and allow each good per depot. A corridor that brings a blocked good says so at both ends.
-- A Storage Yard never gives its last 30 Scrap to depots, so there is always enough for a first building. The reserve applies to depots only: building, linking and other buildings may still use it, so it never holds up clearing waste or restarting a stalled base.
+- A Storage Yard or Supply Depot never gives its last 30 Scrap to Exploration Depots, so there is always enough for a first building. The reserve applies to depots only: building, linking and other buildings may still use it, so it never holds up clearing waste or restarting a stalled base.
 - Several depots work side by side. Only corridors limit how fast goods arrive.
 
 ### D23. Storage Yard: one kind of goods
@@ -189,7 +189,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - It keeps that choice when it runs empty. The player can set another good, or clear the choice, once the yard holds nothing else. So a yard never mixes goods by choice.
 - A corridor that could carry nothing because of this is refused, with the reason. An existing one stops and says why.
 - Refunds go to the yard for that good, then to a yard that is still free, then to the oldest yard. So a yard can hold a little of another good. It can be spent or sent on, and no corridor adds to it.
-- A building for several goods is a later, higher tier (D32).
+- The Supply Depot is the building for several goods (D32).
 - Why: a route and its bottleneck can be read off the map.
 
 ### D24. No corridor runs through a building
@@ -259,8 +259,12 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 ### D32. Storage tiers
 
 - Basic Storage Yards hold one good each (D23). They are for restarting stalled lines and for simple raw materials.
-- The Supply Depot, paid with Components, and the tiers above it store several goods. They are hubs that take in and give out on all six sides, as an exception to the sides in D33.
-- Basic yards accept Components until the Supply Depot exists.
+- The Supply Depot is a hub for several goods. It costs 25 Components (a placeholder), and what it holds can be spent like the goods in a yard. Tiers above it come later. Yards stay as they are, also for Components.
+- **Slots.** It has 6 slots. Each holds one stack of one good: 50 Scrap, 100 Components or 50 Waste, because bulky goods stack lower. All goods share the slots. If two goods want the last one in the same tick, the oldest corridor gets it. The numbers are placeholders.
+- **Waste** can be stored. It does nothing there and does not shrink. It leaves only through a corridor to a building that takes it. While the depot is full, a Grinder that sends waste there stalls as usual (D2). Water stays out.
+- **Sides.** The six sides set themselves and never cause a refusal. What comes in turns the side it arrives at to IN. What goes out takes the nearest side that is not IN. While something goes out, one side is kept for it. Sides follow from the corridors, so nothing about them is saved.
+- **Corridors stay one-way.** Two buildings share at most one corridor per channel. The exception (Marcin, 2026-12-29): a depot may have a second, separate one in the opposite direction if the two never carry the same good. So one depot can feed a Grinder and take its Components back. Goods never go in a circle between two depots, or a depot and a yard. A depot can take both goods and waste from a Grinder, so the player picks the channel when linking.
+- **Moving** is refused unless the depot is completely empty. Once a move is ordered, nothing more goes in. **Removing** is refused only while waste is inside (D14); other goods go back to storage. One Storage Yard always has to stay.
 
 ### D33. In and out sides set themselves
 
@@ -294,6 +298,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Salvage Extractor | Free | 2 Scrap per second, on Scrap Fields only |
 | Grinder | 30 Scrap | 2 Scrap into 1 Component and 0.5 Waste per second |
 | Storage Yard | 20 Scrap | Holds 200 of one good; what it holds pays for everything but land |
+| Supply Depot | 25 Components | 6 slots for Scrap, Components and Waste (D32) |
 | Basic Waste Processor | Free | Removes 0.05 Waste per second |
 | Exploration Depot | 20 Scrap | Turns goods into EU as fast as corridors bring them |
 | Base core | Part of the first land | 2 Power per second within 1 hex |
@@ -368,7 +373,7 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 - **Buildings on several hexes**, in the distant future: placed by an anchor hex, with a ghost preview.
 - **Power**: distributed grids and underground lines (D25).
 - **Water**: a pipe network with its own routing, bypasses and overpasses, freezing, mechanical transport (D27).
-- **Supply Depot** and higher storage tiers (D32), and the **research tree**. Both come after PRs 1 to 5.
+- Storage tiers above the Supply Depot (D32), and the **research tree**.
 
 ## Technical defaults (easy to change, no decision needed now)
 

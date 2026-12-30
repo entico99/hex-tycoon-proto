@@ -1,6 +1,6 @@
 # Hex Tycoon (working codename)
 
-Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete. The next piece of work starts when Marcin says so.
+Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so is the Supply Depot (D32). The next piece of work starts when Marcin says so.
 
 Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and the Parking Lot. `docs/SPEC_V1.md` holds the design and its open decisions (TBD).
 
@@ -31,10 +31,11 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - Player actions are `Command`s, run by the pure `applyCommand`. The UI asks it, through a dry run, what is allowed; it never repeats a rule.
 - Amounts are whole micro-units (`UNIT`) and rates are milli-units per second. Keep sim math in integers.
 - Power is never a resource: `sharePower` shares it out within a tick, and grids follow from the base core and where pylons stand (D25, D30).
+- What fits in storage comes only from `roomFor`, and the sides of a Supply Depot from `portsOf`. Neither is saved.
 - What a player may know about a hex comes only from `survey`. Never show the type or the technology of an unreadable deposit (D16).
 - Sim state is plain JSON. If its shape changes, raise `SAVE_VERSION`, add a migration and test it with an old save.
 - If the recorded value in `determinism.test.ts` changes, sim behaviour changed. Update it only on purpose.
-- Ids are older than some names: `smelter` is the Grinder and `metal` is Components (D29). Keep the ids, saves use them.
+- Ids are older than some names: `smelter` is the Grinder, `metal` is Components (D29), `depot` is the Exploration Depot and `hub` is the Supply Depot. Keep the ids, saves use them.
 - Gameplay content is data (see `STRUCTURES`, `CORRIDOR_TIERS`, `TERRAINS`, `DEPOSITS`, `EXPANSION`, `EU_VALUES`, `JOB_PERCENT`, `TOOL_TIERS`, `RECON_TIERS`, `ECOLOGY`, `TECHS`, `CORE`), not `if` chains on ids.
 - Do not resolve a TBD yourself. Give Marcin two options worded to paste to Gemini, and wait for the answer.
 - Anything outside the current phase goes in the Parking Lot in `docs/PLAN.md`, not into code.

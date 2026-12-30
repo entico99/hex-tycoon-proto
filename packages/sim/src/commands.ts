@@ -1,5 +1,6 @@
 import { blockedByGoods, storesOneGood } from './accepts.ts';
 import type { Blueprint } from './blueprint.ts';
+import type { ChannelId } from './channels.ts';
 import { sharedResources } from './corridors.ts';
 import { credit, isBank } from './economy.ts';
 import { add, type Axial } from './hex.ts';
@@ -17,7 +18,8 @@ export type JobOrder = (
   | { readonly type: 'scout' | 'signal' | 'claim'; readonly hex: Axial }
   | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind }
   | { readonly type: 'relocate'; readonly structure: number; readonly hex: Axial }
-  | { readonly type: 'link'; readonly from: number; readonly to: number }
+  /** Without a channel, the first one that both ends share. */
+  | { readonly type: 'link'; readonly from: number; readonly to: number; readonly channel?: ChannelId }
   | { readonly type: 'upgrade'; readonly corridor: number }
   | { readonly type: 'retool' }
 ) & { readonly staged?: boolean };
@@ -79,7 +81,7 @@ function addJob(state: SimState, { staged = false, ...request }: JobOrder): stri
     const [from, to] = [siteById(state, request.from, others), siteById(state, request.to, others)];
     const shared = from && to ? sharedResources(from.kind, to.kind)[0] : undefined;
     // One channel per corridor (D5). If nothing is shared, any channel gives the right refusal.
-    job = { ...base, ...request, channel: shared ? resourceDef(shared).channel : 'solids' };
+    job = { ...base, ...request, channel: request.channel ?? (shared ? resourceDef(shared).channel : 'solids') };
   } else {
     job = { ...base, ...request };
   }
@@ -139,7 +141,7 @@ const HANDLERS: Handlers = {
         return { type: 'build', kind: s.kind, hex: add(hex, s.hex), staged };
       }),
       ...blueprint.links.map((l) => (): JobOrder => ({
-        type: 'link', from: ids[l.from]!, to: ids[l.to]!, staged,
+        type: 'link', ...l, from: ids[l.from]!, to: ids[l.to]!, staged,
       })),
     ]);
   },
@@ -223,7 +225,8 @@ const HANDLERS: Handlers = {
     const waste = blockedByWaste(state, structure);
     if (waste) return refuse(waste);
     const structures = state.structures.filter((s) => s !== structure);
-    if (!structures.some(isBank)) return refuse('Keep at least one Storage Yard');
+    // A hub can fill up with waste, so it cannot be the only place for Scrap.
+    if (!structures.some((s) => isBank(s) && storesOneGood(s))) return refuse('Keep at least one Storage Yard');
     const attached = state.corridors.filter((c) => c.from === id || c.to === id);
     const corridors = state.corridors.filter((c) => !attached.includes(c));
     const refund = sumAmounts(structure.paid, structure.stock, ...attached.map((c) => c.paid));
