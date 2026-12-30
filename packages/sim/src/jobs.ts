@@ -163,6 +163,14 @@ export function checkSides(state: SimState, id: number, change: Partial<Pick<Sit
   return blockedSide(state, id, siteOf, others.filter((j) => j.type === 'link'));
 }
 
+/** Why a building that gives to one other only (D37) gets no further corridor out. */
+export function outTaken(state: SimState, id: number, others: readonly Job[]): string | undefined {
+  const from = siteById(state, id, others);
+  if (!from || !structureDef(from.kind).singleOut) return undefined;
+  const taken = linksOf(state, others).find((l) => l.from === id);
+  return taken && `${at(from)} gives to one building only, now ${at(siteById(state, taken.to, others)!)}`;
+}
+
 /**
  * Reasons to refuse an order that would be fine later on. A job already in the queue is never
  * dropped for these: its corridor then shows what stops it.
@@ -174,6 +182,8 @@ export function checkOrder(state: SimState, job: Job, others: readonly Job[]): s
       const [site, good] = to.stores ? [to, to.stores] : [from, from.stores!];
       return `This ${nameOf(site)} stores only ${resourceDef(good).label}`;
     }
+    const taken = outTaken(state, job.from, others);
+    if (taken) return taken;
     const blocker = firstInTheWay(from.hex, to.hex, sitesOf(state, others));
     if (blocker) return `${nameOf(blocker)} is in the way`;
     return groundReason(state, from.hex, to.hex) ?? checkJobSides(state, job, others);
