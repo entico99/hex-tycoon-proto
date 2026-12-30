@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  captureBlueprint, clearances, deserialize, distance, FIXED_STEP_MS, funds, portsOf, resourceDef, roomFor,
+  captureBlueprint, clearances, deserialize, FIXED_STEP_MS, funds, portsOf, resourceDef, roomFor,
   serialize, stacksOf, structureById, structureDef, tick, UNIT,
 } from '../src/index.ts';
 import type { Command, ResourceId, SimState } from '../src/index.ts';
-import { base, link, ownAll, play, reasonFor, run, SEED, settle, turned, units } from './helpers.ts';
+import { base, link, ownAll, play, reasonFor, run, SEED, settle, turned, units, via } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const EAST = { q: 1, r: 0 };
@@ -186,7 +186,7 @@ test('it moves only while it is completely empty', () => {
   const empty = run(link(start, 2, 3), 5 * SECOND);
   const moved = settle(play(empty, move));
   expect(structureById(moved, 2)!.hex).toEqual(SOUTH);
-  expect(moved.corridors).toHaveLength(1);
+  expect(moved.corridors).toEqual([]); // the yard is out of reach there
 });
 
 test('while it is about to move, neither a corridor nor a refund puts anything into it', () => {
@@ -223,20 +223,15 @@ test('expansion leaves the Scrap reserve in it', () => {
   expect(units(s, 1, 'scrap')).toBe(30);
 });
 
-test('corridor rules hold for it: never placed on a corridor, and no corridor runs through it', () => {
-  const across = link(base(['yard', WEST, { metal: 200 }], ['yard', EAST, { metal: 1 }], ['hub', SOUTH]), 1, 2);
-  expect(reasonFor(across, { type: 'build', kind: 'hub', hex: HOME })).toMatch(/^Unlink /);
-  expect(reasonFor(across, { type: 'relocate', structure: 3, hex: HOME })).toMatch(/^Unlink /);
-  const apart = base(['yard', WEST, { metal: 200 }], ['yard', EAST, { metal: 1 }], ['hub', HOME]);
-  expect(reasonFor(apart, { type: 'link', from: 1, to: 2 })).toBe('Supply Depot is in the way');
-});
-
-test('water rules hold for it: it cannot stand there, and its corridors cannot cross', () => {
-  const [POND, BEYOND] = [{ q: -2, r: 1 }, { q: -3, r: 1 }];
-  const s = ownAll(base(['yard', NORTH, { metal: 200 }], ['hub', SOUTH_WEST], ['yard', BEYOND, { metal: 1 }]));
-  expect(distance(SOUTH_WEST, BEYOND)).toBe(2);
+test('a piece of a corridor holds its hex against it, and water does not carry it', () => {
+  const [POND, FREE] = [{ q: -2, r: 1 }, { q: 0, r: 0 }];
+  const s = settle(play(ownAll(base(['yard', NORTH, { metal: 200 }], ['hub', SOUTH_WEST], ['yard', EAST, { metal: 1 }])), via(2, [FREE], EAST)));
+  expect(s.corridors).toMatchObject([{ from: 2, to: 3 }]);
+  const taken = 'A corridor lies here. Remove that piece first';
+  expect(reasonFor(s, { type: 'build', kind: 'hub', hex: FREE })).toBe(taken);
+  expect(reasonFor(s, { type: 'relocate', structure: 2, hex: FREE })).toBe(taken);
   expect(reasonFor(s, { type: 'build', kind: 'hub', hex: POND })).toBe('Cannot stand on Water');
-  expect(reasonFor(s, { type: 'link', from: 2, to: 3 })).toBe('Corridors cannot cross Water (-2,1)');
+  expect(reasonFor(s, via(2, [POND], null))).toBe('Corridors cannot cross Water');
 });
 
 test('it survives a save', () => {

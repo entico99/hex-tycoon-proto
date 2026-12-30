@@ -160,7 +160,7 @@ export const STRUCTURES = [
     autoFrom: ['smelter'],
   },
   {
-    // Bundles starlight: no fuel, no waste and no corridors (D30).
+    // Bundles starlight: no fuel, no waste and no corridors (D30). It has a ring of its own, so it runs anywhere (D43).
     id: 'focus',
     label: 'Crystal Focus',
     cost: { metal: 15 },
@@ -168,7 +168,7 @@ export const STRUCTURES = [
     tech: 'power-network',
     slots: [],
     recipe: { consumes: {}, produces: {} },
-    power: { makes: 2000 },
+    power: { makes: 2000, range: 2 },
   },
   {
     id: 'pylon',

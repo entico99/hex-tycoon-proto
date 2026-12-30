@@ -27,10 +27,8 @@ export interface GameMap {
 /** Why a structure ran below full speed in the last tick. */
 export type StructureStatus =
   | 'idle' | 'packed' | 'running' | 'short-input' | 'output-full' | 'waste-full'
-  /** Neither the core nor a pylon reaches it. */
+  /** No power reaches it. Building there is always allowed. */
   | 'off-grid'
-  /** It makes power, but no grid is near to take it. */
-  | 'not-connected'
   /** Its grid makes too little. */
   | 'short-power'
   /** It makes power, and its grid does not use all of it. */
@@ -76,12 +74,31 @@ export interface Structure {
  */
 export type CorridorStatus = 'idle' | 'flowing' | 'limited' | 'blocked' | 'filtered';
 
-/** One-way link between two structures. Never holds cargo: flow is a rate (D7). It costs nothing (D41). */
+/**
+ * One hex of a longer corridor (D42). It takes in at one side and gives out at another, in
+ * DIRECTIONS order, and joins whatever fits beside them.
+ */
+export interface Piece {
+  readonly id: number;
+  readonly hex: Axial;
+  readonly in: number;
+  readonly out: number;
+  readonly channel: ChannelId;
+  /** Index in CORRIDOR_TIERS. The slowest piece sets the speed of a line. */
+  readonly tier: number;
+}
+
+/**
+ * One-way link between two structures: they stand side by side, or a line of pieces joins them. Never
+ * holds cargo: flow is a rate (D7). It costs nothing (D41).
+ */
 export interface Corridor {
   readonly id: number;
   readonly from: number;
   readonly to: number;
   readonly channel: ChannelId;
+  /** Ids of its pieces, from start to end. Empty between two bays side by side. It follows from where pieces lie. */
+  readonly pieces: readonly number[];
   /** Index in CORRIDOR_TIERS. */
   readonly tier: number;
   /** Telemetry from the last tick: milli-units per second. Nothing in the sim reads it. */
@@ -92,8 +109,8 @@ export interface Corridor {
 export type JobType = Job['type'];
 
 /**
- * One thing for a bot to do. A build job passes its id on to the structure, and a link job to the
- * corridor, so that jobs in a plan can refer to things that do not exist yet.
+ * One thing for a bot to do. A build job passes its id on to the structure, a lay job to the piece
+ * and a link job to the corridor, so that jobs in a plan can refer to things that do not exist yet.
  */
 export type Job = {
   readonly id: number;
@@ -114,7 +131,9 @@ export type Job = {
 } & (
   | { readonly type: 'scout' | 'signal' | 'claim'; readonly hex: Axial }
   | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind; readonly facing: number }
+  | { readonly type: 'lay'; readonly hex: Axial; readonly in: number; readonly out: number; readonly channel: ChannelId }
   | { readonly type: 'relocate'; readonly structure: number; readonly hex: Axial }
+  /** Only for two buildings side by side. */
   | {
       readonly type: 'link';
       readonly from: number;
@@ -151,6 +170,8 @@ export interface SimState {
   readonly ecology: EcologyField;
   /** In id order. */
   readonly structures: readonly Structure[];
+  /** Pieces of longer corridors, in id order. */
+  readonly pieces: readonly Piece[];
   /** In id order. */
   readonly corridors: readonly Corridor[];
   readonly bots: readonly Bot[];

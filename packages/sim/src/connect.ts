@@ -1,6 +1,7 @@
 import { linkGoods, storesOneGood } from './accepts.ts';
 import { DIRECTIONS, add, equals } from './hex.ts';
-import { openJobs, orderedJobs, siteById } from './jobs.ts';
+import { linesAt, openJobs, orderedJobs, siteById } from './jobs.ts';
+import type { JoinedLine } from './lines.ts';
 import { addJob, type JobOrder } from './orders.ts';
 import { isStorage, type Sited } from './ports.ts';
 import { resourceDef, type ResourceId } from './resources.ts';
@@ -32,6 +33,8 @@ export interface Connections {
   /** Why it cannot stand there. */
   readonly reason?: string;
   readonly links: readonly AutoLink[];
+  /** Lines of pieces that end here and join by themselves (D42). */
+  readonly lines: readonly JoinedLine[];
   readonly skipped: readonly SkippedNeighbor[];
 }
 
@@ -65,7 +68,7 @@ function neverAlone(from: Site, to: Site, channel: ChannelId): string | undefine
  */
 export function autoConnect(start: SimState, build: BuildOrder): Connections {
   const added = addJob(start, build);
-  if (typeof added === 'string') return { preview: null, reason: added, links: [], skipped: [] };
+  if (typeof added === 'string') return { preview: null, reason: added, links: [], lines: [], skipped: [] };
   let { state } = added;
   const { id } = added.job;
   const links: AutoLink[] = [];
@@ -104,7 +107,7 @@ export function autoConnect(start: SimState, build: BuildOrder): Connections {
     });
     if (!isLinked) skipped.push({ neighbor: neighbor.id, reason: reason ?? 'They have no goods for each other' });
   }
-  return { preview: state, links, skipped };
+  return { preview: state, links, lines: linesAt(state, id, jobsNow()), skipped };
 
   /** A yard that will fill with another good would never let this corridor run. */
   function otherGood(from: Sited & Site, to: Sited & Site, goods: readonly ResourceId[], jobs: readonly Job[]) {
@@ -119,6 +122,9 @@ export function autoConnect(start: SimState, build: BuildOrder): Connections {
 
 /** The rotation in which a new building gets the most corridors by itself. The first one of several. */
 export function bestRotation(state: SimState, build: BuildOrder): number {
-  const counts = DIRECTIONS.map((_, facing) => autoConnect(state, { ...build, facing }).links.length);
+  const counts = DIRECTIONS.map((_, facing) => {
+    const { links, lines } = autoConnect(state, { ...build, facing });
+    return links.length + lines.length;
+  });
   return counts.indexOf(Math.max(...counts));
 }

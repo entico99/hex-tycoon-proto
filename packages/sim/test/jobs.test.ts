@@ -113,12 +113,12 @@ test('tools need materials, and the last tier needs a technology', () => {
 
 // Queue
 
-test('a job that waits for land or a building does not hold up the others', () => {
-  const claim = { type: 'claim', hex: { q: 2, r: 0 } } as const;
-  let s = play(rich(), claim, build('yard', { q: 2, r: 0 }), { type: 'link', from: 1, to: 3 }, build('smelter', FREE));
-  s = play(s, { type: 'prioritize', job: 3 });
+test('a job that waits for land does not hold up the others', () => {
+  const claim = (q: number) => ({ type: 'claim', hex: { q, r: 0 } }) as const;
+  let s = play(rich(), claim(2), claim(3), { type: 'lay', hex: { q: 2, r: 0 }, in: 3, out: 0, channel: 'solids' }, build('smelter', FREE));
   s = play(s, { type: 'prioritize', job: 4 });
-  expect(s.jobs.map((j) => j.type)).toEqual(['link', 'build', 'claim', 'build']);
+  s = play(s, { type: 'prioritize', job: 3 });
+  expect(s.jobs.map((j) => j.type)).toEqual(['claim', 'lay', 'claim', 'build']);
   const started = run(s, 1);
   expect(started.bots[0]!.job).toMatchObject({ type: 'claim' });
   expect(started.jobs.map((j) => waitOf(started, j).type)).toEqual(['earlier-job', 'earlier-job', 'next']);
@@ -154,7 +154,7 @@ test('cancelling a job also drops what depended on it', () => {
     { type: 'claim', hex: { q: 2, r: 0 } },
     { type: 'claim', hex: { q: 3, r: 0 } },
     { ...build('smelter', { q: 2, r: 0 }), facing: 3 },
-    { type: 'link', from: 1, to: 4 },
+    { type: 'lay', hex: { q: 3, r: 0 }, in: 3, out: 0, channel: 'solids' },
     build('yard', FREE),
   );
   const left = play(s, { type: 'cancel', job: s.jobs[0]!.id });
@@ -191,6 +191,7 @@ test('a blueprint repeats a layout with its corridors, or nothing at all', () =>
   const blueprint = captureBlueprint(site, HOME, 1);
   expect(blueprint).toEqual({
     structures: [{ kind: 'yard', hex: HOME, facing: 0 }, { kind: 'smelter', hex: FREE, facing: 3 }],
+    pieces: [],
     links: [{ from: 1, to: 0, channel: 'solids' }],
   });
   const target = { q: 1, r: 0 }; // its west neighbour is HOME, which is taken
@@ -231,7 +232,7 @@ test('a plan of several hundred jobs stays fast', () => {
 
 // Moving a building
 
-test('moving keeps corridors and goods, and costs nothing, however long they get', () => {
+test('moving keeps goods and costs nothing, and bays that no longer meet come apart', () => {
   const start = play(rich(), build('yard', FREE), { type: 'link', from: 2, to: 1 });
   let s = settle(start);
   const moving = structureById(s, 2)!;
@@ -240,7 +241,7 @@ test('moving keeps corridors and goods, and costs nothing, however long they get
   expect(quoteJob(s, openJobs(play(s, order))[0]!, []).pays).toEqual({});
   s = settle(play(s, order));
   expect(structureById(s, 2)).toMatchObject({ hex: NEAR, paid: moving.paid });
-  expect(s.corridors).toHaveLength(1);
+  expect(s.corridors).toEqual([]);
   expect(funds(s).scrap).toBe(held);
   // Nothing was gained or lost on the way.
   expect(funds(play(s, { type: 'remove', structure: 2 })).scrap).toBe(200 * UNIT);
@@ -299,7 +300,7 @@ test('fleet: two bots never pull at the same corridor and building', () => {
   let s = settle(play(rich(), build('yard', FREE), build('yard', SCRAP)));
   s = { ...s, bots: [...s.bots, newBot(HOME)] };
   s = run(
-    play(s, { type: 'relocate', structure: 2, hex: NEAR }, { type: 'link', from: 2, to: 3 }), 1,
+    play(s, { type: 'relocate', structure: 2, hex: HOME }, { type: 'link', from: 2, to: 3 }), 1,
   );
   expect(s.bots.map((b) => (b.job as Job | null)?.type)).toEqual(['relocate', undefined]);
   s = settle(s);

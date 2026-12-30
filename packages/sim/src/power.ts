@@ -10,7 +10,7 @@ import { ORIGIN } from './world.ts';
  */
 export const CORE = { hex: ORIGIN, range: 1, makes: 2000 } as const;
 
-/** What hands on power to every hex within its range: the core, or a pylon. */
+/** What hands on power to every hex within its range: the core, a pylon or a Crystal Focus. */
 export interface PowerNode {
   readonly hex: Axial;
   readonly range: number;
@@ -25,7 +25,7 @@ export interface PowerGrid {
   readonly members: readonly Structure[];
 }
 
-/** How far a structure hands on power, in hexes. Zero for everything but pylons. */
+/** How far a structure hands on power, in hexes. Zero for everything but a pylon and a Crystal Focus. */
 export const powerRange = ({ kind }: Pick<Structure, 'kind'>): number => structureDef(kind).power?.range ?? 0;
 
 /** Nodes join by overhead wire if their rings can meet, so no hex ever lies in two grids. */
@@ -36,7 +36,7 @@ export const isWired = (a: PowerNode, b: PowerNode): boolean =>
 export const reaches = (nodes: readonly PowerNode[], hex: Axial): boolean =>
   nodes.some((n) => distance(n.hex, hex) <= n.range);
 
-/** The grids follow from the core and where the pylons stand, so nothing about them has to be saved. */
+/** The grids follow from the core and what stands where, so nothing about them has to be saved. */
 export function powerGrids(structures: readonly Structure[]): PowerGrid[] {
   let open: PowerNode[] = [
     CORE, ...structures.filter((s) => powerRange(s) > 0).map((s) => ({ hex: s.hex, range: powerRange(s) })),

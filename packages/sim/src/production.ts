@@ -1,5 +1,5 @@
 import { absorptionAt } from './ecology.ts';
-import { powerRange, sharePower } from './power.ts';
+import { sharePower } from './power.ts';
 import { entries, UNIT, type Amounts, type ResourceId } from './resources.ts';
 import type { Structure, StructureStatus } from './state.ts';
 import { structureDef } from './structures.ts';
@@ -78,9 +78,9 @@ export function runProduction(
     const plan = plans[i]!;
     const { power } = structureDef(s.kind);
     let { ms, status } = plan;
-    if (power && powerRange(s) === 0 && status !== 'packed') {
+    if (power && (power.makes || power.uses) && status !== 'packed') {
       ms = shared.get(s.id) ?? 0;
-      if (!shared.has(s.id)) status = power.makes ? 'not-connected' : 'off-grid';
+      if (!shared.has(s.id)) status = 'off-grid';
       else if (ms < plan.ms && power.makes) status = 'spare-power';
       // The tighter limit names the state, so a jam stays a jam in a shortage (D40).
       else if (ms < plan.ms && ms * dt <= plan.ms * plan.ms) status = 'short-power';

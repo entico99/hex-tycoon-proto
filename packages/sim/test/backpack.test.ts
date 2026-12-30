@@ -101,11 +101,11 @@ test('a yard that goes away while the bot is on its way is replaced by the next 
   expect(buildingAt(settle(gone), { q: 3, r: 0 })?.kind).toBe('yard');
 });
 
-test('the only yard can still be moved, and its longer corridor comes along for free', () => {
-  const s = link(ownAll(base(['yard', YARD, { scrap: 50 }], ['extractor', EAST])), 2, 1);
+test('the only yard can still be moved, for free, and its corridor stays behind', () => {
+  const s = play(ownAll(base(['yard', YARD, { scrap: 50 }], ['extractor', { q: 1, r: -1 }])), { type: 'link', from: 2, to: 1 });
   const moved = settle(play(s, { type: 'relocate', structure: 1, hex: { q: -2, r: 0 } }));
   expect(moved.structures[0]!.hex).toEqual({ q: -2, r: 0 });
-  expect(moved.corridors).toHaveLength(1);
+  expect(moved.corridors).toEqual([]);
   expect(moved.structures[0]!.paid).toEqual(s.structures[0]!.paid);
   expect(funds(moved).scrap).toBeGreaterThanOrEqual(50 * UNIT);
 });

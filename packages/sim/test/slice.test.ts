@@ -3,13 +3,13 @@ import {
   createInitialState, deserialize, ecologyAt, powerGrids, serialize, structureById, UNIT,
 } from '../src/index.ts';
 import type { SimState, StructureKind } from '../src/index.ts';
-import { networked, ownAll, play, reasonFor, run, SEED, settle } from './helpers.ts';
+import { networked, ownAll, play, reasonFor, run, SEED, settle, via } from './helpers.ts';
 
 /** Two scrap fields come with every region. */
 const SITES = {
   extractor: { q: 1, r: 0 }, second: { q: 0, r: 1 }, smelter: { q: 0, r: 0 }, depot: { q: -1, r: 0 },
-  focus: { q: 1, r: 1 }, pylon: { q: 0, r: 2 }, pump: { q: -1, r: 1 }, recycler: { q: -1, r: 2 },
-  wetland: { q: -2, r: 0 }, bin: { q: -1, r: 3 },
+  focus: { q: 2, r: 0 }, pylon: { q: 0, r: 2 }, pump: { q: -2, r: 3 }, recycler: { q: -1, r: 2 },
+  wetland: { q: -2, r: 4 }, bin: { q: -1, r: 3 },
 } as const;
 type Site = keyof typeof SITES;
 
@@ -21,8 +21,8 @@ function fiveChannels(): { state: SimState; id: (site: Site | 'yard') => number 
     structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, scrap: 200 * UNIT, metal: 60 * UNIT } })),
   };
   const kinds: Partial<Record<Site, StructureKind>> = { second: 'extractor', bin: 'yard' };
-  // The Grinder takes in from the south-east, the Recycler from the north.
-  const facings: Partial<Record<Site, number>> = { smelter: 5, recycler: 1 };
+  // The Grinder takes in from the east, the Recycler from the west.
+  const facings: Partial<Record<Site, number>> = { smelter: 5, recycler: 2 };
   const sites = Object.keys(SITES) as Site[];
   let state = settle(play(rich, ...sites.map((site) => (
     { type: 'build', kind: kinds[site] ?? (site as StructureKind), hex: SITES[site], facing: facings[site] ?? 0 } as const
@@ -30,10 +30,13 @@ function fiveChannels(): { state: SimState; id: (site: Site | 'yard') => number 
   const id = (site: Site | 'yard') =>
     site === 'yard' ? 1 : state.structures.find((s) => s.hex.q === SITES[site].q && s.hex.r === SITES[site].r)!.id;
   const links: [Site | 'yard', Site | 'yard'][] = [
-    ['extractor', 'smelter'], ['second', 'smelter'], ['smelter', 'depot'], ['smelter', 'recycler'],
+    ['extractor', 'smelter'], ['second', 'smelter'], ['smelter', 'depot'],
     ['pump', 'recycler'], ['pump', 'wetland'], ['yard', 'depot'], ['recycler', 'bin'],
   ];
-  state = settle(play(state, ...links.map(([from, to]) => ({ type: 'link', from: id(from), to: id(to) } as const))));
+  state = settle(play(
+    state, ...links.map(([from, to]) => ({ type: 'link', from: id(from), to: id(to) } as const)),
+    via(id('smelter'), [{ q: -1, r: 1 }], SITES.recycler, 'waste'),
+  ));
   return { state, id };
 }
 
