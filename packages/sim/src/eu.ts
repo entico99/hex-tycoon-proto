@@ -20,7 +20,7 @@ export interface EuValue {
  */
 export const EU_VALUES: readonly EuValue[] = [
   { resource: 'scrap', eu: 1, keep: 30 }, // enough for any first building
-  { resource: 'metal', eu: 5, heavyPercent: 50 },
+  { resource: 'metal', eu: 10, heavyPercent: 50 },
 ];
 
 /** Whole units a Storage Yard keeps back from depots and claims. */

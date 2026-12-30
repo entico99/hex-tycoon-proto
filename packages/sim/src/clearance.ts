@@ -1,7 +1,7 @@
 import { absorptionAt, ecologyAt } from './ecology.ts';
 import { entries, resourceDef, type ResourceId } from './resources.ts';
 import type { SimState, Structure } from './state.ts';
-import { structureDef } from './structures.ts';
+import { workDef } from './structures.ts';
 
 /** Something that must be gone before a structure can be removed (D14). */
 export interface Clearance {
@@ -18,7 +18,7 @@ export interface Clearance {
 
 /** What blocks the removal of a structure. Empty when it can go. */
 export function clearances(state: SimState, structure: Structure): Clearance[] {
-  const { slots, recipe, power } = structureDef(structure.kind);
+  const { slots, recipe, power } = workDef(structure.kind, state.techs);
   return slots.flatMap(({ resource, absorption = 0, blocksRemoval }): Clearance[] => {
     const amount = structure.stock[resource]!;
     if (!blocksRemoval || amount === 0) return [];

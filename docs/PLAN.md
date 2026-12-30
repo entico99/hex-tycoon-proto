@@ -88,18 +88,23 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] Step 1, PC controls: hover tooltips, a build bar, keys (rotate, cancel, pick a building, claim, pan, zoom), and faster drawing of large bases (D44)
 - [x] Step 2, drag to route: draw corridor pieces by dragging from a building or an open end. It gives the same order as clicking (D47)
 - [x] Step 3, lenses (D49): Power, Throughput and Blockers, with totals. Unpowered, power deficit, missing input, output full and waste full each have a mark of their own
-- [ ] Step 4, pace: steeper claims, the value of Components and three waste unlocks
+- [x] Step 4, pace (D51): steeper claims, Components worth 10 EU, and three waste unlocks paid from the EU bank
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
 - [ ] Marcin has played it for 30 to 60 minutes and approved it
 
-Steps 1 to 3 change no game rule, so the recorded value in `determinism.test.ts` stays the same.
+Steps 1 to 3 change no game rule, so the recorded value in `determinism.test.ts` stays the same. Step 4 changes it on purpose.
 
 Proposed limits on a base of 400 buildings at 1920 x 1080. Every step keeps them:
 
 - A game step with its panel takes at most 5 ms, and a redraw at most 8 ms.
 - Nothing is redrawn while nothing visible changes. Hover and drag previews never redraw the map.
 
-Still open, waiting for Marcin: what ends the slice (step 5), what pays for the waste unlocks (step 4), and how the game is packaged for Steam (after the slice).
+Built on two working assumptions that Marcin has not confirmed:
+
+- EU pay for the waste unlocks (step 4). The other option is Components from storage. The prices are in `TECHS`, and only the `research` command in `commands.ts` takes the payment.
+- Claiming a hex at distance 9 ends the slice (step 5, not built yet). The other option is 600 EU per minute for 5 minutes. West and north of the start the region ends 8 hexes out, so 34 of the 54 hexes at distance 9 exist. Step 5 has to say which way to go, or the region has to grow.
+
+Still open, waiting for Marcin: how the game is packaged for Steam (after the slice).
 
 ## List 2: Parking Lot (no code)
 
