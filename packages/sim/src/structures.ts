@@ -83,6 +83,11 @@ export const WASTE_ABSORPTION = 100;
 
 const HUB_SLOTS = 6;
 
+/** As many as a backpack has (D48). It still keeps to one good. */
+export const YARD_SLOTS = 4;
+
+const yardRoom = (good: ResourceId) => YARD_SLOTS * RESOURCES.find((r) => r.id === good)!.stack;
+
 /** Goods come in on one half and go out on the other. */
 const HALVES = ['in', 'in', 'in', 'out', 'out', 'out'] as const;
 
@@ -128,8 +133,8 @@ export const STRUCTURES = [
     cost: { scrap: 20 },
     buildTicks: 30,
     slots: [
-      { resource: 'scrap', capacity: 200, accepts: true, offers: true },
-      { resource: 'metal', capacity: 200, accepts: true, offers: true },
+      { resource: 'scrap', capacity: yardRoom('scrap'), accepts: true, offers: true },
+      { resource: 'metal', capacity: yardRoom('metal'), accepts: true, offers: true },
     ],
     bank: true,
     pickup: 'storage',
@@ -178,11 +183,11 @@ export const STRUCTURES = [
   },
   {
     // Bundles starlight: no fuel, no waste and no corridors (D30). It has a ring of its own, so it runs anywhere (D43).
+    // It is where all power starts, so it needs no discovery (D48).
     id: 'focus',
     label: 'Crystal Focus',
     cost: { metal: 15 },
     buildTicks: 40,
-    tech: 'power-network',
     slots: [],
     recipe: { consumes: {}, produces: {} },
     power: { makes: 2000, range: 2 },

@@ -8,7 +8,7 @@ import type { StructureKind } from './structures.ts';
 
 /** Jobs for the bots, paid when ordered. With `staged`, a job is only planned, and free, until `release`. */
 export type JobOrder = (
-  | { readonly type: 'scout' | 'signal' | 'claim' | 'gather'; readonly hex: Axial }
+  | { readonly type: 'scout' | 'signal' | 'claim' | 'gather' | 'grind'; readonly hex: Axial }
   | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind; readonly facing?: number }
   | { readonly type: 'relocate'; readonly structure: number; readonly hex: Axial }
   | { readonly type: 'lay'; readonly hex: Axial; readonly in: number; readonly out: number; readonly channel: ChannelId }

@@ -35,25 +35,22 @@ test('wires join pylons, and reach each building from the nearest one', () => {
   expect(powerWires([{ ...list[0]!, status: 'packed' }, at(3, 'pump', 6)])).toEqual([]);
 });
 
-test('the core has wires too, but none to a building on its own hex', () => {
-  const core = { q: 0, r: 0 };
-  expect(powerWires([at(1, 'pump', 0), at(2, 'pump', 1), at(3, 'pylon', 3)])).toEqual([
-    { from: core, to: { q: 3, r: 0 }, live: false, short: false },
-    { from: core, to: { q: 1, r: 0 }, live: false, short: false },
-  ]);
+test('without a Crystal Focus or a pylon there are no wires, wherever a building stands', () => {
+  expect(powerWires([at(1, 'pump', 0), at(2, 'pump', 1)])).toEqual([]);
+  expect(powerWires([at(1, 'pump', 0), at(2, 'focus', 1)])).toHaveLength(1);
 });
 
 test('a short grid marks its wires and slowed users, and no other grid', () => {
   const slowed = { wants: 1000, speed: 660, status: 'short-power' } as const;
   const list = [
     ...[at(1, 'pump', 0), at(2, 'pump', 1), at(3, 'pump', 0, 1)].map((s) => ({ ...s, ...slowed })),
-    at(4, 'pylon', 8), at(5, 'focus', 9), { ...at(6, 'pump', 7), wants: 1000, speed: 1000, status: 'running' as const },
+    at(9, 'focus', -1), at(4, 'pylon', 11), at(5, 'focus', 12), { ...at(6, 'pump', 10), wants: 1000, speed: 1000, status: 'running' as const },
   ];
   expect([...shortShares(list)]).toEqual([[1, 66], [2, 66], [3, 66]]);
-  expect(powerWires(list).map((w) => w.short)).toEqual([true, true, false, false]);
+  expect(powerWires(list).map((w) => w.short)).toEqual([true, true, true, false, false]);
   // A jam on a short grid keeps its state, and is marked as slowed too. One that no grid reaches is not.
-  const jam = { ...at(7, 'smelter', -1), wants: 200, speed: 130, status: 'waste-full' as const, venting: true };
-  const lost = { ...at(8, 'extractor', 4), status: 'off-grid' as const };
+  const jam = { ...at(7, 'smelter', -1, 1), wants: 200, speed: 130, status: 'waste-full' as const, venting: true };
+  const lost = { ...at(8, 'extractor', 5), status: 'off-grid' as const };
   expect([...shortShares([...list, jam, lost])].map(([id]) => id)).toEqual([1, 2, 3, 7]);
 });
 

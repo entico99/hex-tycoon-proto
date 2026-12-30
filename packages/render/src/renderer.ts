@@ -1,5 +1,5 @@
 import {
-  botStepTicks, canReadSignal, chunkHexes, CORE, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
+  botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
   isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, powerReports, resourceDef, structureDef, survey,
   canRotate, fixedSides, hasPorts, jobSite, openJobs, siteById, totalOf,
   type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
@@ -109,9 +109,6 @@ const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number]
   wetland: [[-0.46, 0.3], [-0.38, -0.02], [-0.26, 0.12], [-0.14, -0.34], [0, 0.08], [0.14, -0.34], [0.26, 0.12], [0.38, -0.02], [0.46, 0.3]],
   processor: [[-0.4, 0], [-0.2, -0.38], [0.2, -0.38], [0.4, 0], [0.2, 0.38], [-0.2, 0.38]],
 };
-
-const CORE_SHAPE: readonly Point[] = [[0, -0.2], [0.13, 0], [0, 0.2], [-0.13, 0]]
-  .map(([x, y]) => ({ x: x! * HEX_SIZE, y: y! * HEX_SIZE }));
 
 /** The middle of the edge toward DIRECTIONS[i], from the centre of a hex. */
 const edgeMiddle = (i: number): Point => {
@@ -487,7 +484,7 @@ export function createRenderer(
     ctx.fill();
   }
 
-  /** What the core, pylons and Crystal Focuses reach: all of them on the power lens or for a new building, else only the selected one. */
+  /** What pylons and Crystal Focuses reach: all of them on the power lens or for a new building, else only the selected one. */
   function drawRings({ structures, map }: SimState, px: number) {
     for (const report of powerReports(structures)) {
       const nodes = report.grid.nodes
@@ -517,20 +514,6 @@ export function createRenderer(
       }
     }
     ctx.stroke();
-  }
-
-  /** The core lies in the ground, at the top of its hex, so a building there does not hide it. */
-  function drawCore(px: number) {
-    const { x, y } = hexToWorld(CORE.hex);
-    const top = y - HEX_SIZE * 0.72;
-    ctx.globalAlpha = lens === null || lens === 'power' ? 1 : FADED;
-    tracePolygon({ x, y: top }, CORE_SHAPE);
-    ctx.fillStyle = theme.power;
-    ctx.strokeStyle = theme.structureOutline;
-    ctx.lineWidth = 1.5 * px;
-    ctx.fill();
-    ctx.stroke();
-    ctx.globalAlpha = 1;
   }
 
   /** Overhead wires hang a little, so they never look like a corridor. */
@@ -990,7 +973,6 @@ export function createRenderer(
     drawPieces(state, px);
     drawCorridors(state, px);
     drawWires(state, px);
-    drawCore(px);
     // Under the structures, so its legs show around the one it stands on.
     botsAt.forEach((at, i) => drawBot(at, detail, isLoaded(current.bots[i])));
     drawStructures(state, detail);

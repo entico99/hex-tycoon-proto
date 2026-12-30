@@ -3,7 +3,7 @@ import {
   applyCommand, autoConnect, captureBlueprint, deserialize, serialize, bestRotation, buildingAt, DIRECTIONS, fixedSides, funds, portsOf, structureById, UNIT, wrongEnd,
 } from '../src/index.ts';
 import type { Axial, Command, PortWay, SimState, StructureKind } from '../src/index.ts';
-import { base, link, ownAll, play, reasonFor, run, SEED, settle, turned, units, via } from './helpers.ts';
+import { base, link, lit, ownAll, play, reasonFor, run, SEED, settle, turned, units, via } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const [EAST, NORTH_EAST, NORTH_WEST, WEST, SOUTH_WEST, SOUTH_EAST] = DIRECTIONS as [Axial, Axial, Axial, Axial, Axial, Axial];
@@ -51,9 +51,9 @@ test('turning a building is free and at once, and names the corridor that stops 
   expect(reasonFor(ordered, rotate(2, 1))).toBe('Storage Yard (1,0) → Grinder (0,0) would not fit its sides. Cancel that link first');
 });
 
-test('a move to a wrong side takes the link apart, and to one that fits keeps it', () => {
+test('a move to a wrong side is refused, and one to a side that fits keeps the link', () => {
   const s = link(base(['yard', { q: 1, r: -1 }, { scrap: 50 }], ['smelter', HOME]), 1, 2);
-  expect(settle(play(s, { type: 'relocate', structure: 1, hex: WEST })).corridors).toEqual([]);
+  expect(reasonFor(s, { type: 'relocate', structure: 1, hex: WEST })).toBe('It would break Storage Yard (1,-1) → Grinder (0,0). Unlink it first');
   expect(settle(play(s, { type: 'relocate', structure: 1, hex: EAST })).corridors).toHaveLength(1);
 });
 
@@ -224,7 +224,7 @@ test('a price that is too high builds nothing, and corridors add nothing to it',
 });
 
 test('an ordered neighbour gets a corridor, a planned one only in a plan', () => {
-  const s = base(['yard', NORTH_EAST, { scrap: 100 }]);
+  const s = lit(base(['yard', NORTH_EAST, { scrap: 100 }]));
   const extractor = { type: 'build', kind: 'extractor', hex: EAST } as const;
   expect(connections(play(s, extractor), 'smelter', HOME).links).toHaveLength(2);
   const plan = play(s, { ...extractor, staged: true });
@@ -297,7 +297,7 @@ test('an Exploration Depot takes Components from a Grinder beside it, whichever 
 });
 
 test('an older save keeps the corridors that an Extractor has too many of, but a copy gets only one', () => {
-  const s = link(base(['extractor', EAST], ['yard', { q: 1, r: -1 }], ['smelter', HOME]), 1, 2);
+  const s = link(lit(base(['extractor', EAST], ['yard', { q: 1, r: -1 }], ['smelter', HOME]), { q: -1, r: 1 }), 1, 2);
   const extra = { ...s.corridors[0]!, id: s.nextId, to: 3 };
   const old: SimState = { ...s, nextId: s.nextId + 1, corridors: [...s.corridors, extra] };
   const loaded = deserialize(serialize(old, SEED)).state;

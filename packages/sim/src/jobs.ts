@@ -2,10 +2,10 @@ import { blockedByGoods, linkGoods, type Keeps } from './accepts.ts';
 import type { ChannelId } from './channels.ts';
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
-import { isPackFull } from './backpack.ts';
+import { hasNoRoom, isPackFull, packBeside } from './backpack.ts';
 import { credit } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
-import { JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
+import { BY_HAND, HAND_GRIND, JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
 import {
   hasBothEnds, hexAfter, hexBefore, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
@@ -21,7 +21,7 @@ import { scoutRange } from './recon.ts';
 import {
   homeFor, missingGoods, planSources, putBack, reservedAt, SOURCE_UNAVAILABLE, takeOut, type LeftOut, type Sourcing,
 } from './sourcing.ts';
-import type { Corridor, Job, JobType, Piece, SimState, Source, Structure } from './state.ts';
+import type { Bot, Corridor, Job, JobType, Piece, SimState, Source, Structure } from './state.ts';
 import { structureDef, type PortWay, type StructureKind } from './structures.ts';
 import { terrainDef } from './terrain.ts';
 import { discover, techDef, type TechId } from './techs.ts';
@@ -304,18 +304,25 @@ function cutSources(state: SimState, job: Job, others: readonly Job[]): Source[]
   });
 }
 
-/** A bot has nowhere to put what it would gather (D45). One on its way to storage has. */
-const checkPack = (state: SimState, job: Job): string | undefined =>
-  job.type === 'gather' && state.bots.every((b) => isPackFull(b.cargo, gatherYield(state, job)) && !homeFor(state, b))
-    ? 'The backpack is full and no storage has room' : undefined;
+/** No bot has slots for what it would fetch, or for what it would make (D45, D48). One that can still put something away has. */
+const checkPack = (state: SimState, job: Job): string | undefined => {
+  const waiting = { ...job, carried: {}, sources: job.sources.filter((s) => s.from !== null) };
+  const beside = (b: Bot) => packBeside({ ...state, jobs: state.jobs.filter((j) => j.id !== job.id) }, b);
+  const made = handYield(state, job);
+  const own = sumAmounts(...job.sources.filter((s) => s.from === null).map((s) => ({ [s.resource]: s.amount })));
+  const isStuck = (b: Bot) =>
+    (entries(made).length > 0 && isPackFull(beside(b), made)) ||
+    (entries(own).length === 0 && hasNoRoom(waiting, beside(b)));
+  return state.bots.every((b) => isStuck(b) && !homeFor(state, b)) ? 'The backpack is full and no storage has room' : undefined;
+};
 
 /** Everything that keeps a job from starting, apart from the order of the queue. */
 const checkStart = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>
   checkJob(state, job, others) ?? checkSources(state, job, others) ?? checkPath(state, job, others) ?? checkPack(state, job);
 
-/** Micro-units that a bot gathers by hand in one job. */
-export const gatherYield = ({ map }: SimState, job: Job): Amounts =>
-  scaleAmounts((job.type === 'gather' && terrainAt(map, job.hex)?.byHand) || FREE, UNIT);
+/** Micro-units that a bot gathers or makes by hand in one job. They go into its backpack. */
+export const handYield = ({ map }: SimState, job: Job): Amounts =>
+  scaleAmounts((job.type === 'gather' ? terrainAt(map, job.hex)?.byHand : job.type === 'grind' ? HAND_GRIND.makes : undefined) ?? FREE, UNIT);
 
 /**
  * Reasons to refuse an order that would be fine later on. A job already in the queue is never
@@ -324,9 +331,27 @@ export const gatherYield = ({ map }: SimState, job: Job): Amounts =>
 export function checkOrder(state: SimState, job: Job, others: readonly Job[]): string | undefined {
   const path = checkPath(state, job, others);
   if (path) return path;
+  if (job.type === 'relocate') return brokenByMove(state, job, others);
   if (job.type !== 'link') return undefined;
   const [from, to] = [siteById(state, job.from, others)!, siteById(state, job.to, others)!];
   return goodsReason(from, to, job.channel) ?? outTaken(state, job.from, others) ?? checkJobSides(state, job, others);
+}
+
+/**
+ * The first corridor that a move would break, as a reason (Q2-B, D48). Bays that meet at the new
+ * place as they do now are fine. A line of pieces stays where it is, so it always holds a building.
+ */
+function brokenByMove(state: SimState, job: JobOf<'relocate'>, others: readonly Job[]): string | undefined {
+  const links = linksOf(state, others);
+  const siteNow = (id: number) => siteById(state, id, others)!;
+  const siteThen = (id: number): Sited => (id === job.structure ? { ...siteNow(id), hex: job.hex } : siteNow(id));
+  const broken = links.find((l) => {
+    if (l.from !== job.structure && l.to !== job.structure) return false;
+    const [from, to] = [siteThen(l.from), siteThen(l.to)];
+    return (l.pieces?.length ?? 0) > 0 || distance(from.hex, to.hex) !== 1 || wrongEnd(from, to, links) !== undefined;
+  });
+  return broken && `It would break ${at(siteNow(broken.from))} → ${at(siteNow(broken.to))}. ${
+    state.corridors.includes(broken as Corridor) ? 'Unlink it' : 'Cancel that link'} first`;
 }
 
 const willBeClaimed = (state: SimState, hex: Axial, others: readonly Job[]): boolean =>
@@ -496,7 +521,7 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     site: (_, { hex }) => hex,
     cost: () => FREE,
     ticks: (state, job) => structureDef(structureById(state, job.structure)!.kind).buildTicks,
-    // Its corridors stay behind (D42). Only bays that meet as they did stay joined.
+    // An order that would break a corridor is refused (Q2-B). One that came later is left behind here.
     finish(state, { structure: id, hex }) {
       const structures = state.structures.map((s) => (s.id === id ? { ...s, hex } : s));
       const siteOf = (n: number) => structures.find((s) => s.id === n)!;
@@ -581,6 +606,16 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     site: (_, { hex }) => hex,
     cost: () => FREE,
     ticks: () => JOB_BASE_TICKS.gather,
+    finish: (state) => state,
+  },
+
+  // It uses up its price. What it makes goes the same way as what is gathered.
+  grind: {
+    check: (state, { hex }, others) =>
+      !inMap(state.map, hex) ? 'Outside the region' : willBeClaimed(state, hex, others) ? undefined : 'Claim this hex first',
+    site: (_, { hex }) => hex,
+    cost: () => HAND_GRIND.takes,
+    ticks: () => JOB_BASE_TICKS.grind,
     finish: (state) => state,
   },
 
@@ -734,7 +769,7 @@ export function payForJob(state: SimState, { id }: Job, { pays, fromBank, source
 
 /** Ticks of work once the bot is there, with today's tools. */
 export const jobTicks = (state: SimState, job: Job, others = openJobs(state)): number =>
-  toolTicks(ruleFor(job).ticks(state, job, others), JOB_PERCENT[job.type], state.tooling);
+  toolTicks(ruleFor(job).ticks(state, job, others), JOB_PERCENT[job.type], BY_HAND.includes(job.type) ? 0 : state.tooling);
 
 /**
  * Opens every ordered link whose two buildings stand side by side, at once and without a bot (D41).

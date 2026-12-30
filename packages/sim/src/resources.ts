@@ -10,8 +10,8 @@ export const UNIT = 1_000_000;
  * What structures hold and corridors carry. Each resource travels on one channel. Power is not
  * here: it is never held or carried, only shared within a grid (D25).
  *
- * `stack` is how many whole units share one slot of a Supply Depot (D32). Bulky goods have small
- * stacks. The numbers are placeholders.
+ * `stack` is how many whole units share one slot, in a backpack, a Storage Yard or a Supply Depot
+ * (D32, D48). Bulky goods have small stacks. The numbers are placeholders.
  */
 export const RESOURCES = [
   { id: 'scrap', label: 'Scrap', channel: 'solids', stack: 50 },

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { deserialize, funds, refusedGoods, serialize, structureById, UNIT,
 } from '../src/index.ts';
 import type { Command, ResourceId, SimState } from '../src/index.ts';
-import { banked, base, link, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
+import { banked, base as unlit, lit, litBase as base, link, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -60,7 +60,7 @@ test('a refund goes to the yard for that good, and is never lost without one', (
   const two = paid(base(['yard', YARD, { metal: 5 }], ['yard', HOME, { scrap: 5 }], ['smelter', WEST]));
   expect(units(play(two, { type: 'remove', structure: 3 }), 2, 'scrap')).toBe(35);
 
-  const only = paid(base(['yard', YARD, { metal: 5 }], ['smelter', WEST]));
+  const only = paid(unlit(['yard', YARD, { metal: 5 }], ['smelter', WEST]));
   const s = play(only, { type: 'remove', structure: 2 });
   expect(funds(s)).toEqual({ scrap: 30 * UNIT, metal: 5 * UNIT });
   expect(stores(s, 1)).toBe('metal');
@@ -80,9 +80,9 @@ test('clearing waste takes Components only, so little Scrap never holds it up', 
 });
 
 test('what a yard stores survives a save', () => {
-  const s = run(link(play(base(['extractor', EAST], ['yard', HOME], ['yard', WEST]), assign(3, 'metal')), 1, 2), 20);
+  const s = run(link(play(lit(unlit(['extractor', EAST], ['yard', HOME], ['yard', WEST]), YARD), assign(3, 'metal')), 1, 2), 20);
   const { state } = deserialize(serialize(s, SEED));
   expect(state).toEqual(s);
-  expect(state.structures.map((x) => x.stores)).toEqual([null, 'scrap', 'metal']);
+  expect(state.structures.map((x) => x.stores)).toEqual([null, 'scrap', 'metal', null]);
   expect(run(state, 200)).toEqual(run(s, 200));
 });

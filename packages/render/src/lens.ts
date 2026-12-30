@@ -45,7 +45,7 @@ export function powerWires(structures: readonly Structure[]): Wire[] {
         const nearest = nodes.reduce((best, n) => (distance(n.hex, m.hex) < distance(best.hex, m.hex) ? n : best));
         return { from: nearest.hex, to: m.hex, live, short };
       }),
-    ].filter(({ from, to }) => !equals(from, to)); // on the core itself
+    ].filter(({ from, to }) => !equals(from, to)); // on the node itself
   });
 }
 

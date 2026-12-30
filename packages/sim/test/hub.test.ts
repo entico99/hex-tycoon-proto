@@ -4,7 +4,7 @@ import {
   serialize, stacksOf, structureById, structureDef, tick, UNIT,
 } from '../src/index.ts';
 import type { Command, ResourceId, SimState } from '../src/index.ts';
-import { base, link, ownAll, play, reasonFor, run, SEED, settle, turned, units, via } from './helpers.ts';
+import { base as unlit, lit, litBase as base, link, ownAll, play, reasonFor, run, SEED, settle, turned, units, via } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const EAST = { q: 1, r: 0 };
@@ -114,7 +114,7 @@ test('a link says which channel it is for, and a pair can have one for goods and
 
 test('one depot serves a whole Grinder loop: Scrap out, Components and waste back', () => {
   // The Grinder gives out to the east. Its south-east side, right next to that, takes in.
-  const start = turned(base(['yard', NORTH, { scrap: 100 }], ['smelter', WEST], ['hub', HOME, { scrap: 100 }]), 2, 3);
+  const start = turned(lit(unlit(['yard', NORTH, { scrap: 100 }], ['smelter', WEST], ['hub', HOME, { scrap: 100 }]), { q: -2, r: 1 }), 2, 3);
   const orders: Command[] = [
     { type: 'link', from: 2, to: 3, channel: 'solids' }, { type: 'link', from: 3, to: 2, channel: 'solids' },
     { type: 'link', from: 2, to: 3, channel: 'waste' },
@@ -184,9 +184,10 @@ test('it moves only while it is completely empty', () => {
   };
   expect(reasonFor(crumb, move)).toBe('Must be empty first. Still holds under 1 Components');
   const empty = run(link(start, 2, 3), 5 * SECOND);
-  const moved = settle(play(empty, move));
+  // The yard is out of reach there.
+  expect(reasonFor(empty, move)).toBe('It would break Supply Depot (0,0) → Storage Yard (-1,0). Unlink it first');
+  const moved = settle(play(empty, { type: 'unlink', corridor: empty.corridors[0]!.id }, move));
   expect(structureById(moved, 2)!.hex).toEqual(SOUTH);
-  expect(moved.corridors).toEqual([]); // the yard is out of reach there
 });
 
 test('while it is about to move, neither a corridor nor a refund puts anything into it', () => {
@@ -235,7 +236,7 @@ test('a piece of a corridor holds its hex against it, and water does not carry i
 });
 
 test('it survives a save', () => {
-  const start = base(['hub', HOME, { metal: 120 }], ['extractor', EAST], ['smelter', WEST, { slag: 20 }]);
+  const start = unlit(['hub', HOME, { metal: 120 }], ['extractor', EAST], ['smelter', WEST, { slag: 20 }]);
   const s = run(waste(link(start, 2, 1), 3, 1), 50);
   const { state } = deserialize(serialize(s, SEED));
   expect(state).toEqual(s);
