@@ -123,6 +123,8 @@ function powerItem(state: SimState): StockItem[] {
   const members = reports.filter((r) => r.grid.members.length > 0);
   const offGrid = state.structures.filter((s) => s.status === 'off-grid').length;
   if (members.length + offGrid === 0) return [];
+  // Before the first Crystal Focus there is no grid at all (D48).
+  if (reports.length === 0) return [{ label: '⚠ Power', value: `none, ${offGrid} out of reach`, warns: true, wide: true }];
   const inUse = members.length > 0 ? members : reports;
   const spare = (r: GridReport) => r.supply - r.demand;
   const { supply, demand, efficiency } = inUse.reduce((worst, r) =>

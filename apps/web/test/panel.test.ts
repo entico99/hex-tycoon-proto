@@ -1,5 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import {
-  applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState,
+  applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { lit, opened } from '../../../packages/sim/test/helpers.ts';
@@ -479,6 +480,26 @@ test('a building out of reach is a warning of its own in the stock bar', () => {
   const s = tick(lit(factory([['extractor', 1, 0], ['smelter', -1, -1, { scrap: 20 }]], [])), 100, SEED);
   expect(stockItems(s).at(-1)).toEqual({ label: '⚠ Power', value: '2.0 / 1.0 needed, 1 out of reach', warns: true, wide: true });
   expect(describePanel(s, at(-1, -1)).view!.lines[0]).toBe('No power reaches it (0% speed)');
+});
+
+test('a building that uses power before there is any grid is a warning, not an error (D48)', () => {
+  const s = tick(factory([['extractor', 1, 0], ['smelter', -1, 0]], []), 100, SEED);
+  expect(stockItems(s).at(-1)).toEqual({ label: '⚠ Power', value: 'none, 2 out of reach', warns: true, wide: true });
+});
+
+test('every older save shows its stock, Jobs and "New game…" from the first moment on', () => {
+  const fixtures = new URL('../../../packages/sim/test/fixtures/', import.meta.url);
+  const files = readdirSync(fixtures).filter((f) => /^save-v\d+\.json$/.test(f));
+  expect(files.length).toBeGreaterThan(10);
+  for (const file of files) {
+    let { state, seed } = deserialize(readFileSync(new URL(file, fixtures), 'utf8'));
+    for (let i = 0; i < 50; i++) {
+      expect(stockItems(state).length, file).toBeGreaterThan(0);
+      const { actions } = describePanel(state, { ...NO_FOCUS, jobs: true }).view!;
+      expect(actions.at(-1)!.label, file).toBe('New game…');
+      state = tick(state, 100, seed);
+    }
+  }
 });
 
 test('the stock bar shows the tightest grid, and a grid without supply reads as stopped', () => {
