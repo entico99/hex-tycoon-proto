@@ -11,6 +11,7 @@ import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './
 import { describeHover } from './hover.ts';
 import { attachKeys } from './keys.ts';
 import { startLoop } from './loop.ts';
+import { describeRoute, dragRoute, routeOrder, startRoute, type Route } from './route.ts';
 import {
   asPlanned, buildItems, describePanel, discoveryNote, LENSES, modeTargets, moveGhost, NO_FOCUS, placeMode, rotateAt, seeksPower, shownState,
   stockItems, tapMode, type Focus, type Mode, type Panel,
@@ -42,8 +43,10 @@ let hover: { readonly hex: Axial; readonly at: { readonly x: number; readonly y:
 /** Where the last building was ordered. Until the mouse moves on, it is no reason to refuse the next one. */
 let justPlaced: Axial | null = null;
 let tooltip: TooltipView | null = null;
+/** The corridor that the mouse is dragging, until it is let go or cancelled. */
+let route: (Route & { readonly wasOn: boolean }) | null = null;
 
-const renderer = createRenderer(canvas, { onTap, onHover, onCancel: goBack });
+const renderer = createRenderer(canvas, { onTap, onHover, onCancel: goBack, onGrab, onDrag, onDrop });
 
 const hud = createHud(hudRoot, {
   onSave() {
@@ -143,6 +146,41 @@ attachKeys((action) => {
   }
 }, (dx, dy) => renderer.panBy(dx, dy));
 
+function onGrab(hex: Axial): boolean {
+  const mode = startRoute(state, focus.mode, hex);
+  if (!mode) return false;
+  const wasOn = focus.mode !== null;
+  route = { mode, wasOn };
+  focus = { ...NO_FOCUS, hex: wasOn ? focus.hex : hex, mode };
+  refresh();
+  return true;
+}
+
+function onDrag(hex: Axial, at: { x: number; y: number }) {
+  const isSame = hover !== null && equals(hex, hover.hex);
+  hover = { hex, at };
+  if (!route) return isSame ? hud.setTooltip(tooltip, at) : showHover();
+  if (isSame) return hud.setTooltip(tooltip, at);
+  route = { ...dragRoute(state, route.mode, hex, planning), wasOn: route.wasOn };
+  focus = { ...focus, mode: route.mode };
+  refresh();
+}
+
+/** Lets go of a corridor. At a building it is ordered. On a free hex it stays drawn, to go on from there. */
+function onDrop(isDone: boolean) {
+  if (!route) return;
+  const { mode, problem, wasOn } = route;
+  route = null;
+  const { end, ...open } = mode;
+  const order = isDone && end ? routeOrder(state, mode, planning) : undefined;
+  if (order && run(order)) focus = NO_FOCUS;
+  else {
+    if (isDone && problem) hud.notify(problem);
+    focus = open.hexes?.length || wasOn ? { ...focus, mode: open } : NO_FOCUS;
+  }
+  refresh();
+}
+
 const isFollowing = (mode: Mode | null) => mode?.type === 'place' && mode.follows === true;
 
 function onHover(hex: Axial | null, at: { x: number; y: number }) {
@@ -159,6 +197,8 @@ function onHover(hex: Axial | null, at: { x: number; y: number }) {
 
 /** The tooltip and the outline of the hex under the mouse. */
 function showHover() {
+  // Where a drag would draw a corridor instead of moving the map.
+  canvas.style.cursor = route || (hover && startRoute(state, focus.mode, hover.hex)) ? 'crosshair' : '';
   if (!hover) {
     tooltip = null;
     renderer.setHover(null);
@@ -166,7 +206,8 @@ function showHover() {
   }
   const { hex, at } = hover;
   const isPlaced = justPlaced !== null && equals(justPlaced, hex);
-  const info = describeHover(state, isPlaced ? null : focus.mode, hex, planning);
+  const info = route ? describeRoute(state, route, hex, planning)
+    : describeHover(state, isPlaced ? null : focus.mode, hex, planning);
   // The panel of this hex says it already.
   const isOpen = !focus.mode && focus.hex !== null && equals(focus.hex, hex);
   tooltip = isOpen ? null : info.tooltip;
@@ -227,20 +268,22 @@ function isAlive(mode: Mode): boolean {
 /** Shows the current state. The renderer and the HUD skip whatever has not changed. */
 function refresh() {
   if (focus.mode && !isAlive(focus.mode)) focus = NO_FOCUS;
+  if (focus.mode?.type !== 'link') route = null;
   panel = describePanel(state, focus, planning);
   const { channel, label } = LENSES[lens]!;
   hud.setLens(label, channel !== null);
   renderer.setLens(channel, driftOf(seed));
   const shown = shownState(state, focus, planning);
   // Ghosts of buildings and pieces have a layer of their own, so moving one never redraws the map.
-  const isGhost = focus.mode?.type === 'place' || focus.mode?.type === 'piece';
-  renderer.setState(isGhost ? state : shown);
+  const isGhost = focus.mode?.type === 'place' || focus.mode?.type === 'piece' || focus.mode?.type === 'link';
+  // A line can turn the piece that it goes on from, and that one lies on the map.
+  renderer.setState(!isGhost ? shown : focus.mode?.type === 'link' ? { ...state, pieces: shown.pieces } : state);
   renderer.setGhost(isGhost && shown !== state && !(justPlaced && focus.mode?.type === 'place' && equals(focus.mode.hex, justPlaced)) ? shown : null, state.nextId);
   const claiming = focus.mode?.type === 'claim';
   renderer.setSelection({
     hex: panel.view ? focus.hex : null,
     // While claiming, the prices on the map show where a tap works.
-    targets: focus.mode && !claiming ? modeTargets(state, focus.mode, planning) : [],
+    targets: focus.mode && !claiming && !route ? modeTargets(state, focus.mode, planning) : [],
     claiming,
     rings: seeksPower(state, focus.mode),
   });

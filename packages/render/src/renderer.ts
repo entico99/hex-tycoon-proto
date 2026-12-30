@@ -177,6 +177,11 @@ export interface MapEvents {
   onHover(hex: Axial | null, at: Point): void;
   /** Right click. */
   onCancel(): void;
+  /** A drag with the left button of a mouse begins on this hex. True takes it, so that the map stays where it is. */
+  onGrab(hex: Axial): boolean;
+  /** The hex under the mouse during a drag that was taken. */
+  onDrag(hex: Axial, at: Point): void;
+  onDrop(isDone: boolean): void;
 }
 
 export interface Renderer {
@@ -290,8 +295,10 @@ export function createRenderer(
   const invalidateOverlay = () => {
     overlayFrame ||= requestAnimationFrame(drawOverlay);
   };
+  const hexUnder = (point: Point) => worldToHex(screenToWorld(camera, view, point));
+  let isDragging = false;
   const reportHover = () => {
-    if (pointer) events.onHover(worldToHex(screenToWorld(camera, view, pointer)), pointer);
+    if (pointer) events[isDragging ? 'onDrag' : 'onHover'](hexUnder(pointer), pointer);
   };
   const setCamera = (next: Camera) => {
     camera = next;
@@ -1004,7 +1011,7 @@ export function createRenderer(
   const detachInput = attachCameraInput(canvas, {
     onPan: (dx, dy) => setCamera(pan(camera, dx, dy)),
     onZoom: (anchor, factor) => setCamera(zoomAt(camera, view, anchor, factor)),
-    onTap: (point) => events.onTap(worldToHex(screenToWorld(camera, view, point))),
+    onTap: (point) => events.onTap(hexUnder(point)),
     onHover(point) {
       const last = pointer;
       pointer = point;
@@ -1012,6 +1019,15 @@ export function createRenderer(
       else if (last) events.onHover(null, last);
     },
     onCancel: () => events.onCancel(),
+    onGrab: (point) => (isDragging = events.onGrab(hexUnder(point))),
+    onDrag(point) {
+      pointer = point;
+      reportHover();
+    },
+    onDrop(isDone) {
+      isDragging = false;
+      events.onDrop(isDone);
+    },
   });
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);

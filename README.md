@@ -25,6 +25,7 @@ npm run open:android  # or open:ios
 | R, Shift+R | Rotate the ghost, or what is under the mouse |
 | Esc, right click | Back |
 | C | Claim land |
+| Drag from a building or an open corridor | Draw a corridor, let go at a building to order it |
 | WASD, arrows, left or middle drag | Move the map |
 | Q, E, wheel | Zoom |
 

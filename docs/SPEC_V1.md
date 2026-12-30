@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D44 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33, D35 to D44 and D46 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -413,6 +413,17 @@ Step 1 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule. T
 - Keys: 1 to 9, 0 and - pick a building, R and Shift+R rotate, Esc or right click goes back, C claims, WASD or arrows move the map, Q and E zoom. The middle button drags the map too.
 - R turns the ghost, or else the building or piece under the mouse. It passes over rotations that a corridor rules out, like the button.
 - Hover and ghosts of buildings are drawn on a canvas above the map, so moving them never redraws it.
+
+### D46. Drag to route
+
+Step 2 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule: a drag gives the same order as clicking hex after hex (D42). The details are Claude's choice.
+
+- A drag with the left button that starts on a building that gives something, or on the last piece of an open corridor, draws a corridor. The cursor shows a cross there. Any other drag moves the map, and so do the middle button and the keys.
+- The corridor follows the mouse. Where the mouse skips hexes or passes something in the way, it takes the shortest free way over claimed land. Going back over it takes it back.
+- Letting go at a building or another corridor orders it. Letting go on a free hex keeps it drawn, to go on by another drag or by clicks, or to build as it is. Esc or a right click drops it.
+- Where it cannot go, the tooltip says why, and the corridor stays as it was.
+- A building that gives several kinds of goods uses the first kind that fits at the end. "Link Waste to…" picks one beforehand.
+- `pieceWay` in the sim finds the way. `route.ts` in the web app turns the drag into the drawing.
 
 ## Rules and numbers
 

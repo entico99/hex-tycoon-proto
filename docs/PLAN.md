@@ -83,7 +83,7 @@ Marcin decided on 2026-12-30: the game is PC first, for desktop and Steam. The n
 One pull request each, in this order. Step 1 starts after the corridor pieces are merged.
 
 - [x] Step 1, PC controls: hover tooltips, a build bar, keys (rotate, cancel, pick a building, claim, pan, zoom), and faster drawing of large bases (D44)
-- [ ] Step 2, drag to route: draw corridor pieces by dragging from a building or an open end. It gives the same order as clicking
+- [x] Step 2, drag to route: draw corridor pieces by dragging from a building or an open end. It gives the same order as clicking (D46)
 - [ ] Step 3, lenses: Power, Throughput and Blockers, with totals. Unpowered, power deficit, missing input, output full and waste full each have a mark of their own
 - [ ] Step 4, pace: steeper claims, the value of Components and three waste unlocks
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
