@@ -18,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 19;
+export const SAVE_VERSION = 20;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -457,6 +457,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   },
   // The core of the crash site gives no power any more (D48). `deserialize` pays for a Crystal Focus instead.
   18: (save) => save,
+  // The order to unload the robot is new (D50). Nothing in older saves changes.
+  19: (save) => save,
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -588,6 +590,7 @@ const JOB_FIELDS: Readonly<
   lay: ({ hex, in: takes, out, channel }, is) => is.hex(hex) && isBend(takes, out) && isChannel(channel),
   relocate: (job, is) => is.hex(job['hex']) && is.structure(job['structure']),
   link: ({ from, to, channel }, is) => is.site(from) && is.site(to) && isChannel(channel),
+  unload: (job, is) => is.structure(job['structure']) && isResourceId(job['resource']),
   upgrade: (job, is) => is.corridor(job['corridor']),
   retool: () => true,
 };

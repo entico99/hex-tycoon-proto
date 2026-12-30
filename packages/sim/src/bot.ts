@@ -1,11 +1,11 @@
 import { goalOf, handleLoad, hasNoRoom, packBeside, stageOf } from './backpack.ts';
 import { JOB_TICK_MS, JOB_TRAVEL, MAX_WALK_TICKS, toolTicks } from './fleet.ts';
 import { distance, equals, type Axial } from './hex.ts';
-import { checkPath, finishJob, handYield, jobSite, requeueJob, startNextJob } from './jobs.ts';
+import { checkPath, finishJob, handYield, jobSite, lacksRoom, nextJob, putDown, requeueJob, startJob } from './jobs.ts';
 import { claimedRoute, straightRoute, type Route } from './paths.ts';
 import type { Rng } from './prng.ts';
 import { entries, sumAmounts } from './resources.ts';
-import { homeFor, missingGoods, unload } from './sourcing.ts';
+import { missingGoods, reliefFor } from './sourcing.ts';
 import type { Bot, Job, SimState } from './state.ts';
 import { revealAround, terrainAt } from './world.ts';
 
@@ -78,21 +78,22 @@ function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState 
     }
     const { job } = bot;
     if (!job) {
-      // First it puts away what belongs to no job (D45). Without room it keeps that, and works on.
-      const home = homeFor(state, bot);
-      if (home && equals(home.hex, bot.hex)) {
-        state = unload(state, bot, home);
+      const next = nextJob(state);
+      if (!next) return state;
+      // Its goods stay with it until a job needs the room (D50).
+      if (lacksRoom(state, next, bot)) {
+        const relief = reliefFor(state, bot);
+        if (!relief) return state;
+        const { home, resource } = relief;
+        if (equals(home.hex, bot.hex)) state = putDown(state, bot, home.id, resource);
+        else {
+          const steps = claimedRoute(state.map, home.hex)(bot.hex);
+          state = update(state, { next: steps[rng.nextUint32() % steps.length]!, maxStepTicks: null });
+        }
         continue;
       }
-      if (home) {
-        const steps = claimedRoute(state.map, home.hex)(bot.hex);
-        state = update(state, { next: steps[rng.nextUint32() % steps.length]!, maxStepTicks: null });
-        continue;
-      }
-      const started = startNextJob(state);
-      if (!started) return state;
-      const { job: next } = started;
-      state = update(started.state, { job: next, maxStepTicks: paceFor(state, bot.hex, next) });
+      const started = startJob(state, next);
+      state = update(started.state, { job: started.job, maxStepTicks: paceFor(state, bot.hex, next) });
       continue;
     }
     const beside = packBeside(state, bot);

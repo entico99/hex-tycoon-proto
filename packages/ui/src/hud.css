@@ -185,7 +185,16 @@
   display: none;
 }
 
-/* A slot of a Supply Depot, filled from the bottom. */
+/* Four slots or fewer leave room for larger ones. */
+.hud-cells-large {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.hud-cells-large .hud-cell {
+  font-size: 11px;
+}
+
+/* A slot, filled from the bottom. */
 .hud-cell {
   display: flex;
   flex-direction: column;
@@ -197,6 +206,11 @@
   font-size: 9px;
   letter-spacing: -0.3px;
   font-variant-numeric: tabular-nums;
+}
+
+.hud-cell-note:not(:empty) {
+  color: #ffcf8a;
+  font-size: 10px;
 }
 
 .hud-buttons-first {

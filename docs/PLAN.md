@@ -76,6 +76,7 @@ After the follow-ups:
 - [x] Construction takes goods from allowed, reachable buildings, gathering by hand, and a start without a yard (D45)
 - [x] No free buildings: the Salvage Extractor and the Basic Waste Processor have a price (D46)
 - [x] Opening and capacity: 4 slots for robot and Storage Yard, grinding by hand, first power from a Crystal Focus, and no move that breaks a corridor (D48)
+- [x] Goods stay on the robot until they are used or unloaded, and a panel shows its cargo and what is reserved (D50)
 
 Next, once Marcin says so: the research tree.
 

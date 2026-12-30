@@ -4,7 +4,7 @@ import {
 } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { lit, opened } from '../../../packages/sim/test/helpers.ts';
-import { asPlanned, describePanel, discoveryNote, modeTargets, NO_FOCUS, openingHint, seeksPower, shownState, stockItems, tapCommand, tapMode, type Focus, type Mode } from '../src/panel.ts';
+import { asPlanned, cargoCount, describePanel, discoveryNote, modeTargets, NO_FOCUS, openingHint, seeksPower, shownState, stockItems, tapCommand, tapMode, type Focus, type Mode } from '../src/panel.ts';
 
 const SEED = 7;
 const AUTO_LINE = 'Sides: 0 IN, 0 OUT. Those on Auto set themselves when you link.';
@@ -17,7 +17,7 @@ const press = (state: SimState, focus: Focus, label: string): SimState => {
   const intent = intents.get(view!.actions.find((a) => a.label === label)!.id)!;
   // A building opens the placing screen first. This confirms it as suggested.
   if (intent.type === 'mode' && intent.mode?.type === 'place') return press(state, { ...focus, mode: intent.mode }, 'Build');
-  if (intent.type === 'mode' || intent.type === 'ask-restart' || intent.type === 'restart') return expect.unreachable();
+  if (intent.type === 'mode' || intent.type === 'show-cargo' || intent.type === 'ask-restart' || intent.type === 'restart') return expect.unreachable();
   const result = applyCommand(state, intent);
   return result.ok ? result.state : expect.unreachable(result.reason);
 };
@@ -636,7 +636,7 @@ test('a supply depot shows its slots as cells, its sides, and one link button pe
     { label: 'Link goods to…', enabled: true }, { label: 'Link Waste to…', enabled: true },
     { label: 'Set sides…', enabled: true }, { label: 'Allow build pickup: on', enabled: true },
     { label: 'Move Supply Depot', enabled: false, detail: 'Must be empty first. Still holds 70 Scrap' },
-    { label: 'Remove Supply Depot', enabled: false }, { label: 'Copy this block' },
+    { label: 'Remove Supply Depot', enabled: false }, { label: 'Robot', detail: 'Cargo: 0/4 slots' }, { label: 'Copy this block' },
   ]);
   // Waste in it is not something to spend.
   expect(stockItems(state).map((i) => i.label)).toEqual(['Scrap', 'Components', 'EU']);
@@ -808,6 +808,54 @@ test('starting a plan names the sources of all it starts, added up', () => {
   expect(describePanel(state, { ...NO_FOCUS, jobs: true }).view!.lines).toContain('The plan takes 40 Scrap from Storage Yard (0,-1).');
 });
 
+test('the robot shows its slots, what is reserved for which order, and a button to unload each good (D50)', () => {
+  const start = opened(SEED);
+  const yard = newStructure(2, 'yard', { q: -1, r: 0 });
+  let state: SimState = {
+    ...start, nextId: 3, structures: [...start.structures, yard],
+    bots: [{ ...start.bots[0]!, cargo: { scrap: 60 * UNIT, metal: 15 * UNIT } }],
+  };
+  const robot = { ...NO_FOCUS, cargo: true };
+  expect(cargoCount(state)).toBe('3/4');
+  expect(describePanel(state, robot).view).toMatchObject({
+    title: 'Robot',
+    cells: [{ label: 'Scrap', value: '50/50' }, { label: 'Scrap', value: '10/50' }, { label: 'Components', value: '15/100' }, { label: 'Empty' }],
+    actions: [
+      { label: 'Unload 60 Scrap into Storage Yard (0,-1)', enabled: true },
+      { label: 'Unload 15 Components into Storage Yard (-1,0)', enabled: true },
+      { label: 'Grind 5 Components by hand', enabled: true },
+    ],
+  });
+  // The robot itself opens it, and storage has the same buttons.
+  const hex = state.bots[0]!.hex;
+  const there = describePanel(state, at(hex.q, hex.r));
+  expect(there.intents.get(there.view!.actions[0]!.id)).toEqual({ type: 'show-cargo' });
+  expect(labels(state, at(0, -1))).toEqual(expect.arrayContaining([['Unload 60 Scrap here', true], ['Unload 15 Components here', false]]));
+
+  const ordered = applyCommand(state, { type: 'build', kind: 'processor', hex: { q: 0, r: 1 } });
+  state = ordered.ok ? ordered.state : expect.unreachable();
+  const shows = describePanel(state, robot).view!;
+  expect(shows.cells[2]).toMatchObject({ label: 'Components', value: '15/100', note: '5 reserved' });
+  expect(shows.lines).toContain('Reserved on the robot: 5 Components for Build Basic Waste Processor (0,1)');
+  expect(shows.actions.map((a) => a.label)).toContain('Unload 10 Components into Storage Yard (-1,0)');
+  // It is still shown while the robot carries it there.
+  state = tick(state, 100, SEED);
+  expect(state.bots[0]!.job).not.toBeNull();
+  expect(describePanel(state, robot).view!.cells[2]).toMatchObject({ note: '5 reserved' });
+  // Goods that wait elsewhere for an order are named, too.
+  const far = applyCommand({ ...start, nextId: 3 }, { type: 'build', kind: 'yard', hex: { q: 0, r: 0 } });
+  expect(describePanel(far.ok ? far.state : start, robot).view!.lines)
+    .toContain('Reserved in storage: 20 Scrap from Storage Yard (0,-1) for Build Storage Yard (0,0)');
+});
+
+test('without storage the unload buttons say why, each with an id of its own', () => {
+  const start = createInitialState(SEED);
+  const state: SimState = { ...start, bots: [{ ...start.bots[0]!, cargo: { scrap: 20 * UNIT, metal: 5 * UNIT } }] };
+  const { actions } = describePanel(state, { ...NO_FOCUS, cargo: true }).view!;
+  expect(actions[1]).toMatchObject({ label: 'Unload 5 Components into storage', enabled: false, detail: 'No storage in reach has room for Components' });
+  expect(new Set(actions.map((a) => a.id)).size).toBe(actions.length);
+});
+
 test('a job whose source is gone says "Source unavailable" and what it needs', () => {
   const start = opened(SEED);
   const ordered = press({ ...start, structures: [...start.structures, newStructure(2, 'yard', { q: -1, r: 0 })], nextId: 3 }, at(0, 0), 'Storage Yard');
@@ -831,7 +879,7 @@ test('a new game leads to the first power, then to storage, one step at a time',
   expect(stockItems(state)[0]).toEqual({ label: 'Scrap', value: '20' });
   expect(openingHint(state)).toMatch(/Grind Scrap by hand until you have 15 Components/);
   expect(describePanel(state, jobs).view!.lines).toContain(
-    'In the backpack, 1 of 4 slots: 20 Scrap. No storage has room for it, but an order can use it.');
+    'The robot holds 20 Scrap, in 1 of 4 slots. Orders can use it. See Cargo.');
   for (let i = 0; i < 3; i++) state = wait(press(state, at(1, 0), 'Gather 20 Scrap by hand'), 250);
   for (let i = 0; i < 3; i++) state = wait(press(state, jobs, 'Grind 5 Components by hand'), 150);
   expect(state.bots[0]!.cargo).toEqual({ scrap: 20 * UNIT, metal: 15 * UNIT });

@@ -113,8 +113,8 @@ function orderAll(state: SimState, requests: readonly (() => JobOrder)[]): Comma
   if (bill.length === 0) return ok(state);
   const total = sumQuotes(bill);
   if (!isCovered(total)) return { ok: false, reason: priceReason(total), short: true };
-  // What was planned in the same place gives way.
-  return ok(state.jobs.some((j) => j.staged) ? pruneJobs(state) : state);
+  // What was planned in the same place gives way, and so does unloading goods that an order now uses (D50).
+  return ok(state.jobs.some((j) => j.staged || j.type === 'unload') ? pruneJobs(state) : state);
 }
 
 const order = (state: SimState, request: JobOrder): CommandResult => orderAll(state, [() => request]);
@@ -131,6 +131,7 @@ const HANDLERS: Handlers = {
   signal: order,
   gather: order,
   grind: order,
+  unload: order,
   claim: order,
   build: order,
   relocate: order,

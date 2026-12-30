@@ -14,7 +14,7 @@ import { describeLens, LENSES } from './lenses.ts';
 import { startLoop } from './loop.ts';
 import { describeRoute, dragRoute, routeOrder, startRoute, type Route } from './route.ts';
 import {
-  asPlanned, buildItems, describePanel, discoveryNote, modeTargets, moveGhost, NO_FOCUS, openingHint, placeMode, rotateAt, seeksPower, shownState,
+  asPlanned, buildItems, cargoCount, describePanel, discoveryNote, modeTargets, moveGhost, NO_FOCUS, openingHint, placeMode, rotateAt, seeksPower, shownState,
   stockItems, tapMode, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
@@ -82,6 +82,7 @@ const hud = createHud(hudRoot, {
     focus = focus.jobs ? NO_FOCUS : { ...NO_FOCUS, jobs: true };
     refresh();
   },
+  onShowCargo: toggleCargo,
   onToggleClaiming: toggleClaiming,
   onPickBuilding: (id) => pickBuilding(id as StructureKind),
   onPickLens: (id) => pickLens(id as Lens),
@@ -90,6 +91,7 @@ const hud = createHud(hudRoot, {
     if (!intent) return;
     const isEntering = intent.type === 'mode' && !focus.mode;
     if (intent.type === 'mode') focus = { ...focus, mode: intent.mode };
+    else if (intent.type === 'show-cargo') focus = { ...NO_FOCUS, cargo: true };
     else if (intent.type === 'ask-restart') focus = { ...focus, restart: true };
     else if (intent.type === 'restart') restart();
     else if (run(intent) && (intent.type === 'place' || intent.type === 'line' || intent.type === 'lay')) focus = { ...focus, mode: null };
@@ -102,6 +104,11 @@ const hud = createHud(hudRoot, {
 /** Picking the lens that is on goes back to the normal map. */
 function pickLens(id: Lens) {
   lens = lens === id ? null : id;
+  refresh();
+}
+
+function toggleCargo() {
+  focus = focus.cargo ? NO_FOCUS : { ...NO_FOCUS, cargo: true };
   refresh();
 }
 
@@ -144,6 +151,7 @@ attachKeys((action) => {
     case 'rotate': return rotate(action.way);
     case 'zoom': return renderer.zoomBy(action.by === 1 ? 1.25 : 0.8);
     case 'claim': return toggleClaiming();
+    case 'cargo': return toggleCargo();
     case 'lens': return pickLens(action.id);
     case 'cancel': return goBack();
   }
@@ -292,6 +300,7 @@ function refresh() {
   });
   hud.setClaiming(claiming);
   hud.setStock(stockItems(state));
+  hud.setCargo(cargoCount(state));
   hud.setJobCount(openJobs(state).length);
   hud.setPanel(panel.view);
   hud.setBuildBar(buildItems(state, focus.mode));
