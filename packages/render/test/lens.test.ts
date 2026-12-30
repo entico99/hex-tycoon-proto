@@ -10,7 +10,7 @@ test('each lens points out the buildings that take part in its channel', () => {
   expect(shown(null)).toEqual(kinds);
   expect(shown('solids')).toEqual(['extractor', 'smelter', 'recycler']);
   expect(shown('fluids')).toEqual(['pump', 'recycler', 'wetland']);
-  expect(shown('power')).toEqual(['focus', 'pylon', 'pump', 'recycler']);
+  expect(shown('power')).toEqual(['extractor', 'smelter', 'processor', 'focus', 'pylon', 'pump', 'recycler']);
   expect(shown('waste')).toEqual(['smelter', 'processor', 'recycler']);
   expect(shown('ecology')).toEqual(['smelter', 'wetland']);
 });
@@ -51,6 +51,10 @@ test('a short grid marks its wires and slowed users, and no other grid', () => {
   ];
   expect([...shortShares(list)]).toEqual([[1, 66], [2, 66], [3, 66]]);
   expect(powerWires(list).map((w) => w.short)).toEqual([true, true, false, false]);
+  // A jam on a short grid keeps its state, and is marked as slowed too. One that no grid reaches is not.
+  const jam = { ...at(7, 'smelter', -1), wants: 200, speed: 130, status: 'waste-full' as const, venting: true };
+  const lost = { ...at(8, 'extractor', 4), status: 'off-grid' as const };
+  expect([...shortShares([...list, jam, lost])].map(([id]) => id)).toEqual([1, 2, 3, 7]);
 });
 
 test('a ring covers 19 hexes, and rings that overlap share one outline', () => {

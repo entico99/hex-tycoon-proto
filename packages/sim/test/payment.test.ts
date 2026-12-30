@@ -256,7 +256,6 @@ test('nothing beyond the Grinder costs Scrap', () => {
   const costsScrap = STRUCTURES.filter((s) => 'scrap' in s.cost).map((s) => s.label);
   expect(costsScrap).toEqual(['Grinder', 'Storage Yard', 'Exploration Depot']);
   expect(structureDef('extractor')).toMatchObject({ cost: {} });
-  expect(structureDef('extractor').power).toBeUndefined();
 });
 
 test('the first buildings of a new region are affordable, and stay so in this order', () => {

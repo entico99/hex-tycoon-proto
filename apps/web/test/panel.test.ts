@@ -2,7 +2,7 @@ import {
   applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, depositAt, distance, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, shownState, stockItems, tapCommand, type Focus, type Mode } from '../src/panel.ts';
+import { asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, seeksPower, shownState, stockItems, tapCommand, type Focus, type Mode } from '../src/panel.ts';
 
 const SEED = 7;
 const CORE_LINE = 'The base core lies here: up to 2.0 Power per s for buildings within 1 hex.';
@@ -432,17 +432,44 @@ test('a shortage shows in the stock bar and beside the full rates, and is no was
   const state = tick(factory([
     ['pump', 0, 0], ['recycler', -1, 0, { slag: 10, water: 10 }], ['pump', 1, 0], ['smelter', 0, 1, { scrap: 20, slag: 30 }],
   ], []), 100, SEED);
-  expect(stockItems(state).at(-1)).toEqual({ label: '⚠ Power', value: '2.0 / 3.0 needed: 66%', warns: true, wide: true });
+  expect(stockItems(state).at(-1)).toEqual({ label: '⚠ Power', value: '2.0 / 3.3 needed: 60%', warns: true, wide: true });
   expect(lines(state, -1, 0).slice(0, 6)).toEqual([
-    'Slowed by a power shortage (66% speed)', 'Full rate → rate now, per s:',
-    'Needs 1 → 0.66 Water, 0.5 → 0.33 Waste, 1 → 0.66 Power.', 'Makes 0.25 → 0.17 Scrap.',
-    'Grid power per s: supply 2.0, demand 3.0.',
-    '⚠ Power shortage: 1.0 missing, so every user on this grid runs at 66% of what it could.',
+    'Slowed by a power shortage (60% speed)', 'Full rate → rate now, per s:',
+    'Needs 1 → 0.6 Water, 0.5 → 0.3 Waste, 1 → 0.6 Power.', 'Makes 0.25 → 0.15 Scrap.',
+    'Grid power per s: supply 2.0, demand 3.3, up to 4.5 if everything runs.',
+    '⚠ Power shortage: 1.3 missing, so every user on this grid runs at 60% of what it could.',
   ]);
-  expect(lines(state, 0, 1)[0]).toBe('Waste is full (20% speed)');
-  expect(lines(state, 0, 1).join(' ')).toMatch(/Venting/);
-  expect(lines(state, 0, 1).join(' ')).not.toMatch(/[Pp]ower/);
+  // The Grinder has both troubles, and says them apart: the jam is its state, the shortage a line of its own.
+  expect(lines(state, 0, 1)[0]).toBe('Waste is full (12% speed)');
+  expect(lines(state, 0, 1)).toContain('With enough power it would run at 20%, because its waste is jammed too.');
+  expect(lines(state, 0, 1).join(' ')).toMatch(/Power shortage.*Venting/);
+  // With power to spare only the jam is left.
+  const jam = tick(factory([['smelter', 0, 1, { scrap: 20, slag: 30 }]], []), 100, SEED);
+  expect(lines(jam, 0, 1)[0]).toBe('Waste is full (20% speed)');
+  expect(lines(jam, 0, 1).join(' ')).not.toMatch(/shortage|→/);
   expect(lines(state, -1, 0).join(' ')).not.toMatch(/Venting/);
+});
+
+test('placing a power user says what the grid can give, before anything is paid', () => {
+  const start = createInitialState(SEED);
+  const placing = (kind: 'extractor' | 'smelter' | 'yard', q: number, r: number): Mode => ({ type: 'place', kind, hex: { q, r }, facing: 0, connect: true });
+  const powerLines = (state: SimState, mode: Mode & { type: 'place' }) =>
+    describePanel(state, { ...at(mode.hex.q, mode.hex.r), mode }).view!.lines.filter((l) => /[Pp]ower/.test(l));
+  const lines = (state: SimState, mode: Mode) => (mode.type === 'place' ? powerLines(state, mode) : []);
+  expect(lines(start, placing('extractor', 1, 0))).toEqual(['Uses 1.0 Power per s. This grid then has 2.0 for up to 1.0.']);
+  // What is ordered counts, although it does not stand yet.
+  const ordered = press(start, at(1, 0), 'Salvage Extractor');
+  expect(lines(ordered, placing('smelter', 0, 0))).toEqual(['Uses 1.5 Power per s. This grid then has 2.0 for up to 2.5: 80% speed for all when busy.']);
+  expect(lines(start, placing('smelter', -1, -1))).toEqual(['⚠ No power reaches this hex, so it would stand still here.']);
+  expect(lines(start, placing('yard', -1, -1))).toEqual([]);
+  // The rings show for what uses power only.
+  expect([placing('smelter', 0, 0), placing('yard', 0, 0), null].map((m) => seeksPower(start, m))).toEqual([true, false, false]);
+});
+
+test('a building out of reach is a warning of its own in the stock bar', () => {
+  const s = tick(factory([['extractor', 1, 0], ['smelter', -1, -1, { scrap: 20 }]], []), 100, SEED);
+  expect(stockItems(s).at(-1)).toEqual({ label: '⚠ Power', value: '2.0 / 1.0 needed, 1 out of reach', warns: true, wide: true });
+  expect(describePanel(s, at(-1, -1)).view!.lines[0]).toBe('No power reaches it (0% speed)');
 });
 
 test('the stock bar shows the tightest grid, and a grid without supply reads as stopped', () => {
@@ -460,8 +487,8 @@ test('claim mode offers the frontier, and a tap there claims', () => {
   const start = createInitialState(SEED);
   const state: SimState = { ...start, expansion: { claims: 0, bankedEu: 100 * UNIT } };
   const mode = { type: 'claim' } as const;
-  expect(modeTargets(state, mode)).toHaveLength(12);
-  expect(modeTargets(start, mode)).toHaveLength(12); // the price in red says why a tap does nothing
+  expect(modeTargets(state, mode)).toHaveLength(14);
+  expect(modeTargets(start, mode)).toHaveLength(14); // the price in red says why a tap does nothing
   expect(describePanel(state, { ...NO_FOCUS, mode }).view!.title).toBe('Claim land');
   expect(applyCommand(state, tapCommand(state, mode, { q: 2, r: 0 })!).ok).toBe(true);
   expect(applyCommand(state, tapCommand(state, mode, { q: 5, r: 0 })!).ok).toBe(false);

@@ -1,5 +1,5 @@
 import {
-  add, distance, equals, hexKey, isShort, isWired, neighbors, powerReports, resourceDef,
+  add, distance, equals, hexKey, isShort, isThrottled, isWired, neighbors, powerReports, resourceDef,
   RESOURCES, structureDef,
   type Axial, type ChannelId, type PowerNode, type Structure, type StructureKind,
 } from '@hex/sim';
@@ -74,7 +74,7 @@ export function powerRing(nodes: readonly PowerNode[]): RingHex[] {
 /** Whole percent of what they could do that the users on short grids get, by structure id (D38). */
 export const shortShares = (structures: readonly Structure[]): ReadonlyMap<number, number> =>
   new Map(powerReports(structures).filter(isShort).flatMap(({ grid, efficiency }) =>
-    grid.members.filter((s) => s.status === 'short-power').map((s) => [s.id, Math.floor(efficiency / 10)] as const)));
+    grid.members.filter(isThrottled).map((s) => [s.id, Math.floor(efficiency / 10)] as const)));
 
 /** Whole points, as shown. The map redraws only when one of these changes. */
 export const ecologyPoints = (level: number): number => Math.round(level / 1000);

@@ -5,7 +5,8 @@ import { ORIGIN } from './world.ts';
 
 /**
  * The core of the crash site, built into the first land (P6, D30). It is part of the ground: it takes
- * no hex, never moves and never runs out. Enough for one Water Pump and one Recycler. A placeholder.
+ * no hex, never moves and never runs out. It always reaches the first Scrap Fields, so a base can
+ * restart from nothing (D40).
  */
 export const CORE = { hex: ORIGIN, range: 1, makes: 2000 } as const;
 
@@ -91,6 +92,10 @@ export interface GridReport extends PowerReport {
 /** Every grid as it is now. Whatever is about to be moved is not a part of any. */
 export const powerReports = (structures: readonly Structure[]): GridReport[] =>
   powerGrids(structures.filter((s) => s.status !== 'packed')).map((grid) => ({ grid, ...reportPower(grid) }));
+
+/** Whether a user on a short grid runs slower than it could, whatever else holds it up. */
+export const isThrottled = ({ kind, speed, wants }: Structure): boolean =>
+  structureDef(kind).power?.uses !== undefined && speed < wants;
 
 export const isShort = ({ efficiency }: PowerReport): boolean => efficiency < 1000;
 

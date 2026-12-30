@@ -10,7 +10,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './autosave.ts';
 import { startLoop } from './loop.ts';
 import {
-  asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, shownState, stockItems, tapCommand, type Focus, type Mode, type Panel,
+  asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, seeksPower, shownState, stockItems, tapCommand, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
@@ -153,6 +153,7 @@ function refresh() {
     // While claiming, the prices on the map show where a tap works.
     targets: focus.mode && !claiming ? modeTargets(state, focus.mode, planning) : [],
     claiming,
+    rings: seeksPower(state, focus.mode),
   });
   hud.setClaiming(claiming);
   hud.setStock(stockItems(state));

@@ -30,7 +30,9 @@ export const ORIGIN: Axial = { q: 0, r: 0 };
 const START = {
   claimRadius: 1,
   sight: 2,
-  scrapFields: [{ q: 1, r: 0 }, { q: 0, r: 1 }],
+  /** Room for storage just outside the ring of the core, so that power users and a first Focus fit inside. */
+  storageLand: [{ q: -1, r: -1 }, { q: 1, r: -2 }],
+  scrapFields: [{ q: 1, r: 0 }, { q: 0, r: 1 }, { q: 1, r: -1 }],
   /** Within sight, and beside land that the core powers, so that a first pump has a place. */
   water: [{ q: -2, r: 1 }, { q: -2, r: 2 }],
   structures: [
@@ -39,6 +41,7 @@ const START = {
 } as const satisfies {
   claimRadius: number;
   sight: number;
+  storageLand: readonly Axial[];
   scrapFields: readonly Axial[];
   water: readonly Axial[];
   structures: readonly { kind: StructureKind; hex: Axial; units: Amounts }[];
@@ -48,6 +51,7 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
   let map = generateMap(seed, config.chunkSize, chunksOf(config));
   map = setWithin(map, ORIGIN, START.claimRadius, (m, h) => setAt(m, h, 'claimed', '1'));
   map = reveal(map, ORIGIN, START.sight, []);
+  map = START.storageLand.reduce((m, hex) => claimHex(m, hex, []), map);
   const structures = START.structures.map(({ kind, hex, units }, i) =>
     newStructure(i + 1, kind, hex, units),
   );
@@ -116,9 +120,9 @@ export function generateMap(seed: number, chunkSize: number, coords: readonly Ch
     })),
   };
   // The first land is all ground to build on.
-  map = setWithin(map, ORIGIN, START.claimRadius, (m, h) =>
-    terrainAt(m, h)?.noBuilding ? setAt(m, h, 'terrain', terrainDef('rock').code) : m,
-  );
+  const dry = (m: GameMap, h: Axial) =>
+    terrainAt(m, h)?.noBuilding ? setAt(m, h, 'terrain', terrainDef('rock').code) : m;
+  map = START.storageLand.reduce(dry, setWithin(map, ORIGIN, START.claimRadius, dry));
   for (const hex of START.scrapFields) map = setAt(map, hex, 'terrain', terrainDef('scrap').code);
   for (const hex of START.water) map = setAt(map, hex, 'terrain', terrainDef('water').code);
   return joinLand(map);
