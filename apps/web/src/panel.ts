@@ -1,10 +1,10 @@
 import {
-  absorptionAt, applyCommand, autoConnect, bestRotation, canRotate, fixedSides, isStorage, SIDE_NAMES, sumAmounts, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
+  absorptionAt, applyCommand, autoConnect, bestRotation, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, sumAmounts, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, groundInTheWay, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, powerGrids, quoteJob,
-  powerRange, reaches, refusedGoods, reportPower, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
+  isShort, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   stacksOf, stageOf, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type PortWay, type Sides, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
-  type Job, type JobOrder, type ResourceId, type SimState, type Structure,
+  type GridReport, type Job, type JobOrder, type ResourceId, type SimState, type Structure,
   type StructureKind, type StructureStatus,
 } from '@hex/sim';
 import type { PanelAction, PanelCell, PanelView, StockItem } from '@hex/ui';
@@ -74,7 +74,7 @@ const STRUCTURE_STATUS: Readonly<Record<StructureStatus, string>> = {
   'waste-full': 'Waste is full',
   'off-grid': 'No power reaches it',
   'not-connected': 'Ready, but not connected to a grid',
-  'short-power': 'Short of power',
+  'short-power': 'Slowed by a power shortage',
   'spare-power': 'Running: makes only what its grid uses',
 };
 
@@ -101,6 +101,22 @@ const price = (units: Amounts): string =>
 
 const bankedEu = ({ expansion }: SimState): number => Math.floor(expansion.bankedEu / UNIT);
 
+const percent = (permille: number): string => `${Math.floor(permille / 10)}%`;
+
+/** Supply and demand of the grid that is tightest, so that spare power elsewhere never hides a shortage. */
+function powerItem(reports: readonly GridReport[]): StockItem[] {
+  const inUse = reports.filter((r) => r.grid.members.length > 0);
+  if (inUse.length === 0) return [];
+  const spare = (r: GridReport) => r.supply - r.demand;
+  const { supply, demand, efficiency } = inUse.reduce((worst, r) =>
+    (r.efficiency < worst.efficiency || (r.efficiency === worst.efficiency && spare(r) < spare(worst)) ? r : worst));
+  const short = inUse.filter(isShort).length;
+  const balance = `${rate(supply)} / ${rate(demand)} needed`;
+  if (short === 0) return [{ label: 'Power', value: balance, wide: true }];
+  const others = short > 1 ? `, ${short} grids short` : '';
+  return [{ label: '⚠ Power', value: `${balance}: ${percent(efficiency)}${others}`, warns: true, wide: true }];
+}
+
 export const stockItems = (state: SimState): StockItem[] => {
   const held = funds(state);
   return [
@@ -109,6 +125,7 @@ export const stockItems = (state: SimState): StockItem[] => {
       held[id] === undefined || channel === 'waste' ? [] : [{ label, value: String(Math.floor(held[id] / UNIT)) }],
     ),
     { label: 'EU', value: String(bankedEu(state)) },
+    ...powerItem(powerReports(state.structures)),
   ];
 };
 
@@ -306,7 +323,10 @@ const hubCells = ({ kind, stock }: Structure): PanelCell[] =>
  * One button for each channel that a building gives, so a corridor never carries the wrong thing. A
  * hub makes no waste, so its button for waste stays off until there is some in it.
  */
-function offerLinks(from: number, kind: StructureKind, stock: Amounts, actions: Actions, detail: string) {
+function offerLinks(
+  state: SimState, from: number, kind: StructureKind, stock: Amounts, actions: Actions, planning: boolean, detail: string,
+) {
+  const taken = outTaken(state, from, planning ? openJobs(state) : orderedJobs(state));
   const offered = structureDef(kind).slots.filter((s) => s.offers).map((s) => resourceDef(s.resource));
   const channels = [...new Set(offered.map((r) => r.channel))];
   for (const channel of channels) {
@@ -315,7 +335,8 @@ function offerLinks(from: number, kind: StructureKind, stock: Amounts, actions: 
     const mode: Mode = { type: 'link', from, ...(channels.length > 1 ? { channel } : {}) };
     const isBare = channel === 'waste' && structureDef(kind).storageSlots !== undefined
       && !goods.some(({ id }) => stock[id]);
-    actions.add(`Link ${what}to…`, { type: 'mode', mode }, !isBare, isBare ? `Holds no ${goods[0]!.label}` : detail);
+    const reason = taken ?? (isBare ? `Holds no ${goods[0]!.label}` : undefined);
+    actions.add(`Link ${what}to…`, { type: 'mode', mode }, !reason, reason ?? detail);
   }
 }
 
@@ -445,6 +466,7 @@ const RECIPE_VERBS = [['consumes', 'Needs'], ['produces', 'Makes']] as const;
 function describeMaker({ status, speed }: Structure, makes: number): string {
   if (status === 'not-connected' || status === 'packed') return `${STRUCTURE_STATUS[status]}.`;
   if (speed === 0) return 'Ready: nothing on its grid needs its power right now.';
+  if (status === 'running') return `Gives all of its ${rate(makes)} Power per s.`;
   return `Gives ${rate((makes * speed) / 1000)} of ${rate(makes)} Power per s, as much as its grid needs.`;
 }
 
@@ -463,19 +485,36 @@ function describeRecipe(kind: StructureKind): string[] {
 function describePower(state: SimState, structure: Structure): string[] {
   const { power } = structureDef(structure.kind);
   if (!power || structure.status === 'packed') return [];
-  const grids = powerGrids(state.structures.filter((s) => s.status !== 'packed'));
-  const grid = grids.find((g) => reaches(g.nodes, structure.hex));
-  if (!grid && power.makes) return ['It has to stand in the ring of the base core or of a Power Pylon.'];
-  if (!grid) return [`The base core powers ${CORE.range} hex around it. Power Pylons carry power further.`];
+  const report = powerReports(state.structures).find((r) => reaches(r.grid.nodes, structure.hex));
+  if (!report && power.makes) return ['It has to stand in the ring of the base core or of a Power Pylon.'];
+  if (!report) return [`The base core powers ${CORE.range} hex around it. Power Pylons carry power further.`];
+  const { grid, supply, demand, canUse, efficiency } = report;
   const pylons = count(grid.nodes.length - (grid.hasCore ? 1 : 0), 'pylon');
-  const { used, canMake, canUse } = reportPower(grid);
   const range = powerRange(structure);
   return [
     ...(range > 0 ? [
       `Serves every building within ${range} hexes. Pylons up to ${range * 2} hexes apart join by wire.`,
       `Its grid: ${grid.hasCore ? 'base core, ' : ''}${pylons}, ${count(grid.members.length, 'building')}.`,
     ] : []),
-    `Grid power: ${rate(used)} used, up to ${rate(canMake)} possible, ${rate(canUse)} needed at full speed.`,
+    `Grid power per s: supply ${rate(supply)}, demand ${rate(demand)}${canUse > demand ? `, up to ${rate(canUse)} if everything runs` : ''}.`,
+    ...(!isShort(report) ? []
+      : supply === 0 ? ['⚠ Nothing on this grid makes power.']
+      : [`⚠ Power shortage: ${rate(demand - supply)} missing, so every user on this grid runs at ${percent(efficiency)} of what it could.`]),
+  ];
+}
+
+/** The recipe while the grid is short: each full rate beside the rate now (D38). */
+function describeThrottle({ kind, speed, wants }: Structure): string[] {
+  const { recipe, power } = structureDef(kind);
+  const short = (milli: number) => String(Number((milli / 1000).toFixed(2)));
+  const both = (label: string, full: number) => `${short(full)} → ${short((full * speed) / 1000)} ${label}`;
+  const goods = (amounts: Amounts = {}) => entries(amounts).map(([id, full]) => both(resourceDef(id).label, full));
+  const makes = goods(recipe?.produces);
+  return [
+    'Full rate → rate now, per s:',
+    `Needs ${[...goods(recipe?.consumes), both('Power', power?.uses ?? 0)].join(', ')}.`,
+    ...(makes.length > 0 ? [`Makes ${makes.join(', ')}.`] : []),
+    ...(wants < 1000 ? [`With enough power it would run at ${percent(wants)}, because goods or room are short too.`] : []),
   ];
 }
 
@@ -507,9 +546,11 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   const def = structureDef(kind);
   const lines: string[] = [];
   if (def.recipe) {
-    const now = status === 'short-input' ? missingInput(structure) : STRUCTURE_STATUS[status];
+    const now = status === 'short-power' && speed === 0 ? 'Stopped: no power on its grid'
+      : status === 'short-input' ? missingInput(structure) : STRUCTURE_STATUS[status];
     const makes = def.power?.makes;
-    lines.push(makes ? describeMaker(structure, makes) : `${now} (${Math.round(speed / 10)}% speed)`, ...describeRecipe(kind));
+    lines.push(makes ? describeMaker(structure, makes) : `${now} (${Math.round(speed / 10)}% speed)`,
+      ...(status === 'short-power' ? describeThrottle(structure) : describeRecipe(kind)));
   }
   lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
@@ -531,7 +572,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     const effect = def.ecology ? `${def.ecology > 0 ? 'Raises' : 'Lowers'} ecology while it runs. ` : '';
     lines.push(effect + describeEcology(state, structure.hex));
   }
-  offerLinks(id, kind, stock, actions, 'New corridor');
+  offerLinks(state, id, kind, stock, actions, planning, 'New corridor');
   if (isStorage(kind)) lines.push(...describeSides(state, structure, actions));
   if (canRotate(kind)) lines.push(...describeRotation(state, structure, actions));
 
@@ -759,7 +800,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     lines.push(...cancel());
     const planned = plannedAt(state, hex);
     if (planned) {
-      offerLinks(planned.id, planned.kind, {}, actions, 'From the planned building');
+      offerLinks(state, planned.id, planned.kind, {}, actions, planning, 'From the planned building');
     }
     if (hasRoom(state, hex, planning ? openJobs(state) : orderedJobs(state))) offerBuildings();
     const blueprint = captureBlueprint(state, hex, BLUEPRINT_RADIUS);

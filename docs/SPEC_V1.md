@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33, D35, D36 and D39 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D39 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -206,7 +206,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - Pylons whose rings can meet, up to 4 hexes apart, join by overhead wire without an order or a price. Wires are drawn, and an early tangle is accepted. They cross anything.
 - Joined pylons form one grid. No hex is ever in two grids.
 - Power is made and used in the same tick. It is never stored, carried by a corridor or turned into EU.
-- In a shortage every user in the grid slows by the same share. Nothing breaks. With more power than needed, every maker gives the same share.
+- In a shortage every user in the grid slows by the same share (D38). Nothing breaks. With more power than needed, every maker gives the same share.
 - No Phase 1 building needs power, and the Crystal Focus needs neither power nor fuel, so a base can always start again.
 - For power this replaces D1, D3 and D5, which had it travel through corridors.
 - Distributed grids and underground lines are later unlocks (Parking Lot).
@@ -311,8 +311,27 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 - One corridor for each neighbour. It passes the same checks as one that the player orders: sides, forced sides, one good per yard, water, unexplored land and buildings in the way.
 - Never by itself, though the player may link it: storage to storage, and waste into storage. Waste goes only to buildings that clear it.
 - An Exploration Depot takes only from a Grinder by itself, because goods there turn into EU for good. Storage and Extractors do not feed it unless the player links them (Marcin, 2026-12-30).
-- A Salvage Extractor gets one corridor out at most, to a building that uses Scrap before storage. One that already gives somewhere is left alone. The player may link more by hand (Marcin, 2026-12-30).
+- A Salvage Extractor gets one corridor out at most, to a building that uses Scrap before storage. One that already gives somewhere is left alone (D37).
 - It happens only when a building is placed. Moving, turning or unlinking never adds a corridor.
+
+### D37. An Extractor gives to one building
+
+- A Salvage Extractor has one corridor out, also when the player links by hand or plans (Marcin, 2026-12-30). A further one is refused, and the refusal names the building it gives to now. Unlink that one first to change it.
+- To share its Scrap, link it to storage, which may give to several buildings.
+- Extractors in older saves that already have several corridors keep them. They work and can be upgraded, but once unlinked they cannot be linked again. Copying such a block copies only the first.
+
+### D38. A power shortage slows, it never stops
+
+Marcin decided this on 2026-12-30. It locks in and sharpens what D25 says.
+
+- Each grid balances by itself: **efficiency = supply / demand**, never above 100%. Every user on it runs at that share of what it could do. A shortage never reaches another grid.
+- Demand counts only what could work in this tick. A Pump with a full tank or a Recycler without Water asks for nothing.
+- Speed goes in whole percent and rounds down, so a grid never uses more than it makes. Without any supply it is 0%.
+- A slower user takes in less and gives out less, at the same ratio. No goods are lost, and no slot goes below zero or over its limit.
+- The stock bar shows supply and demand of the tightest grid, once anything makes or uses power. In a shortage it warns, with the percentage and how many grids are short.
+- On the map a short grid has dashed orange wires, and an orange ring on the power lens. Each user it slows has a bolt, with the percentage close up. The panel shows each full rate beside the rate now.
+- A waste jam stays a state of its own, with its own badge. The Grinder needs no power, so a shortage never slows it directly. A slowed Recycler clears less waste, which can still fill a Grinder later.
+- The numbers stay: the core covers one Water Pump and one Recycler (P6).
 
 ### D39. Hauling stays on claimed land
 
@@ -434,4 +453,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.

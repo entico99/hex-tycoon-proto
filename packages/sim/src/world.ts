@@ -88,7 +88,7 @@ export function newStructure(
   return {
     id, kind, hex, stock, paid, refuses: [], stores, cutOff: false,
     facing, forced: isStorage(kind) ? AUTO_SIDES : [],
-    status: 'idle', speed: 0, venting: false,
+    status: 'idle', speed: 0, wants: 0, venting: false,
   };
 }
 

@@ -45,6 +45,10 @@ export interface PanelView {
 export interface StockItem {
   readonly label: string;
   readonly value: string;
+  /** Something is wrong here. The text says so too. */
+  readonly warns?: boolean;
+  /** Gets a line of its own on a phone, so that a longer text moves nothing. */
+  readonly wide?: boolean;
 }
 
 export interface Hud {
@@ -193,7 +197,13 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   return {
-    setStock: (items) => setLines(stock, 'span', items.map((i) => `${i.label} ${i.value}`)),
+    setStock(items) {
+      setLines(stock, 'span', items.map((i) => `${i.label} ${i.value}`));
+      items.forEach(({ warns = false, wide = false }, i) => {
+        stock.children[i]!.classList.toggle('hud-warning', warns);
+        stock.children[i]!.classList.toggle('hud-wide', wide);
+      });
+    },
     setJobCount: (count) => setText(jobs, count > 0 ? `Jobs ${count}` : 'Jobs'),
     setPlanning: (on) => planning.setAttribute('aria-pressed', String(on)),
     setClaiming: (on) => claiming.setAttribute('aria-pressed', String(on)),

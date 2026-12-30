@@ -58,7 +58,8 @@ function applyWork(structure: Structure, plan: Plan, ms: number, status: Structu
     apply(recipe.consumes, -1);
     apply(recipe.produces, 1);
   }
-  return { ...structure, stock, status, speed: Math.floor((ms * 1000) / dt), venting: plan.venting };
+  const share = (part: number) => Math.floor((part * 1000) / dt);
+  return { ...structure, stock, status, speed: share(ms), wants: share(plan.ms), venting: plan.venting };
 }
 
 /** Runs every structure for dt. Power is shared out in between, so all of them see the same tick. */

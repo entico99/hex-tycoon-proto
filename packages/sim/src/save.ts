@@ -18,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -356,6 +356,13 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // Adds the speed a structure wants (D38). The first tick measures it, so until then nothing is short.
+  14: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['structures'], isObject)) throw new SaveError(DAMAGED);
+    return { ...save, state: { ...state, structures: state['structures'].map((s) => ({ ...s, wants: s['speed'] })) } };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -526,7 +533,7 @@ function isState(state: unknown): state is SimState {
         isHex(s['hex']) && isAmounts(stock) && isAmounts(s['paid']) &&
         isListOf(s['refuses'], isResourceId) && isGoodFor(s['kind'], s['stores']) &&
         structureDef(s['kind']).slots.every((slot) => stock[slot.resource] !== undefined) &&
-        isKey(STRUCTURE_STATUS, s['status']) && isCount(s['speed']) &&
+        isKey(STRUCTURE_STATUS, s['status']) && isCount(s['speed']) && isCount(s['wants']) &&
         typeof s['venting'] === 'boolean' && typeof s['cutOff'] === 'boolean' &&
         isSide(s['facing']) && isForced(s['kind'], s['forced'])
       );

@@ -142,15 +142,15 @@ const fixture = (version: number) => {
     ...chunk,
     terrain: [...chunk.terrain].map((x, i) => (chunk.seen[i] === '0' && fresh[c]!.terrain[i] === 'w' ? 'w' : x)).join(''),
   });
-  // Sides came with version 14, all on Auto.
+  // Sides came with version 14, all on Auto, and the speed a building wants with version 15.
   const turned = (x: { kind?: string } | null) => (x?.kind ? { ...x, facing: 0 } : x);
   return {
     json,
     old: {
       ...old,
       map: { ...old.map, chunks: old.map.chunks.map(flood) },
-      structures: old.structures.map((x: { kind: string }) => ({
-        ...turned(x), forced: ['yard', 'hub'].includes(x.kind) ? Array(6).fill(null) : [],
+      structures: old.structures.map((x: { kind: string; speed?: number }) => ({
+        ...turned(x), wants: x.speed, forced: ['yard', 'hub'].includes(x.kind) ? Array(6).fill(null) : [],
       })),
       ...(old.jobs ? { jobs: old.jobs.map(turned), bots: old.bots.map((b: { job: object | null }) => ({ ...b, job: turned(b.job) })) } : {}),
     },
@@ -375,6 +375,19 @@ test('a version 13 save: buildings turn to fit their corridors, and what cannot 
   expect(worth(deserialize(serialize(again, seed)).state)).toEqual(worth(before));
 });
 
+test('a version 14 save: a shortage reads as before after one tick, and stock is untouched', () => {
+  const { json } = fixture(14);
+  const before = JSON.parse(json).state as SimState;
+  const { state } = deserialize(json);
+  expect(state).toEqual({ ...before, structures: before.structures.map((s) => ({ ...s, wants: s.speed })) });
+  const speeds = (s: SimState) => s.structures.slice(0, 4).map((x) => [x.kind, x.status, x.speed]);
+  expect(speeds(run(state, 1))).toEqual(speeds(before));
+  expect(run(state, 1).structures.map((s) => s.wants).slice(0, 4)).toEqual([0, 1000, 1000, 1000]);
+  const broken = JSON.parse(serialize(state, 7));
+  broken.state.structures[1].wants = -1;
+  expect(() => deserialize(JSON.stringify(broken))).toThrow(SaveError);
+});
+
 test('older saves that also lose crossing corridors are paid back once', () => {
   for (const version of [7, 8, 9, 10, 12, 13]) {
     const { json } = fixture(version);
@@ -392,7 +405,7 @@ test('sides and rotations are checked when a save is loaded', () => {
   }
 });
 
-test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])('a version %s save plays on, and saves again', (version) => {
+test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
   const ready = settle(stocked(banked(state, 1000), 500), seed);
   const later = ready.jobs.length > 0 ? settle(play(ready, { type: 'release' }), seed) : ready;

@@ -66,6 +66,8 @@ After the follow-ups:
 
 - [x] Supply Depot: slots, stacks, waste as a stored good, sides that set themselves (D32)
 - [x] Sides of yards, forced sides, rotation of Grinders and Recyclers, and corridors that come with a new building (D33, D35, D36)
+- [x] One corridor out of a Salvage Extractor (D37)
+- [x] Power shortages: users slow by supply / demand, shown in the stock bar, on the map and in the panel (D38)
 - [x] Hauling and building only over claimed land, with "No claimed path" where there is none (D39)
 
 Next, once Marcin says so: the research tree.
