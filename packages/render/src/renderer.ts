@@ -1,7 +1,7 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORE, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
   isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, powerReports, resourceDef, structureDef, survey,
-  canRotate, fixedSides, hasPorts, jobSite, openJobs, portsOf, siteById, totalOf,
+  canRotate, fixedSides, hasPorts, jobSite, openJobs, siteById, totalOf,
   type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
   type Bend, type PortWay, type PowerNode, type Sides, type Structure, type StructureStatus,
   type TerrainId,
@@ -15,6 +15,7 @@ import {
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
 } from './layout.ts';
+import { createPortCache } from './ports.ts';
 
 /** Colours are the hook for cosmetic themes later. Themes never touch the sim. */
 export interface Theme {
@@ -163,16 +164,37 @@ export interface Selection {
   readonly rings: boolean;
 }
 
+/** What the mouse points at. */
+export interface Hover {
+  readonly hex: Axial;
+  /** What the player is about to do is not possible here. */
+  readonly refused: boolean;
+}
+
+export interface MapEvents {
+  onTap(hex: Axial): void;
+  /** The hex under the mouse, and where the mouse is on the canvas. Null once it left or drags the map. */
+  onHover(hex: Axial | null, at: Point): void;
+  /** Right click. */
+  onCancel(): void;
+}
+
 export interface Renderer {
   /** Cheap to call after every tick: it redraws only if something visible changed. */
   setState(state: SimState): void;
   setSelection(selection: Selection): void;
+  /** Drawn on a layer of its own, so the map is not redrawn. */
+  setHover(hover: Hover | null): void;
+  /** What is about to be ordered: the jobs of this state from an id on. Also on the layer above the map. */
+  setGhost(state: SimState | null, fromId: number): void;
   /** Moves the view just enough to bring a hex into the top left part of this size. */
   bringIntoView(hex: Axial, area: Size, around?: number): void;
   /** Points out one channel. The drift shows on the ecology lens. */
   setLens(lens: Lens, drift: Drift): void;
   setDebugCoords(visible: boolean): void;
   zoomBy(factor: number): void;
+  /** Moves the view, in screen pixels. */
+  panBy(dx: number, dy: number): void;
   recenter(): void;
   destroy(): void;
 }
@@ -233,12 +255,19 @@ function botPosition(state: SimState, bot: Bot): Point {
 /** Draws only when something changed, so an idle map costs no battery. */
 export function createRenderer(
   canvas: HTMLCanvasElement,
-  onTap: (hex: Axial) => void,
+  events: MapEvents,
   theme: Theme = DEFAULT_THEME,
 ): Renderer {
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) throw new Error('Canvas 2D is not available in this browser.');
-  const ctx = context;
+  // Hover and ghosts change with every move of the mouse, so they have a canvas above the map.
+  const overlay = document.createElement('canvas');
+  Object.assign(overlay.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none' });
+  canvas.after(overlay);
+  const overlayContext = overlay.getContext('2d')!;
+  /** The layer that is being drawn. */
+  let ctx = context;
+  const ports = createPortCache();
 
   let camera: Camera = HOME;
   let state: SimState | undefined;
@@ -253,21 +282,37 @@ export function createRenderer(
   let drift: Drift | undefined;
   let view = { width: 0, height: 0 };
   let frame = 0;
+  let overlayFrame = 0;
+  let hover: Hover | null = null;
+  let ghost: { readonly state: SimState; readonly fromId: number } | null = null;
+  let pointer: Point | null = null;
 
   const invalidate = () => {
     frame ||= requestAnimationFrame(draw);
   };
+  const invalidateOverlay = () => {
+    overlayFrame ||= requestAnimationFrame(drawOverlay);
+  };
+  const reportHover = () => {
+    if (pointer) events.onHover(worldToHex(screenToWorld(camera, view, pointer)), pointer);
+  };
   const setCamera = (next: Camera) => {
     camera = next;
     invalidate();
+    invalidateOverlay();
+    // The map moved under a mouse that stands still.
+    reportHover();
   };
 
   function resize() {
     view = { width: canvas.clientWidth, height: canvas.clientHeight };
     const ratio = Math.min(devicePixelRatio || 1, MAX_PIXEL_RATIO);
-    canvas.width = Math.round(view.width * ratio);
-    canvas.height = Math.round(view.height * ratio);
+    for (const layer of [canvas, overlay]) {
+      layer.width = Math.round(view.width * ratio);
+      layer.height = Math.round(view.height * ratio);
+    }
     invalidate();
+    invalidateOverlay();
   }
 
   function tracePolygon(center: Point, points: readonly Point[], scale = 1) {
@@ -533,7 +578,7 @@ export function createRenderer(
       if (!hasPorts(kind)) {
         return { x: center.x + sign * Math.cos(angle) * END_GAP, y: center.y + sign * Math.sin(angle) * END_GAP };
       }
-      const edge = edgeMiddle(portsOf(current, id).byCorridor.get(corridor.id)!);
+      const edge = edgeMiddle(ports(current, id).byCorridor.get(corridor.id)!);
       return { x: center.x + edge.x * PORT_AT, y: center.y + edge.y * PORT_AT };
     };
     return { a: endAt(from!, start, 1), b: endAt(to!, end, -1) };
@@ -748,13 +793,16 @@ export function createRenderer(
 
   function drawStructures(current: SimState, detail: boolean) {
     const shares = shortShares(current.structures);
+    const [min, max] = [{ x: 0, y: 0 }, { x: view.width, y: view.height }].map((p) => screenToWorld(camera, view, p)) as [Point, Point];
     for (const structure of current.structures) {
       const { id, hex, kind, status, venting, stores, cutOff, forced } = structure;
       const center = hexToWorld(hex);
+      const margin = 2 * HEX_SIZE; // names are wider than their hex
+      if (center.x < min.x - margin || center.x > max.x + margin || center.y < min.y - margin || center.y > max.y + margin) continue;
       ctx.globalAlpha = concerns(kind, lens) ? 1 : FADED;
       drawStructure(kind, center, detail);
       if (hasPorts(kind)) {
-        const { sides, byCorridor } = portsOf(current, id);
+        const { sides, byCorridor } = ports(current, id);
         const shown = fixedSides(structure).map((way, i) => way ?? sides[i]!);
         drawPorts(shown, new Set(byCorridor.values()), forced, center, detail);
       }
@@ -787,12 +835,13 @@ export function createRenderer(
     ctx.fillText(badge, at.x, at.y + 0.5);
   }
 
-  /** Ghosts: an outline of everything that is ordered or planned. */
-  function drawJobs(current: SimState, px: number, detail: boolean) {
+  /** Ghosts: an outline of everything that is ordered or planned, from an id on. */
+  function drawJobs(current: SimState, px: number, detail: boolean, fromId = 0) {
     const jobs = openJobs(current);
     ctx.setLineDash([3, 3]);
     ctx.lineCap = 'butt';
     for (const job of jobs) {
+      if (job.id < fromId) continue;
       ctx.strokeStyle = job.staged ? theme.planned : theme.ordered;
       ctx.lineWidth = 2;
       if (job.type === 'link') {
@@ -867,6 +916,37 @@ export function createRenderer(
     ctx.strokeRect(at.x - 4 * scale, at.y - 4 * scale, 8 * scale, 8 * scale);
   }
 
+  /** From here on, everything is drawn in world units. */
+  function useCamera() {
+    const sx = canvas.width / view.width;
+    const sy = canvas.height / view.height;
+    ctx.setTransform(
+      sx * camera.zoom, 0, 0, sy * camera.zoom,
+      sx * (view.width / 2 - camera.x * camera.zoom),
+      sy * (view.height / 2 - camera.y * camera.zoom),
+    );
+  }
+
+  function drawOverlay() {
+    overlayFrame = 0;
+    if (view.width === 0 || view.height === 0) return;
+    ctx = overlayContext;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    useCamera();
+    const px = 1 / camera.zoom;
+    if (ghost) drawJobs(ghost.state, px, camera.zoom >= DETAIL_ZOOM, ghost.fromId);
+    if (hover) {
+      tracePolygon(hexToWorld(hover.hex), HEX_CORNERS, 0.97);
+      ctx.lineWidth = 2 * px;
+      ctx.strokeStyle = hover.refused ? theme.strain.short : theme.selection;
+      ctx.globalAlpha = hover.refused ? 1 : 0.6;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx = context!;
+  }
+
   function draw() {
     frame = 0;
     if (!state || view.width === 0 || view.height === 0) return;
@@ -875,13 +955,7 @@ export function createRenderer(
     ctx.fillStyle = theme.background;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const sx = canvas.width / view.width;
-    const sy = canvas.height / view.height;
-    ctx.setTransform(
-      sx * camera.zoom, 0, 0, sy * camera.zoom,
-      sx * (view.width / 2 - camera.x * camera.zoom),
-      sy * (view.height / 2 - camera.y * camera.zoom),
-    );
+    useCamera();
 
     const min = screenToWorld(camera, view, { x: 0, y: 0 });
     const max = screenToWorld(camera, view, { x: view.width, y: view.height });
@@ -933,7 +1007,14 @@ export function createRenderer(
   const detachInput = attachCameraInput(canvas, {
     onPan: (dx, dy) => setCamera(pan(camera, dx, dy)),
     onZoom: (anchor, factor) => setCamera(zoomAt(camera, view, anchor, factor)),
-    onTap: (point) => onTap(worldToHex(screenToWorld(camera, view, point))),
+    onTap: (point) => events.onTap(worldToHex(screenToWorld(camera, view, point))),
+    onHover(point) {
+      const last = pointer;
+      pointer = point;
+      if (point) reportHover();
+      else if (last) events.onHover(null, last);
+    },
+    onCancel: () => events.onCancel(),
   });
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
@@ -967,6 +1048,16 @@ export function createRenderer(
       selection = next;
       if (!same) invalidate();
     },
+    setHover(next) {
+      const same = next && hover ? equals(next.hex, hover.hex) && next.refused === hover.refused : next === hover;
+      hover = next;
+      if (!same) invalidateOverlay();
+    },
+    setGhost(next, fromId) {
+      if (!next && !ghost) return;
+      ghost = next && { state: next, fromId };
+      invalidateOverlay();
+    },
     bringIntoView(hex, area, around = 0) {
       const at = hexToWorld(hex);
       const margin = HEX_SIZE * (1 + 1.6 * around) * camera.zoom;
@@ -988,9 +1079,12 @@ export function createRenderer(
     },
     zoomBy: (factor) =>
       setCamera(zoomAt(camera, view, { x: view.width / 2, y: view.height / 2 }, factor)),
+    panBy: (dx, dy) => setCamera(pan(camera, dx, dy)),
     recenter: () => setCamera(HOME),
     destroy() {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(overlayFrame);
+      overlay.remove();
       observer.disconnect();
       detachInput();
     },

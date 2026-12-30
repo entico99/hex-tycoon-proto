@@ -14,6 +14,8 @@ export interface HudActions {
   /** A button in the panel was pressed. */
   onAction(id: string): void;
   onClosePanel(): void;
+  /** A building in the build bar was picked. */
+  onPickBuilding(id: string): void;
 }
 
 export interface PanelAction {
@@ -51,7 +53,27 @@ export interface StockItem {
   readonly wide?: boolean;
 }
 
+/** One kind of building in the bar below the map. */
+export interface BuildItem {
+  readonly id: string;
+  readonly key: string;
+  readonly label: string;
+  /** The price, or why it cannot be built yet. */
+  readonly detail: string;
+  readonly enabled: boolean;
+  /** It is being placed right now. */
+  readonly active: boolean;
+}
+
+export interface TooltipView {
+  readonly title: string;
+  readonly lines: readonly string[];
+}
+
 export interface Hud {
+  setBuildBar(items: readonly BuildItem[]): void;
+  /** Text beside the mouse, at this point of the map. Null hides it. */
+  setTooltip(view: TooltipView | null, at?: { readonly x: number; readonly y: number }): void;
   setStock(items: readonly StockItem[]): void;
   setJobCount(count: number): void;
   setPlanning(on: boolean): void;
@@ -68,6 +90,9 @@ export interface Hud {
 
 const ZOOM_STEP = 1.25;
 const MESSAGE_MS = 3000;
+/** How long the mouse rests before a tooltip shows. While one shows, the next comes at once. */
+const TOOLTIP_MS = 200;
+const TOOLTIP_GAP = 18;
 
 const element = (tag: string, className: string, ...children: Node[]): HTMLElement => {
   const el = document.createElement(tag);
@@ -88,7 +113,7 @@ function setLines(parent: Element, tag: string, texts: readonly string[]) {
   );
 }
 
-/** Touch-first HUD shell. It knows nothing about the sim or the renderer. */
+/** HUD shell for mouse and keyboard. It knows nothing about the sim or the renderer. */
 export function createHud(root: HTMLElement, actions: HudActions): Hud {
   const button = (label: string, onClick: (el: HTMLButtonElement) => void, name = label) => {
     const el = document.createElement('button');
@@ -136,6 +161,17 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   panel.hidden = true;
   const byId = new Map<string, HTMLButtonElement>();
 
+  const builds = element('div', 'hud-builds');
+  const buildButtons = new Map<string, HTMLButtonElement>();
+
+  const tipTitle = element('strong', '');
+  const tipLines = element('div', 'hud-lines');
+  const tooltip = element('div', 'hud-tooltip', tipTitle, tipLines);
+  // The panel tells the same, and more, to everyone who does not use a mouse.
+  tooltip.setAttribute('aria-hidden', 'true');
+  tooltip.hidden = true;
+  let tipTimer: ReturnType<typeof setTimeout> | undefined;
+
   root.classList.add('hud');
   root.append(
     element('div', 'hud-bar hud-top', stock, jobs, planning, claiming, lens, message),
@@ -143,6 +179,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
       'div',
       'hud-bottom',
       panel,
+      builds,
       element(
         'div',
         'hud-bar hud-tools',
@@ -154,6 +191,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
         button('Center', () => actions.onRecenter()),
       ),
     ),
+    tooltip,
   );
 
   /** The label and value of a slot are text, so its fill says nothing that cannot be read. */
@@ -203,6 +241,50 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
         stock.children[i]!.classList.toggle('hud-warning', warns);
         stock.children[i]!.classList.toggle('hud-wide', wide);
       });
+    },
+    setBuildBar(items) {
+      for (const { id, key, label, detail, enabled, active } of items) {
+        let el = buildButtons.get(id);
+        if (!el) {
+          el = button('', () => actions.onPickBuilding(id));
+          el.append(element('kbd', ''), element('span', 'hud-label'), element('span', 'hud-detail'));
+          buildButtons.set(id, el);
+          builds.append(el);
+        }
+        setText(el.children[0]!, key);
+        setText(el.children[1]!, label);
+        setText(el.children[2]!, detail);
+        // The bar cuts long texts off.
+        if (el.title !== `${label}: ${detail}`) el.title = `${label}: ${detail}`;
+        if (el.getAttribute('aria-disabled') !== String(!enabled)) el.setAttribute('aria-disabled', String(!enabled));
+        if (el.getAttribute('aria-pressed') !== String(active)) el.setAttribute('aria-pressed', String(active));
+      }
+    },
+    setTooltip(view, at) {
+      if (!view) {
+        clearTimeout(tipTimer);
+        tipTimer = undefined;
+        tooltip.hidden = true;
+        return;
+      }
+      setText(tipTitle, view.title);
+      setLines(tipLines, 'p', view.lines);
+      if (at) {
+        // Beside the mouse, on the side where there is room. Measured while hidden from view, not from layout.
+        tooltip.style.visibility = tooltip.hidden ? 'hidden' : '';
+        const wasHidden = tooltip.hidden;
+        tooltip.hidden = false;
+        const { offsetWidth: w, offsetHeight: h } = tooltip;
+        tooltip.hidden = wasHidden;
+        const x = at.x + TOOLTIP_GAP + w > root.clientWidth ? at.x - TOOLTIP_GAP - w : at.x + TOOLTIP_GAP;
+        const y = at.y + TOOLTIP_GAP + h > root.clientHeight ? at.y - TOOLTIP_GAP - h : at.y + TOOLTIP_GAP;
+        tooltip.style.transform = `translate(${Math.max(0, x)}px, ${Math.max(0, y)}px)`;
+      }
+      if (!tooltip.hidden) return;
+      tipTimer ??= setTimeout(() => {
+        tooltip.style.visibility = '';
+        tooltip.hidden = false;
+      }, TOOLTIP_MS);
     },
     setJobCount: (count) => setText(jobs, count > 0 ? `Jobs ${count}` : 'Jobs'),
     setPlanning: (on) => planning.setAttribute('aria-pressed', String(on)),

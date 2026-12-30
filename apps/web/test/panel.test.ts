@@ -220,7 +220,7 @@ test('the hints for a new corridor and for a move name no price', () => {
   const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], []);
   const hint = (from: number) =>
     describePanel(state, { ...NO_FOCUS, mode: { type: 'link', from } }).view!.lines[1];
-  expect(hint(2)).toMatch(/^Buildings side by side link at once\. For a longer way, tap free hexes one by one/);
+  expect(hint(2)).toMatch(/^Buildings side by side link at once\. For a longer way, click free hexes one by one/);
   expect(describePanel(state, { ...NO_FOCUS, mode: { type: 'relocate', structure: 3 } }).view!.lines[1])
     .toBe('It stops working until it stands again. Links that do not fit its new place come apart.');
 });
@@ -541,7 +541,7 @@ test('a longer corridor is drawn tap by tap, shows as a ghost, and ends at a bui
     { type: 'lay', hex: { q: 0, r: 1 }, staged: true }, { type: 'lay', hex: { q: 0, r: 0 }, staged: true },
   ]);
   const { view } = describePanel(state, focus);
-  expect(view!.lines[1]).toBe('2 pieces so far. Tap a building to finish, or the last piece to take it back.');
+  expect(view!.lines[1]).toBe('2 pieces so far. Click a building to finish, or the last piece to take it back.');
   expect(view!.actions.map((a) => a.label)).toEqual(['Build as it is', 'Undo the last piece']);
   // The last piece again takes it back, and the start clears all.
   expect(tap(0, 0)).toMatchObject({ mode: { hexes: [{ q: 0, r: 1 }] } });
@@ -679,7 +679,7 @@ test('placing shows the ghost, its corridors and only its own price, and nothing
   expect(view.lines[0]).toBe('Takes 30 Scrap from Storage Yard (0,-1).');
   expect(view.lines[1]).toMatch(/^← Storage Yard .*: Scrap$/);
   expect(view.actions.map((a) => [a.label, a.detail])).toEqual([
-    ['Build', '30 Scrap'], ['Rotate', 'Turns by one side'], ['Auto-connect: on', 'Tap to switch off'],
+    ['Build', '30 Scrap'], ['Rotate', 'Turns by one side'], ['Auto-connect: on', 'Click to switch off'],
   ]);
   const ghost = shownState(start, focus);
   expect(ghost.jobs.map((j) => [j.type, j.staged])).toEqual([['build', true], ['link', true]]);
@@ -738,8 +738,8 @@ test('each side of storage steps through Auto, IN and OUT, and passes over what 
   state = press(press(state, focus, 'East: Auto, now IN'), focus, 'West: Auto');
   state = press(state, focus, 'West: Forced IN');
   expect(describePanel(state, focus).view!.actions).toMatchObject([
-    { label: 'East: Forced IN', detail: expect.stringMatching(/^Tap for Auto\. Not OUT: .* would not fit its sides\. Unlink it first$/) },
-    {}, {}, { label: 'West: Forced OUT', detail: 'Tap for Auto' }, {}, {},
+    { label: 'East: Forced IN', detail: expect.stringMatching(/^Click for Auto\. Not OUT: .* would not fit its sides\. Unlink it first$/) },
+    {}, {}, { label: 'West: Forced OUT', detail: 'Click for Auto' }, {}, {},
   ]);
   expect(describePanel(state, at(0, 0)).view!.lines).toContain('Forced: East IN. West OUT.');
 });
