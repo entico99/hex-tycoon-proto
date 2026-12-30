@@ -483,3 +483,16 @@ test('beside a supply depot, the corridor for waste is told apart from the one f
   expect(unlinks(at(0, 0))).toEqual(['Unlink ← Grinder (-1,0)', 'Unlink ← Grinder (-1,0), Waste']);
   expect(unlinks(at(-1, 0))).toEqual(['Unlink → Supply Depot (0,0)', 'Unlink → Supply Depot (0,0), Waste']);
 });
+
+test('a supply depot offers a corridor for waste only while it holds some', () => {
+  const start = createInitialState(SEED);
+  const button = (state: SimState) =>
+    describePanel(state, at(0, 0)).view!.actions.find((a) => a.label === 'Link Waste to…');
+  const holding = (units: { slag?: number; scrap?: number }): SimState =>
+    ({ ...start, nextId: 60, structures: [...start.structures, newStructure(50, 'hub', { q: 0, r: 0 }, units)] });
+  expect(button(holding({ scrap: 10 }))).toMatchObject({ enabled: false, detail: 'Holds no Waste' });
+  expect(button(holding({ slag: 1 }))).toMatchObject({ enabled: true, detail: 'New corridor' });
+  // A Grinder makes waste, so it can be linked before there is any.
+  const grinder = { ...start, nextId: 60, structures: [...start.structures, newStructure(50, 'smelter', { q: 0, r: 0 })] };
+  expect(button(grinder)).toMatchObject({ enabled: true });
+});

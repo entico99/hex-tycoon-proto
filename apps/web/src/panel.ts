@@ -237,15 +237,20 @@ const hubCells = ({ kind, stock }: Structure): PanelCell[] =>
       : { label: resourceDef(resource).label, value: `${Math.floor(amount / UNIT)}/${size / UNIT}`, fill: amount / size },
   );
 
-/** One button for each channel that a building gives, so a corridor never carries the wrong thing. */
-function offerLinks(from: number, kind: StructureKind, actions: Actions, detail: string) {
+/**
+ * One button for each channel that a building gives, so a corridor never carries the wrong thing. A
+ * hub makes no waste, so its button for waste stays off until there is some in it.
+ */
+function offerLinks(from: number, kind: StructureKind, stock: Amounts, actions: Actions, detail: string) {
   const offered = structureDef(kind).slots.filter((s) => s.offers).map((s) => resourceDef(s.resource));
   const channels = [...new Set(offered.map((r) => r.channel))];
   for (const channel of channels) {
     const goods = offered.filter((r) => r.channel === channel);
     const what = channels.length === 1 ? '' : goods.length === 1 ? `${goods[0]!.label} ` : 'goods ';
     const mode: Mode = { type: 'link', from, ...(channels.length > 1 ? { channel } : {}) };
-    actions.add(`Link ${what}to…`, { type: 'mode', mode }, true, detail);
+    const isBare = channel === 'waste' && structureDef(kind).storageSlots !== undefined
+      && !goods.some(({ id }) => stock[id]);
+    actions.add(`Link ${what}to…`, { type: 'mode', mode }, !isBare, isBare ? `Holds no ${goods[0]!.label}` : detail);
   }
 }
 
@@ -461,7 +466,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     const effect = def.ecology ? `${def.ecology > 0 ? 'Raises' : 'Lowers'} ecology while it runs. ` : '';
     lines.push(effect + describeEcology(state, structure.hex));
   }
-  offerLinks(id, kind, actions, 'New corridor');
+  offerLinks(id, kind, stock, actions, 'New corridor');
   /** The upgrade of a corridor that is ordered, planned or under way. */
   const upgradeOf = ({ id: corridor }: Corridor) =>
     openJobs(state).find((j) => j.type === 'upgrade' && j.corridor === corridor);
@@ -618,7 +623,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     lines.push(...cancel());
     const planned = plannedAt(state, hex);
     if (planned) {
-      offerLinks(planned.id, planned.kind, actions, 'From the planned building');
+      offerLinks(planned.id, planned.kind, {}, actions, 'From the planned building');
     }
     if (hasRoom(state, hex, planning ? openJobs(state) : orderedJobs(state))) offerBuildings();
     const blueprint = captureBlueprint(state, hex, BLUEPRINT_RADIUS);
