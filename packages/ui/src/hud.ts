@@ -9,8 +9,7 @@ export interface HudActions {
   onShowJobs(): void;
   /** While claiming, a tap on the map claims land. */
   onToggleClaiming(): void;
-  /** Shows the next channel. */
-  onNextLens(): void;
+  onPickLens(id: string): void;
   /** A button in the panel was pressed. */
   onAction(id: string): void;
   onClosePanel(): void;
@@ -65,6 +64,20 @@ export interface BuildItem {
   readonly active: boolean;
 }
 
+export interface LensItem {
+  readonly id: string;
+  readonly label: string;
+  /** The key that picks it, or an empty text. */
+  readonly key: string;
+  readonly active: boolean;
+}
+
+/** Totals of the lens that is on, below the bar at the top. */
+export interface LegendView {
+  readonly title: string;
+  readonly lines: readonly string[];
+}
+
 export interface TooltipView {
   readonly title: string;
   readonly lines: readonly string[];
@@ -78,8 +91,8 @@ export interface Hud {
   setJobCount(count: number): void;
   setPlanning(on: boolean): void;
   setClaiming(on: boolean): void;
-  /** Names the channel that is pointed out. `isOn` is false for the normal map. */
-  setLens(label: string, isOn: boolean): void;
+  setLenses(items: readonly LensItem[]): void;
+  setLegend(view: LegendView | null): void;
   /** Null hides the panel. Safe to call often: only text that changed is touched. */
   setPanel(view: PanelView | null): void;
   /** The part of the screen, from its top left corner, that the panel leaves free. */
@@ -143,8 +156,12 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   );
   planning.setAttribute('aria-pressed', 'false');
 
-  const lens = button('Lens', () => actions.onNextLens());
-  lens.classList.add('hud-lens');
+  const lenses = element('div', 'hud-lenses');
+  const lensButtons = new Map<string, HTMLButtonElement>();
+  const legendTitle = element('strong', '');
+  const legendLines = element('div', 'hud-lines');
+  const legend = element('div', 'hud-legend', legendTitle, legendLines);
+  legend.hidden = true;
 
   const title = element('h2', 'hud-title');
   const cells = element('div', 'hud-cells');
@@ -174,7 +191,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
 
   root.classList.add('hud');
   root.append(
-    element('div', 'hud-bar hud-top', stock, jobs, planning, claiming, lens, message),
+    element('div', 'hud-head', element('div', 'hud-bar hud-top', stock, jobs, planning, claiming, lenses, message), legend),
     element(
       'div',
       'hud-bottom',
@@ -289,9 +306,23 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
     setJobCount: (count) => setText(jobs, count > 0 ? `Jobs ${count}` : 'Jobs'),
     setPlanning: (on) => planning.setAttribute('aria-pressed', String(on)),
     setClaiming: (on) => claiming.setAttribute('aria-pressed', String(on)),
-    setLens(label, isOn) {
-      setText(lens, `Lens: ${label}`);
-      lens.setAttribute('aria-pressed', String(isOn));
+    setLenses(items) {
+      for (const { id, label, key, active } of items) {
+        let el = lensButtons.get(id);
+        if (!el) {
+          el = button(label, () => actions.onPickLens(id));
+          if (key) el.append(element('kbd', '', document.createTextNode(key)));
+          lensButtons.set(id, el);
+          lenses.append(el);
+        }
+        if (el.getAttribute('aria-pressed') !== String(active)) el.setAttribute('aria-pressed', String(active));
+      }
+    },
+    setLegend(view) {
+      legend.hidden = view === null;
+      if (!view) return;
+      setText(legendTitle, view.title);
+      setLines(legendLines, 'p', view.lines);
     },
     setPanel(view) {
       panel.hidden = view === null;

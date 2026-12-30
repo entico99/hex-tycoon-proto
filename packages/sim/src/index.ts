@@ -20,6 +20,7 @@ export * from './expansion.ts';
 export * from './ecology.ts';
 export * from './power.ts';
 export * from './production.ts';
+export * from './diagnostics.ts';
 export * from './flow.ts';
 export * from './depot.ts';
 export * from './clearance.ts';

@@ -1,6 +1,6 @@
 import '@hex/ui/hud.css';
 import './style.css';
-import { createRenderer } from '@hex/render';
+import { createRenderer, type Lens } from '@hex/render';
 import {
   applyCommand, createInitialState, deserialize, FIXED_STEP_MS, SaveError, serialize, siteById,
   driftOf, equals, openJobs, ORIGIN, tick, type Axial, type Command, type StructureKind,
@@ -10,10 +10,11 @@ import { registerSW } from 'virtual:pwa-register';
 import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './autosave.ts';
 import { describeHover } from './hover.ts';
 import { attachKeys } from './keys.ts';
+import { describeLens, LENSES } from './lenses.ts';
 import { startLoop } from './loop.ts';
 import { describeRoute, dragRoute, routeOrder, startRoute, type Route } from './route.ts';
 import {
-  asPlanned, buildItems, describePanel, discoveryNote, LENSES, modeTargets, moveGhost, NO_FOCUS, openingHint, placeMode, rotateAt, seeksPower, shownState,
+  asPlanned, buildItems, describePanel, discoveryNote, modeTargets, moveGhost, NO_FOCUS, openingHint, placeMode, rotateAt, seeksPower, shownState,
   stockItems, tapMode, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
@@ -35,8 +36,7 @@ let focus: Focus = NO_FOCUS;
 let panel: Panel;
 /** While on, new jobs are staged. */
 let planning = false;
-/** Index in LENSES. */
-let lens = 0;
+let lens: Lens = null;
 
 /** The hex under the mouse, and where the mouse is. */
 let hover: { readonly hex: Axial; readonly at: { readonly x: number; readonly y: number } } | null = null;
@@ -84,11 +84,7 @@ const hud = createHud(hudRoot, {
   },
   onToggleClaiming: toggleClaiming,
   onPickBuilding: (id) => pickBuilding(id as StructureKind),
-  onNextLens() {
-    lens = (lens + 1) % LENSES.length;
-    hud.notify(LENSES[lens]!.hint);
-    refresh();
-  },
+  onPickLens: (id) => pickLens(id as Lens),
   onAction(id) {
     const intent = panel.intents.get(id);
     if (!intent) return;
@@ -102,6 +98,12 @@ const hud = createHud(hudRoot, {
   },
   onClosePanel: goBack,
 });
+
+/** Picking the lens that is on goes back to the normal map. */
+function pickLens(id: Lens) {
+  lens = lens === id ? null : id;
+  refresh();
+}
 
 function toggleClaiming() {
   focus = focus.mode?.type === 'claim' ? NO_FOCUS : { ...NO_FOCUS, mode: { type: 'claim' } };
@@ -142,6 +144,7 @@ attachKeys((action) => {
     case 'rotate': return rotate(action.way);
     case 'zoom': return renderer.zoomBy(action.by === 1 ? 1.25 : 0.8);
     case 'claim': return toggleClaiming();
+    case 'lens': return pickLens(action.id);
     case 'cancel': return goBack();
   }
 }, (dx, dy) => renderer.panBy(dx, dy));
@@ -270,9 +273,9 @@ function refresh() {
   if (focus.mode && !isAlive(focus.mode)) focus = NO_FOCUS;
   if (focus.mode?.type !== 'link') route = null;
   panel = describePanel(state, focus, planning);
-  const { channel, label } = LENSES[lens]!;
-  hud.setLens(label, channel !== null);
-  renderer.setLens(channel, driftOf(seed));
+  hud.setLenses(LENSES.map(({ id, label, key }) => ({ id, label, key: key ?? '', active: id === lens })));
+  hud.setLegend(describeLens(state, lens));
+  renderer.setLens(lens, driftOf(seed));
   const shown = shownState(state, focus, planning);
   // Ghosts of buildings and pieces have a layer of their own, so moving one never redraws the map.
   const isGhost = focus.mode?.type === 'place' || focus.mode?.type === 'piece' || focus.mode?.type === 'link';

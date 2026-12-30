@@ -22,9 +22,37 @@
   margin-left: auto;
 }
 
-/* As wide as its longest name, so nothing moves while stepping through. */
-.hud .hud-lens {
-  min-width: 132px;
+.hud-lenses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.hud-lenses button {
+  padding: 0 10px;
+}
+
+.hud-lenses kbd {
+  margin-left: 6px;
+  color: #e08a3c;
+  font: inherit;
+  font-weight: 600;
+}
+
+.hud-legend {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 420px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgb(20 24 26 / 0.85);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-legend[hidden] {
+  display: none;
 }
 
 .hud-bottom {

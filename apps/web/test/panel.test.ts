@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import {
-  applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState,
+  applyCommand, buildingAt, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { lit, opened } from '../../../packages/sim/test/helpers.ts';
-import { asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, openingHint, seeksPower, shownState, stockItems, tapCommand, tapMode, type Focus, type Mode } from '../src/panel.ts';
+import { asPlanned, describePanel, discoveryNote, modeTargets, NO_FOCUS, openingHint, seeksPower, shownState, stockItems, tapCommand, tapMode, type Focus, type Mode } from '../src/panel.ts';
 
 const SEED = 7;
 const AUTO_LINE = 'Sides: 0 IN, 0 OUT. Those on Auto set themselves when you link.';
@@ -507,10 +507,6 @@ test('the stock bar shows the tightest grid, and a grid without supply reads as 
   expect(stockItems(s).at(-1)).toMatchObject({ value: '0.0 / 1.0 needed: 0%', warns: true });
   const pump = s.structures.find((x) => x.hex.q === 8 && x.kind === 'pump')!;
   expect(pump).toMatchObject({ status: 'short-power', speed: 0 });
-});
-
-test('the lens steps through the normal map and every channel', () => {
-  expect(LENSES.map((l) => l.channel)).toEqual([null, ...CHANNELS.map((c) => c.id)]);
 });
 
 test('claim mode offers the frontier, and a tap there claims', () => {

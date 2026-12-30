@@ -1,16 +1,37 @@
 import {
-  add, distance, equals, hexKey, isShort, isThrottled, isWired, neighbors, powerReports, resourceDef,
+  add, blockersOf, distance, equals, hexKey, isShort, isThrottled, isWired, neighbors, powerReports, resourceDef,
   RESOURCES, structureDef,
-  type Axial, type ChannelId, type PowerNode, type Structure, type StructureKind,
+  type Axial, type Blocker, type ChannelId, type CorridorStatus, type PowerNode, type Structure, type StructureKind,
 } from '@hex/sim';
 
-/** The channel to point out, or null for the normal map. */
-export type Lens = ChannelId | null;
+/** The channel to point out, how well everything runs, what is held up (D49), or null for the normal map. */
+export type Lens = ChannelId | 'throughput' | 'blockers' | null;
+
+/** The mark of each blocker, on the map and in the legend. The shape differs too, not only the colour. */
+export const BLOCKER_MARKS: Readonly<Record<Blocker, string>> = {
+  unpowered: 'P', deficit: '⚡', input: '…', output: '■', waste: '!',
+};
+
+/** Whether the lens points out a building. */
+export const isShown = (structure: Structure, lens: Lens): boolean =>
+  (lens === 'blockers' ? structure.cutOff || blockersOf(structure).length > 0 : concerns(structure.kind, lens));
+
+/** Whether the lens points out a corridor. Lines that join nothing have no status. */
+export const showsFlow = (channel: ChannelId, status: CorridorStatus | undefined, lens: Lens): boolean =>
+  (lens === 'blockers' ? status === undefined || status === 'blocked' || status === 'filtered'
+    : lens === null || lens === 'throughput' || lens === channel);
+
+/** Whole percent of full speed, or null for a building that does not work with goods. */
+export function shownSpeed({ kind, speed, status }: Structure): number | null {
+  const { recipe, slots } = structureDef(kind);
+  return recipe && slots.length > 0 && status !== 'packed' ? Math.floor(speed / 10) : null;
+}
 
 /** Whether a kind of structure has anything to do with a channel. */
 export function concerns(kind: StructureKind, lens: Lens): boolean {
   const { slots, power, ecology } = structureDef(kind);
-  if (lens === null) return true;
+  if (lens === null || lens === 'blockers') return true;
+  if (lens === 'throughput') return slots.length > 0;
   if (lens === 'power') return power !== undefined;
   if (lens === 'ecology') return ecology !== undefined;
   return slots.some((s) => resourceDef(s.resource).channel === lens);

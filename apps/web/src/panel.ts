@@ -8,6 +8,7 @@ import {
   type GridReport, type Job, type JobOrder, type ResourceId, type SimState, type Structure,
   lockOf, type StructureKind, type StructureStatus, type Bend, type Line, type Piece,
 } from '@hex/sim';
+import { LENSES } from './lenses.ts';
 import type { BuildItem, PanelAction, PanelCell, PanelView, StockItem } from '@hex/ui';
 
 /** What the next tap on the map does, if not select a hex. */
@@ -69,16 +70,6 @@ export interface Panel {
   readonly view: PanelView | null;
   readonly intents: ReadonlyMap<string, Intent>;
 }
-
-/** The steps of the lens button: the normal map, then each channel. */
-export const LENSES: readonly { readonly channel: ChannelId | null; readonly label: string; readonly hint: string }[] = [
-  { channel: null, label: 'All', hint: 'All channels' },
-  { channel: 'solids', label: 'Solids', hint: 'Solid goods and where they get stuck' },
-  { channel: 'fluids', label: 'Water', hint: 'Water: pumps and what they feed' },
-  { channel: 'power', label: 'Power', hint: 'Power: what pylons and Crystal Focuses reach' },
-  { channel: 'waste', label: 'Waste', hint: 'Waste: who makes it and who clears it' },
-  { channel: 'ecology', label: 'Ecology', hint: 'Ecology from 0 to 100: green land absorbs waste faster' },
-];
 
 const STRUCTURE_STATUS: Readonly<Record<StructureStatus, string>> = {
   idle: 'Idle',
@@ -823,7 +814,7 @@ const describeOpenLines = (state: SimState, id: number): string[] =>
 /** What pieces can carry: everything that is stored somewhere. */
 const CARGO: readonly ChannelId[] = [...new Set(RESOURCES.map((r) => r.channel))];
 
-export const cargoLabel = (channel: ChannelId): string => LENSES.find((l) => l.channel === channel)!.label;
+export const cargoLabel = (channel: ChannelId): string => LENSES.find((l) => l.id === channel)!.label;
 
 const nextCargo = (channel: ChannelId): ChannelId => CARGO[(CARGO.indexOf(channel) + 1) % CARGO.length]!;
 
