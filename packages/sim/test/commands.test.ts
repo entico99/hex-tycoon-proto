@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   applyCommand, buildingAt, claimEu, clearances, createInitialState, DIRECTIONS, distance, equals,
-  funds, hexesOf, isClaimed, isSeen, neighbors, reveal, structureById, terrainAt, UNIT,
+  funds, hasHaulPath, hexesOf, isClaimed, isSeen, neighbors, reveal, structureById, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
 import { banked, base, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
@@ -68,7 +68,7 @@ test('a pump goes on land next to water, and nothing stands on water', () => {
 
 test('a pump order never gives away water that the player has not seen', () => {
   const s = ownAll(rich());
-  const hidden = hexesOf(s.map).find((h) => !isSeen(s.map, h) && neighbors(h).every((n) => !isSeen(s.map, n)) && neighbors(h).some((n) => terrainAt(s.map, n)?.id === 'water') && terrainAt(s.map, h)!.id !== 'water')!;
+  const hidden = hexesOf(s.map).find((h) => !isSeen(s.map, h) && hasHaulPath(s, h) && neighbors(h).every((n) => !isSeen(s.map, n)) && neighbors(h).some((n) => terrainAt(s.map, n)?.id === 'water') && terrainAt(s.map, h)!.id !== 'water')!;
   expect(reasonFor(s, build('pump', hidden))).toBe('Must stand next to Water');
   expect(play({ ...s, map: reveal(s.map, hidden, 1, ['electricity']) }, build('pump', hidden)).jobs).toHaveLength(1);
 });

@@ -19,6 +19,22 @@ export const JOB_PERCENT = {
   signal: 200,
 } as const;
 
+/**
+ * How a bot travels for a job (D39). `explore`: straight there over any ground, looking around on
+ * the way. `claim`: over claimed land, then onto the new hex. `haul`: over claimed land only,
+ * never water, and the job waits while no such way joins it to storage.
+ */
+export const JOB_TRAVEL = {
+  scout: 'explore',
+  signal: 'explore',
+  claim: 'claim',
+  build: 'haul',
+  relocate: 'haul',
+  link: 'haul',
+  upgrade: 'haul',
+  retool: 'haul',
+} as const satisfies Record<keyof typeof JOB_PERCENT, 'explore' | 'claim' | 'haul'>;
+
 /** Base ticks of jobs that do not depend on a structure. */
 export const JOB_BASE_TICKS = {
   scout: 5,

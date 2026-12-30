@@ -161,7 +161,7 @@ test('without water the recycler says so', () => {
 test('waste, water and power stay out of depots and yards', () => {
   expect(EU_VALUES.map((v) => v.resource)).toEqual(['scrap', 'metal']);
   expect(RESOURCES.some((r) => r.channel as string === 'power')).toBe(false);
-  const s = base(['recycler', HOME], ['pump', EAST], ['focus', WEST], ['depot', SOUTH], ['yard', near(0, -1), { scrap: 1 }]);
+  const s = ownAll(base(['recycler', HOME], ['pump', EAST], ['focus', WEST], ['depot', SOUTH], ['yard', near(0, -1), { scrap: 1 }]));
   for (const from of [2, 3]) {
     expect(reasonFor(s, { type: 'link', from, to: 4 })).toBe('Exploration Depot takes nothing from here');
     expect(reasonFor(s, { type: 'link', from, to: 5 })).toBe('Storage Yard takes nothing from here');

@@ -1,28 +1,13 @@
 import { expect, test } from 'vitest';
 import {
-  claimHex, createInitialState, depositAt, distance, groundInTheWay, hexesOf, hexKey, isClaimed, isKnownLand,
-  isSeen, neighbors, NO_DEPOSIT, ORIGIN, reveal, survey, terrainAt, terrainByCode,
+  claimHex, createInitialState, depositAt, groundInTheWay, hexesOf, hexKey, isClaimed, isKnownLand,
+  isSeen, neighbors, ORIGIN, reveal, survey, terrainAt, terrainByCode,
 } from '../src/index.ts';
-import type { Axial, GameMap, SimState } from '../src/index.ts';
-import { banked, base, play, reasonFor, run, settle } from './helpers.ts';
+import type { Axial } from '../src/index.ts';
+import { base, island, play, reasonFor, run, settle } from './helpers.ts';
 
 const claim = (q: number, r = 0) => ({ type: 'claim', hex: { q, r } }) as const;
 const scout = (q: number, r = 0) => ({ type: 'scout', hex: { q, r } }) as const;
-
-/** The opening on an island: rings of terrain around the start by distance, and ash beyond. */
-function island(rings: Readonly<Record<number, string>>): SimState {
-  const s = base(['yard', { q: 0, r: -1 }, { scrap: 200 }]);
-  let map: GameMap = {
-    ...s.map,
-    chunks: s.map.chunks.map((c) => ({
-      ...c, deposits: NO_DEPOSIT.repeat(64), seen: '0'.repeat(64), claimed: '0'.repeat(64),
-      terrain: Array.from({ length: 64 }, (_, i) =>
-        rings[distance(ORIGIN, { q: c.cq * 8 + (i % 8), r: c.cr * 8 + Math.floor(i / 8) })] ?? 'a').join(''),
-    })),
-  };
-  for (const hex of [ORIGIN, ...neighbors(ORIGIN)]) map = claimHex(map, hex, []);
-  return banked({ ...s, map: reveal(map, ORIGIN, 2, []) }, 5000);
-}
 
 test('water shows and can be claimed along the shore, and what lies further out stays in the fog', () => {
   const s = island({ 2: 'w', 3: 'w', 4: 'w' });

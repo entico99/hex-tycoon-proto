@@ -5,8 +5,9 @@ import { CORRIDOR_TIERS, corridorCost, sharedResources } from './corridors.ts';
 import { firstInTheWay, groundInTheWay, resolveCrossings } from './crossings.ts';
 import { credit, funds, pay, refund } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
-import { JOB_BASE_TICKS, JOB_PERCENT, TOOL_TIERS, toolTicks } from './fleet.ts';
+import { JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
 import { crosses, distance, equals, neighbors, type Axial } from './hex.ts';
+import { hasHaulPath, NO_CLAIMED_PATH } from './paths.ts';
 import {
   AUTO_SIDES, canRotate, isStorage, sidesFacing, wrongEnd, type Ends, type Sited,
 } from './ports.ts';
@@ -164,10 +165,24 @@ export function checkSides(state: SimState, id: number, change: Partial<Pick<Sit
 }
 
 /**
+ * Why bots cannot do a job that is possible in itself: no claimed land joins its site to storage
+ * (D39). A job in the queue waits for that, it is not dropped.
+ */
+export const checkPath = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>
+  JOB_TRAVEL[job.type] !== 'haul' || hasHaulPath(state, jobSite(state, job, others), others)
+    ? undefined : NO_CLAIMED_PATH;
+
+/** Everything that keeps a job from starting, apart from the order of the queue. */
+const checkStart = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>
+  checkJob(state, job, others) ?? checkPath(state, job, others);
+
+/**
  * Reasons to refuse an order that would be fine later on. A job already in the queue is never
  * dropped for these: its corridor then shows what stops it.
  */
 export function checkOrder(state: SimState, job: Job, others: readonly Job[]): string | undefined {
+  const path = checkPath(state, job, others);
+  if (path) return path;
   if (job.type === 'link') {
     const [from, to] = [siteById(state, job.from, others)!, siteById(state, job.to, others)!];
     if (linkGoods(from, to, job.channel).length === 0) {
@@ -256,7 +271,7 @@ export function packedStructures(state: SimState): ReadonlySet<number> {
   const ready = state.jobs.flatMap((job) => {
     if (job.type !== 'relocate' || job.staged) return [];
     const canStand = checkPlacement(state, job.hex, structureById(state, job.structure)!, []) === undefined;
-    return canStand ? [job.structure] : [];
+    return canStand && !checkPath(state, job, []) ? [job.structure] : [];
   });
   return new Set([...moving, ...ready]);
 }
@@ -526,7 +541,7 @@ export function blockedMove(state: SimState, structure: Structure): string | und
 export const checkJob = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>
   ruleFor(job).check(state, job, others);
 
-export const jobSite = (state: SimState, job: Job, others = openJobs(state)): Axial =>
+export const jobSite = (state: SimState, job: Job, others: readonly Job[] = openJobs(state)): Axial =>
   ruleFor(job).site(state, job, others);
 
 /** What a job takes if it is ordered now. */
@@ -653,11 +668,11 @@ function heldUp(state: SimState, job: Job): 'other-bot' | 'earlier-job' | undefi
 /** The same questions startNextJob asks, answered for the player. */
 export function waitOf(state: SimState, job: Job): Wait {
   if (job.staged) return { type: 'planned' };
-  const reason = checkJob(state, job, []);
+  const reason = checkStart(state, job, []);
   if (reason !== undefined) {
     // Fine once the rest of the queue is done, or stuck on something else, such as waste (D14).
     const others = orderedJobs(state).filter((j) => j !== job);
-    return checkJob(state, job, others) ? { type: 'blocked', reason } : { type: 'earlier-job' };
+    return checkStart(state, job, others) ? { type: 'blocked', reason } : { type: 'earlier-job' };
   }
   return { type: heldUp(state, job) ?? 'next' };
 }
@@ -668,12 +683,22 @@ export function waitOf(state: SimState, job: Job): Wait {
  */
 export function startNextJob(state: SimState): { state: SimState; job: Job } | undefined {
   const job = state.jobs.find(
-    (j) => !j.staged && checkJob(state, j, []) === undefined && !heldUp(state, j),
+    (j) => !j.staged && checkStart(state, j, []) === undefined && !heldUp(state, j),
   );
   if (!job) return undefined;
   const started = { ...job, remainingTicks: jobTicks(state, job, []) };
   return { state: { ...state, jobs: state.jobs.filter((j) => j !== job) }, job: started };
 }
+
+/**
+ * Puts the job of a bot back at the front of the queue, to start again later. It stays paid in full,
+ * and what was brought so far is set aside in storage again.
+ */
+export const requeueJob = (state: SimState, job: Job): SimState => ({
+  ...state,
+  bots: state.bots.map((b) => (b.job === job ? { ...b, job: null } : b)),
+  jobs: [{ ...job, carried: 0, delivered: 0, remainingTicks: 0 }, ...state.jobs],
+});
 
 /** The queue with a job first. Jobs it must not overtake go along with it. */
 export function moveToFront(state: SimState, job: Job): Job[] {

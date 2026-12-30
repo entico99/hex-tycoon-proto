@@ -286,7 +286,7 @@ export const reveal = (
   signalTier: number = SIGNAL_TIER,
 ): GameMap => revealHexes(map, hexesWithin(center, radius), techs, signalTier);
 
-/** What a bot sees from a hex. Its sensors only work as far from claimed land as it may scout. */
+/** What a bot on an exploring trip sees from a hex. Its sensors only work as far from claimed land as it may scout. */
 export const revealAround = ({ map, techs }: SimState, center: Axial): GameMap =>
   revealHexes(
     map, hexesWithin(center, 1).filter((hex) => isNearClaim(map, hex, scoutRange({ techs }))), techs, SIGNAL_TIER,
