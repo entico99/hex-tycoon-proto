@@ -167,6 +167,8 @@ const HANDLERS: Handlers = {
     if (!start) return refuse('That start is gone');
     const way = [start, ...hexes, ...(end ? [end] : [])];
     if (way.length < 2) return refuse('Pick a hex for it');
+    // Nothing to lay: a piece beside a building joins it by itself, if it is turned towards it.
+    if (!piece && hexes.length === 0) return refuse('A corridor lies there. It joins this building once its IN side faces it');
     if (way.some((hex, i) => i > 0 && distance(hex, way[i - 1]!) !== 1)) return refuse('Each piece must touch the one before it');
     if (piece) {
       const out = sideToward(piece.hex, way[1]!);

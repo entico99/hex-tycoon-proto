@@ -1,5 +1,5 @@
 import {
-  absorptionAt, applyCommand, autoConnect, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, BACKPACK_SLOTS, HAND_GRIND, isHaulGround, ORIGIN, packBeside, slotsTaken, ECOLOGY, ecologyAt, entries,
+  absorptionAt, addJob, applyCommand, autoConnect, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, BACKPACK_SLOTS, HAND_GRIND, isHaulGround, ORIGIN, packBeside, slotsTaken, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
   amountOf, homeFor, leftOutNote, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
   isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
@@ -13,7 +13,14 @@ import type { BuildItem, PanelAction, PanelCell, PanelView, StockItem } from '@h
 /** What the next tap on the map does, if not select a hex. */
 export type Mode =
   /** From a building or the open end of a line. The hexes are drawn one by one until a building ends it (D42). */
-  | { readonly type: 'link'; readonly from: number; readonly channel?: ChannelId; readonly hexes?: readonly Axial[] }
+  | {
+      readonly type: 'link';
+      readonly from: number;
+      readonly channel?: ChannelId;
+      readonly hexes?: readonly Axial[];
+      /** Only during a drag: the building or line under the mouse, where the corridor would end. */
+      readonly end?: Axial;
+    }
   /** A single piece of a corridor as a ghost. A tap elsewhere takes it there. */
   | { readonly type: 'piece'; readonly hex: Axial; readonly in: number; readonly out: number; readonly channel: ChannelId }
   | { readonly type: 'relocate'; readonly structure: number }
@@ -140,10 +147,10 @@ export const stockItems = (state: SimState): StockItem[] => {
   ];
 };
 
-type LinkMode = Extract<Mode, { type: 'link' }>;
+export type LinkMode = Extract<Mode, { type: 'link' }>;
 
 /** Where a line starts: at a building, or at a piece that lies there. */
-const startOf = (state: SimState, { from }: LinkMode): Axial | undefined =>
+export const startOf = (state: SimState, { from }: LinkMode): Axial | undefined =>
   siteById(state, from, openJobs(state))?.hex ?? state.pieces.find((p) => p.id === from)?.hex;
 
 /** The kind of goods of a new corridor. Only a building that gives several asks for one. */
@@ -158,22 +165,47 @@ function channelOf(state: SimState, { from, channel }: LinkMode): ChannelId {
 const lineOrder = (state: SimState, mode: LinkMode, end: Axial | null = null, hexes = mode.hexes ?? []) =>
   ({ type: 'line', from: mode.from, hexes, end, channel: channelOf(state, mode) }) as const;
 
+/** What a building can give, by channel. A hub makes no waste, so it gives that only while it holds some. */
+export function offersOf({ kind, stock = {} }: { readonly kind: StructureKind; readonly stock?: Amounts }) {
+  const offered = structureDef(kind).slots.filter((s) => s.offers).map((s) => resourceDef(s.resource));
+  return [...new Set(offered.map((r) => r.channel))].map((channel) => {
+    const goods = offered.filter((r) => r.channel === channel);
+    const isBare = channel === 'waste' && structureDef(kind).storageSlots !== undefined && !goods.some(({ id }) => stock[id]);
+    return { channel, goods, isBare };
+  });
+}
+
+/** The order that ends the line at a building or a piece. A line without a channel takes the first that fits there. */
+function endOrder(state: SimState, mode: LinkMode, end: Axial, planning: boolean): Command {
+  const { from, hexes = [] } = mode;
+  const to = buildingAt(state, end)?.id ?? plannedAt(state, end)?.id;
+  const isLink = hexes.length === 0 && to !== undefined && !state.pieces.some((p) => p.id === from);
+  const site = mode.channel ? undefined : siteById(state, from, openJobs(state));
+  const offers = site ? offersOf(site).filter((o) => !o.isBare) : [];
+  const modes = offers.length > 1 ? offers.map(({ channel }) => ({ ...mode, channel })) : [mode];
+  const orders = modes.map((m): Command =>
+    (isLink ? { type: 'link', from, to, ...(m.channel ? { channel: m.channel } : {}) } : lineOrder(state, m, end)));
+  return orders.find((o) => applyCommand(state, asPlanned(o, planning)).ok) ?? orders[0]!;
+}
+
+/** Whether there is something on a hex that a corridor can run into, now or in the plan. */
+export const canEnd = (state: SimState, hex: Axial): boolean =>
+  buildingAt(state, hex) !== undefined || plannedAt(state, hex) !== undefined ||
+  piecesOf(state, openJobs(state)).some((p) => equals(p.hex, hex));
+
 /**
  * What a tap means while a corridor is drawn. A free hex becomes its next piece, and a hex that is
  * drawn already goes again with all after it. A building or an open line ends it.
  */
-function tapLine(state: SimState, mode: LinkMode, hex: Axial): { readonly command?: Command; readonly drawn?: readonly Axial[] } {
-  const { from, channel, hexes = [] } = mode;
+function tapLine(state: SimState, mode: LinkMode, hex: Axial, planning: boolean): { readonly command?: Command; readonly drawn?: readonly Axial[] } {
+  const { hexes = [] } = mode;
   const at = hexes.findIndex((h) => equals(h, hex));
   if (at >= 0) return { drawn: hexes.slice(0, at) };
   const start = startOf(state, mode);
   if (!start) return {};
   if (equals(start, hex)) return hexes.length > 0 ? { drawn: [] } : {};
-  const to = buildingAt(state, hex)?.id ?? plannedAt(state, hex)?.id;
-  const isPiece = piecesOf(state, openJobs(state)).some((p) => equals(p.hex, hex));
-  if (to === undefined && !isPiece) return { command: lineOrder(state, mode, null, [...hexes, hex]), drawn: [...hexes, hex] };
-  const isLink = hexes.length === 0 && to !== undefined && !state.pieces.some((p) => p.id === from);
-  return { command: isLink ? { type: 'link', from, to, ...(channel ? { channel } : {}) } : lineOrder(state, mode, hex) };
+  if (!canEnd(state, hex)) return { command: lineOrder(state, mode, null, [...hexes, hex]), drawn: [...hexes, hex] };
+  return { command: endOrder(state, mode, hex, planning) };
 }
 
 /** What a tap on a hex does in a mode that takes several taps. */
@@ -189,21 +221,21 @@ export function tapMode(state: SimState, mode: Mode, hex: Axial, planning = fals
     return { type: 'command', command: mode.type === 'place' ? placeOrder(mode) : layOrder(mode) };
   }
   if (mode.type !== 'link') {
-    const command = tapCommand(state, mode, hex);
+    const command = tapCommand(state, mode, hex, planning);
     return command ? { type: 'command', command } : { type: 'none' };
   }
-  const { command, drawn } = tapLine(state, mode, hex);
+  const { command, drawn } = tapLine(state, mode, hex, planning);
   if (!drawn) return command ? { type: 'command', command } : { type: 'none' };
   const result = command && applyCommand(state, asPlanned(command, planning));
   return result && !result.ok ? { type: 'refused', reason: result.reason } : { type: 'mode', mode: { ...mode, hexes: drawn } };
 }
 
 /** The command a tap on a hex gives in a mode, or undefined if there is nothing to act on. */
-export function tapCommand(state: SimState, mode: Mode, hex: Axial): Command | undefined {
+export function tapCommand(state: SimState, mode: Mode, hex: Axial, planning = false): Command | undefined {
   if (mode.type === 'stamp') return { type: 'stamp', blueprint: mode.blueprint, hex };
   if (mode.type === 'claim') return { type: 'claim', hex };
   if (mode.type === 'relocate') return { type: 'relocate', structure: mode.structure, hex };
-  return mode.type === 'link' ? tapLine(state, mode, hex).command : undefined;
+  return mode.type === 'link' ? tapLine(state, mode, hex, planning).command : undefined;
 }
 
 export const plannedAt = (state: SimState, hex: Axial) =>
@@ -222,7 +254,7 @@ export function modeTargets(state: SimState, mode: Mode, planning = false): Axia
       ? (tip ? neighbors(tip) : [])
       : [...hexesOf(state.map).filter((h) => isClaimed(state.map, h)), ...hexesFor('claim')];
   return candidates.filter((hex) => {
-    const command = tapCommand(state, mode, hex);
+    const command = tapCommand(state, mode, hex, planning);
     if (!command) return false;
     const result = applyCommand(state, asPlanned(command, planning));
     return result.ok || result.short === true;
@@ -407,14 +439,10 @@ function offerLinks(
   state: SimState, from: number, kind: StructureKind, stock: Amounts, actions: Actions, planning: boolean, detail: string,
 ) {
   const taken = outTaken(state, from, planning ? openJobs(state) : orderedJobs(state));
-  const offered = structureDef(kind).slots.filter((s) => s.offers).map((s) => resourceDef(s.resource));
-  const channels = [...new Set(offered.map((r) => r.channel))];
-  for (const channel of channels) {
-    const goods = offered.filter((r) => r.channel === channel);
-    const what = channels.length === 1 ? '' : goods.length === 1 ? `${goods[0]!.label} ` : 'goods ';
-    const mode: Mode = { type: 'link', from, ...(channels.length > 1 ? { channel } : {}) };
-    const isBare = channel === 'waste' && structureDef(kind).storageSlots !== undefined
-      && !goods.some(({ id }) => stock[id]);
+  const offers = offersOf({ kind, stock });
+  for (const { channel, goods, isBare } of offers) {
+    const what = offers.length === 1 ? '' : goods.length === 1 ? `${goods[0]!.label} ` : 'goods ';
+    const mode: Mode = { type: 'link', from, ...(offers.length > 1 ? { channel } : {}) };
     const reason = taken ?? (isBare ? `Holds no ${goods[0]!.label}` : undefined);
     actions.add(`Link ${what}to…`, { type: 'mode', mode }, !reason, reason ?? detail);
   }
@@ -709,7 +737,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     const effect = def.ecology ? `${def.ecology > 0 ? 'Raises' : 'Lowers'} ecology while it runs. ` : '';
     lines.push(effect + describeEcology(state, structure.hex));
   }
-  offerLinks(state, id, kind, stock, actions, planning, 'New corridor');
+  offerLinks(state, id, kind, stock, actions, planning, 'Or drag from the building');
   if (isStorage(kind)) lines.push(...describeSides(state, structure, actions));
   if (canRotate(kind)) lines.push(...describeRotation(state, structure, actions));
 
@@ -814,7 +842,7 @@ function describePiece(state: SimState, piece: Piece, actions: Actions, planning
     : [`⚠ It carries nothing yet. ${lineProblem(state, line) ?? ''}.`];
   if (corridor) offerUpgrade(state, corridor, 'for the whole corridor', actions, planning);
   if (!corridor && at === line.pieces.length) {
-    actions.add('Continue from here…', { type: 'mode', mode: { type: 'link', from: id, channel } }, true, 'Click hex after hex');
+    actions.add('Continue from here…', { type: 'mode', mode: { type: 'link', from: id, channel } }, true, 'Click hex after hex, or drag from here');
   }
   const reshape = (bend: Bend, cargo = channel) => ({ type: 'reshape', piece: id, in: bend.in, out: bend.out, channel: cargo }) as const;
   const effect = corridor ? 'Free. Breaks this corridor' : 'Free, at once';
@@ -853,13 +881,13 @@ function describeLaying(mode: PieceMode, actions: Actions, planning: boolean): s
 /** A corridor while it is drawn. */
 function describeDrawing(state: SimState, mode: LinkMode, actions: Actions, planning: boolean): string[] {
   const { hexes = [] } = mode;
-  if (hexes.length === 0) return ['Buildings side by side link at once. For a longer way, click free hexes one by one, then the building at the end.'];
+  if (hexes.length === 0) return ['Buildings side by side link at once. For a longer way, drag from the building to the other one, or click free hexes one by one, then the building at the end.'];
   const order = lineOrder(state, mode);
   const result = applyCommand(state, asPlanned(order, planning));
   actions.add(planning ? 'Add to the plan' : 'Build as it is', order, result.ok,
     result.ok ? 'Goods flow once it reaches a building' : result.reason);
   actions.add('Undo the last piece', { type: 'mode', mode: { ...mode, hexes: hexes.slice(0, -1) } });
-  return [`${count(hexes.length, 'piece')} so far. Click a building to finish, or the last piece to take it back.`];
+  return [`${count(hexes.length, 'piece')} so far. Drag on from the last piece, or click a building to finish. A click on the last piece takes it back.`];
 }
 
 export type PlaceMode = Extract<Mode, { type: 'place' }>;
@@ -926,14 +954,24 @@ export function placeMode(state: SimState, kind: StructureKind, hex: Axial, plan
   return { type: 'place', kind, hex, facing, connect: true };
 }
 
+/** What to draw of a line: up to where it would end, or without that end if it does not fit there. */
+function drawnOrder(state: SimState, mode: LinkMode, planning: boolean): Command | undefined {
+  const order = mode.end && endOrder(state, mode, mode.end, planning);
+  if (order && applyCommand(state, asPlanned(order, planning)).ok) return order;
+  return mode.hexes?.length ? lineOrder(state, mode) : undefined;
+}
+
 /** The game with the building that is being placed, and its corridors, as planned jobs. For drawing only. */
 export function shownState(state: SimState, { mode }: Focus, planning = false): SimState {
   const isNew = (j: Job) => j.id >= state.nextId;
   const drawn = mode?.type === 'piece' ? ({ type: 'lay', hex: mode.hex, in: mode.in, out: mode.out, channel: mode.channel } as const)
-    : mode?.type === 'link' && mode.hexes?.length ? lineOrder(state, mode) : undefined;
+    : mode?.type === 'link' ? drawnOrder(state, mode, planning) : undefined;
   if (drawn) {
-    const result = applyCommand(state, asPlanned(drawn, planning));
-    return result.ok ? { ...result.state, jobs: result.state.jobs.map((j) => (isNew(j) ? { ...j, staged: true } : j)) } : state;
+    const order = asPlanned(drawn, planning);
+    // A link between buildings side by side would open at once, and then there is no job to draw.
+    const added = order.type === 'link' ? addJob(state, order) : applyCommand(state, order);
+    if (typeof added === 'string' || ('ok' in added && !added.ok)) return state;
+    return { ...added.state, jobs: added.state.jobs.map((j) => (isNew(j) ? { ...j, staged: true } : j)) };
   }
   if (mode?.type !== 'place') return state;
   const { preview } = connectionsOf(state, mode, planning);

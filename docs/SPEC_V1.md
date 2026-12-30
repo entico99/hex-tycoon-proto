@@ -437,6 +437,17 @@ Marcin decided this on 2026-12-30. It replaces the free Extractor of D28 and the
 - **Always a way back.** Every region starts with at least three claimed Scrap Fields that the robot reaches over its own land. Fields never run out, and the robot can gather on one even if a building stands on it.
 - Buildings in older saves stay. An Extractor that was built or ordered for free gives nothing back.
 
+### D47. Drag to route
+
+Step 2 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule: a drag gives the same order as clicking hex after hex (D42). The details are Claude's choice.
+
+- A drag with the left button that starts on a building that gives something, or on the last piece of an open corridor, draws a corridor. The cursor shows a cross there. Any other drag moves the map, and so do the middle button and the keys.
+- The corridor follows the mouse. Where the mouse skips hexes or passes something in the way, it takes the shortest free way over claimed land. Going back over it takes it back.
+- Letting go at a building or another corridor orders it. Letting go on a free hex keeps it drawn, to go on by another drag or by clicks, or to build as it is. Esc or a right click drops it.
+- Where it cannot go, the tooltip says why, and the corridor stays as it was.
+- A building that gives several kinds of goods uses the first kind that fits at the end. "Link Waste to…" picks one beforehand.
+- `pieceWay` in the sim finds the way. `route.ts` in the web app turns the drag into the drawing.
+
 ### D48. Slots, grinding by hand, and power from nothing
 
 Marcin decided this on 2026-12-30. It replaces the base core of D30 and D40, the 20 units of D31 and the free moves of D42. All numbers here and the points marked (Claude) are Claude's.
