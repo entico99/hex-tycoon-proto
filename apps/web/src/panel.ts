@@ -3,6 +3,7 @@ import {
   distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
   amountOf, homeFor, lacksRoom, leftOutNote, nextJob, packSlots, reliefFor, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
   isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
+  improvementsOf, RESEARCH, workDef, type TechId,
   stacksOf, stageOf, sumAmounts, type Stack, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type PortWay, type Sides, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type GridReport, type Job, type JobOrder, type ResourceId, type SimState, type Structure,
@@ -272,6 +273,22 @@ function offerPickup(state: SimState, kind: StructureKind, actions: Actions, lab
   actions.command(`${label}: ${isOn ? 'on' : 'off'}`, { type: 'pickup', kind, mode: isOn ? 'block' : 'allow' },
     isOn ? `Robots may take goods for building from every ${structureDef(kind).label}`
       : `Robots take nothing for building from any ${structureDef(kind).label}`);
+}
+
+/** A button for each of these technologies that can still be researched (D51). */
+function offerResearch(state: SimState, offered: readonly TechId[], actions: Actions) {
+  for (const tech of offered.filter((t) => !state.techs.includes(t))) {
+    const { label, eu, effect } = techDef(tech);
+    const command = { type: 'research', tech } as const;
+    const result = applyCommand(state, command);
+    actions.add(`Research ${label}: ${eu} EU`, command, result.ok, result.ok ? effect : `${effect}. ${result.reason}`);
+  }
+}
+
+/** What was researched so far. */
+function describeResearch(state: SimState): string[] {
+  const known = RESEARCH.filter((t) => state.techs.includes(t));
+  return known.length > 0 ? [`Researched: ${known.map((t) => techDef(t).label).join(', ')}.`] : [];
 }
 
 /** Collects buttons. Whether one is enabled always comes from the sim, through a dry run. */
@@ -626,7 +643,7 @@ function describePlan(state: SimState, staged: number, actions: Actions): string
 }
 
 function describeJobs(state: SimState, actions: Actions, planning: boolean): string[] {
-  const lines = [`Tools: ${TOOL_TIERS[state.tooling]!.label}`];
+  const lines = [`Tools: ${TOOL_TIERS[state.tooling]!.label}`, ...describeResearch(state)];
   for (const bot of state.bots) {
     const { job } = bot;
     const cargo = describeCargo(state, bot);
@@ -645,6 +662,7 @@ function describeJobs(state: SimState, actions: Actions, planning: boolean): str
   const retool = openJobs(state).find((j) => j.type === 'retool');
   if (next && retool && (!retool.staged || planning)) actions.add(next.label, { type: 'retool' }, false, `Ordered: ${jobStatus(state, retool)}`);
   else if (next) actions.order(next.label, { type: 'retool' });
+  offerResearch(state, RESEARCH, actions);
   const here = state.bots[0]!.hex;
   offerGrind(actions, isHaulGround(state.map, here) ? here : ORIGIN);
   state.jobs.slice(0, JOBS_SHOWN).forEach((job, i) => {
@@ -680,8 +698,8 @@ function describeMaker({ status, speed }: Structure, makes: number): string {
 }
 
 /** Everything a building takes and gives at full speed, power included. */
-function describeRecipe(kind: StructureKind): string[] {
-  const { recipe, power } = structureDef(kind);
+function describeRecipe({ techs }: SimState, kind: StructureKind): string[] {
+  const { recipe, power } = workDef(kind, techs);
   const watts = { consumes: power?.uses, produces: power?.makes };
   return RECIPE_VERBS.flatMap(([side, verb]) => {
     const parts = entries(recipe?.[side] ?? {}).map(([id, n]) => `${n / 1000} ${resourceDef(id).label}`);
@@ -719,8 +737,8 @@ function describePower(state: SimState, structure: Structure): string[] {
 }
 
 /** The recipe while the grid is short: each full rate beside the rate now (D38). */
-function describeThrottle({ kind, speed, wants, venting }: Structure): string[] {
-  const { recipe, power } = structureDef(kind);
+function describeThrottle({ techs }: SimState, { kind, speed, wants, venting }: Structure): string[] {
+  const { recipe, power } = workDef(kind, techs);
   const short = (milli: number) => String(Number((milli / 1000).toFixed(2)));
   const both = (label: string, full: number) => `${short(full)} → ${short((full * speed) / 1000)} ${label}`;
   const goods = (amounts: Amounts = {}) => entries(amounts).map(([id, full]) => both(resourceDef(id).label, full));
@@ -737,6 +755,8 @@ function describeThrottle({ kind, speed, wants, venting }: Structure): string[] 
 export function discoveryNote(before: SimState, after: SimState): string | undefined {
   const found = after.techs.filter((t) => !before.techs.includes(t));
   if (found.length === 0) return undefined;
+  const bought = found.filter((t) => techDef(t).eu !== undefined);
+  if (bought.length > 0) return `Researched: ${bought.map((t) => `${techDef(t).label}. ${techDef(t).effect}`).join('. ')}.`;
   const names = found.map((t) => techDef(t).label).join(', ');
   const unlocked = STRUCTURES.map((s) => structureDef(s.id)).filter((s) => s.tech && found.includes(s.tech));
   const build = unlocked.length > 0 ? ` You can now build: ${unlocked.map((s) => s.label).join(', ')}.` : '';
@@ -767,7 +787,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   const lines: string[] = [];
   if (def.recipe) {
     lines.push(describeWork(structure)!,
-      ...(status !== 'off-grid' && status !== 'packed' && isThrottled(structure) ? describeThrottle(structure) : describeRecipe(kind)));
+      ...(status !== 'off-grid' && status !== 'packed' && isThrottled(structure) ? describeThrottle(state, structure) : describeRecipe(state, kind)));
   }
   lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
@@ -790,6 +810,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     lines.push(effect + describeEcology(state, structure.hex));
   }
   offerLinks(state, id, kind, stock, actions, planning, 'Or drag from the building');
+  offerResearch(state, improvementsOf(kind), actions);
   if (isStorage(kind)) lines.push(...describeSides(state, structure, actions));
   if (canRotate(kind)) lines.push(...describeRotation(state, structure, actions));
 

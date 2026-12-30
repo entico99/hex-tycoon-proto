@@ -236,8 +236,11 @@ function restart() {
 
 function run(command: Command): boolean {
   const result = applyCommand(state, asPlanned(command, planning));
-  if (result.ok) state = result.state;
-  else hud.notify(result.reason);
+  if (result.ok) {
+    const note = discoveryNote(state, result.state);
+    if (note) hud.notify(note);
+    state = result.state;
+  } else hud.notify(result.reason);
   return result.ok;
 }
 

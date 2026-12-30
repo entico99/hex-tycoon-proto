@@ -97,6 +97,11 @@
 
 /* On wide screens the panel sits at the side, so it does not cover the middle of the map. */
 @media (min-width: 800px) {
+  /* Beside the panel, which would hide it. */
+  .hud-message {
+    margin-right: 348px;
+  }
+
   .hud-panel {
     position: absolute;
     top: 64px;

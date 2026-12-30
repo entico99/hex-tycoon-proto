@@ -30,9 +30,9 @@ const flat = (id: TerrainId = 'ash', claims = 0): SimState => ({
   ...opened(7), map: flatMap(id), expansion: { claims, bankedEu: 0 },
 });
 
-/** Prices without a reserve, so that every unit counts. */
+/** Values of its own and no reserve, so that these tests are about the rule and not about the balance. */
 const PLAIN: ExpansionConfig = {
-  ...EXPANSION, values: EXPANSION.values.map(({ keep: _, ...value }) => value),
+  ...EXPANSION, values: [{ resource: 'scrap', eu: 1 }, { resource: 'metal', eu: 5, heavyPercent: 50 }],
 };
 const fill = (eu: number, held: Amounts, config = PLAIN) => {
   const { pays, short } = settleEu(eu, { bank: 0, held }, config);
@@ -46,11 +46,9 @@ test('distance: the first ring costs the base price, and it rises smoothly from 
   const budgets = Array.from({ length: 14 }, (_, i) => claimEu(flat(), east(i + 2)));
   expect(budgets[0]).toBe(50);
   const steps = budgets.slice(1).map((p, i) => p - budgets[i]!);
-  // Smooth, not buckets: every step is a little larger than the one before it.
-  steps.forEach((step, i) => {
-    expect(step).toBeGreaterThan(0);
-    if (i > 0) expect(Math.abs(step - steps[i - 1]!)).toBeLessThanOrEqual(2);
-  });
+  // Smooth, not buckets: every step is larger than the one before it by the same amount.
+  expect(steps[0]).toBe(86);
+  steps.slice(1).forEach((step, i) => expect(step - steps[i]!).toBe(172));
   expect(distanceBudget(0)).toBe(distanceBudget(2));
 });
 
@@ -117,8 +115,8 @@ test('settlement: always covers a budget that the stock is worth, and wastes les
         const { pays, short } = fill(eu, UNITS(scrap, metal));
         const worth = scrap + 5 * metal;
         expect(short).toBe(Math.max(0, eu - worth));
-        expect(euOf(pays)).toBeLessThan(eu - short + 5);
-        expect(euOf(pays)).toBeGreaterThanOrEqual(eu - short);
+        expect(euOf(pays, PLAIN)).toBeLessThan(eu - short + 5);
+        expect(euOf(pays, PLAIN)).toBeGreaterThanOrEqual(eu - short);
       }
     }
   }
@@ -128,7 +126,7 @@ test('settlement: a claim leaves enough scrap to build with, so nobody gets stuc
   const kept = structureDef('smelter').cost.scrap!;
   expect(settleEu(50, { bank: 0, held: UNITS(60, 0) })).toMatchObject({ pays: { scrap: 60 - kept }, short: 50 - (60 - kept) });
   expect(settleEu(50, { bank: 0, held: UNITS(50 + kept, 0) })).toMatchObject({ pays: { scrap: 50 }, short: 0 });
-  expect(settleEu(50, { bank: 0, held: UNITS(10, 10) })).toMatchObject({ pays: { metal: 10 }, short: 0 });
+  expect(settleEu(50, { bank: 0, held: UNITS(10, 10) })).toMatchObject({ pays: { metal: 5 }, short: 0 });
 });
 
 test('settlement: a later product only needs a value', () => {
@@ -290,7 +288,7 @@ test('a readable deposit can be claimed', () => {
   const { map, hex } = gated();
   const beside = neighbors(hex).find((n) => terrainAt(map, n))!;
   let state: SimState = {
-    ...base(['yard', ORIGIN, { metal: 200 }]),
+    ...banked(base(['yard', ORIGIN, { metal: 200 }]), 100_000),
     map: claimed(reveal(map, hex, 1, ['electricity']), beside),
     techs: ['electricity'],
   };

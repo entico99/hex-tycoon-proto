@@ -96,7 +96,8 @@ test('the job list shows work, tools and the plan', () => {
   ]);
   expect(actions.map((a) => a.label)).toEqual([
     'Cancel: Build Salvage Extractor (1,0)', 'Start the plan', 'Discard the plan',
-    'Reforged tools', 'Grind 5 Components by hand', 'Cancel: Claim (2,0)', 'Build pickup, Storage Yard: on', 'New game…',
+    'Reforged tools', 'Research Better Processing: 300 EU', 'Research Better Venting: 600 EU', 'Research High-flow Recycling: 1200 EU',
+    'Grind 5 Components by hand', 'Cancel: Claim (2,0)', 'Build pickup, Storage Yard: on', 'New game…',
   ]);
 });
 
@@ -306,10 +307,10 @@ test('a depot shows the shared bank and a switch for each good', () => {
   const { lines } = describePanel(state, at(0, 0)).view!;
   expect(lines).toEqual([
     'Turns goods into EU for good. All depots share one bank: 12 EU.',
-    'Scrap: 1 EU each, allowed', 'Components: 5 EU each, allowed', 'Storage Yards and Supply Depots always keep 30 Scrap.',
+    'Scrap: 1 EU each, allowed', 'Components: 10 EU each, allowed', 'Storage Yards and Supply Depots always keep 30 Scrap.',
   ]);
   const blocked = press(state, at(0, 0), 'Block Components');
-  expect(describePanel(blocked, at(0, 0)).view!.lines).toContain('Components: 5 EU each, blocked');
+  expect(describePanel(blocked, at(0, 0)).view!.lines).toContain('Components: 10 EU each, blocked');
   expect(press(blocked, at(0, 0), 'Allow Components')).toEqual(state);
 });
 
@@ -888,4 +889,30 @@ test('a new game leads to the first power, then to storage, one step at a time',
   expect(openingHint(state)).toBe('The robot carries enough for a Storage Yard. Build one to keep more goods.');
   state = press(state, at(0, -1), 'Storage Yard');
   expect(openingHint(state)).toBeUndefined();
+});
+
+test('research is offered under Jobs and in the buildings it improves, and shows in their rates (D51)', () => {
+  const start = opened(SEED);
+  const state: SimState = {
+    ...start, nextId: 4, expansion: { claims: 0, bankedEu: 350 * UNIT },
+    structures: [...start.structures, newStructure(2, 'processor', { q: 0, r: 0 }), newStructure(3, 'smelter', { q: -1, r: 0 })],
+  };
+  const jobs = { ...NO_FOCUS, jobs: true };
+  const research = (s: SimState, focus: Focus) =>
+    describePanel(s, focus).view!.actions.filter((a) => a.label.startsWith('Research')).map((a) => [a.label, a.enabled]);
+  expect(research(state, jobs)).toEqual([
+    ['Research Better Processing: 300 EU', true], ['Research Better Venting: 600 EU', false], ['Research High-flow Recycling: 1200 EU', false],
+  ]);
+  expect(research(state, at(0, 0))).toEqual([['Research Better Processing: 300 EU', true], ['Research Better Venting: 600 EU', false]]);
+  expect(research(state, at(-1, 0))).toEqual([['Research Better Venting: 600 EU', false]]);
+  expect(research(state, at(0, -1))).toEqual([]);
+  expect(describePanel(state, at(-1, 0)).view!.actions.find((a) => a.label.startsWith('Research'))!.detail)
+    .toBe('Every building that holds Waste loses it 50% faster by itself. Costs 600 EU. Missing: 250 EU');
+
+  const done = press(state, at(0, 0), 'Research Better Processing: 300 EU');
+  expect(discoveryNote(state, done)).toBe('Researched: Better Processing. Basic Waste Processors clear four times as much Waste.');
+  expect(research(done, at(0, 0))).toEqual([['Research Better Venting: 600 EU', false]]);
+  expect(describePanel(done, jobs).view!.lines).toContain('Researched: Better Processing.');
+  expect(describePanel(state, at(0, 0)).view!.lines).toContain('Needs 0.05 Waste, 0.5 Power per s.');
+  expect(describePanel(done, at(0, 0)).view!.lines).toContain('Needs 0.2 Waste, 0.5 Power per s.');
 });

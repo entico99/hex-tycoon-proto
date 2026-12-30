@@ -9,7 +9,8 @@ import { depositAt, ORIGIN, terrainAt } from './world.ts';
  * What a claim costs (D15): a budget in Exploration Units (EU), paid from the bank that depots fill (D22).
  * Three layers multiply:
  *
- * 1. Distance from the start is the main ramp.
+ * 1. Distance from the start is the main ramp. It is steep, so that a small base settles about 6
+ *    hexes out, and better goods and research carry it further (D51).
  * 2. Volume rises with every hex ever claimed. It keeps rising, but ever more slowly. Scouting
  *    does not count, so looking around is free.
  * 3. The land itself, terrain and deposit. A deposit can also be gated (D16).
@@ -42,7 +43,7 @@ export const EXPANSION: ExpansionConfig = {
   values: EU_VALUES,
   storagePays: false,
   heavyPercent: 50,
-  distance: { from: 2, base: 5000, linear: 250, quadratic: 45 },
+  distance: { from: 2, base: 5000, linear: 0, quadratic: 8600 },
   volume: { max: 3000, half: 200 },
 };
 

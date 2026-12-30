@@ -11,10 +11,11 @@ import {
 import { hexAfter, oppositeSide, sideToward } from './lines.ts';
 import { addJob, checkAll, type JobOrder } from './orders.ts';
 import { canRotate, isStorage } from './ports.ts';
-import { sumAmounts, type ResourceId } from './resources.ts';
+import { sumAmounts, UNIT, type ResourceId } from './resources.ts';
 import { pickupMode } from './sourcing.ts';
 import type { SimState, Structure } from './state.ts';
 import { structureDef, type PickupMode, type PortWay, type StructureKind } from './structures.ts';
+import { techDef, type TechId } from './techs.ts';
 import { structureById } from './world.ts';
 
 /** Everything a player can do. Commands run between ticks. */
@@ -62,6 +63,8 @@ export type Command =
   | { readonly type: 'rotate'; readonly structure: number; readonly facing: number }
   /** Forces a side of storage to IN or OUT, or gives it back to Auto with null (D35). */
   | { readonly type: 'side'; readonly structure: number; readonly side: number; readonly way: PortWay | null }
+  /** Buys a technology from the bank, at once and for good (D51). */
+  | { readonly type: 'research'; readonly tech: TechId }
   /** Pays for and starts what is staged, as far as storage and the bank go. The rest stays staged. */
   | { readonly type: 'release' }
   /** Drops everything that is staged. */
@@ -228,6 +231,16 @@ const HANDLERS: Handlers = {
     const forced = structure.forced.map((old, i) => (i === side ? way : old));
     const reason = checkSides(state, id, { forced });
     return reason ? refuse(reason) : ok(change(state, structure, { forced }));
+  },
+
+  research(state, { tech }) {
+    const { label, eu } = techDef(tech);
+    if (state.techs.includes(tech)) return refuse(`${label} is known already`);
+    if (eu === undefined) return refuse(`${label} cannot be researched`);
+    const { expansion } = state;
+    const short = eu - Math.floor(expansion.bankedEu / UNIT);
+    if (short > 0) return { ok: false, reason: `Costs ${eu} EU. Missing: ${short} EU`, short: true };
+    return ok({ ...state, techs: [...state.techs, tech], expansion: { ...expansion, bankedEu: expansion.bankedEu - eu * UNIT } });
   },
 
   release(state) {
