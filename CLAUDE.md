@@ -46,7 +46,9 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - Ids are older than some names: `smelter` is the Grinder, `metal` is Components (D29), `depot` is the Exploration Depot and `hub` is the Supply Depot. Keep the ids, saves use them.
 - Gameplay content is data (see `STRUCTURES`, `CORRIDOR_TIERS`, `TERRAINS`, `DEPOSITS`, `EXPANSION`, `EU_VALUES`, `PICKUP_ROLES`, `JOB_PERCENT`, `TOOL_TIERS`, `RECON_TIERS`, `ECOLOGY`, `TECHS`), not `if` chains on ids.
 - Do not resolve a TBD yourself. Give Marcin two options worded to paste to Gemini, and wait for the answer.
-- Whatever moves with the mouse (hover, ghosts) is drawn on the overlay canvas, never on the map. The renderer asks its port cache (`render/src/ports.ts`) for sides, not `portsOf`.
+- The map is a stack of layers (`render/src/layers.ts`, D52): land, flows, buildings and the overlay. Moving the camera moves them and paints nothing but new strips. Whatever a layer draws must be in its looks (`looksOfFlows`, `looksOfBuildings` in `renderer.ts`), or a change of it stays unseen, and must stay within `REACH` of its hex.
+- Whatever moves with the mouse (hover, ghosts) is drawn on the overlay, never on the map. The renderer asks its port cache (`render/src/ports.ts`) for sides, not `portsOf`.
+- Hover is looked up at most once per frame. Never read sizes from the page on a move of the mouse. `npm run dev`, or `?perf` on a build, shows frame and step times (F3 hides them).
 - What holds a building up comes only from `blockersOf`, and totals from `goodsTotals`, both in `diagnostics.ts` (D49).
 - Keys are in `keys.ts`, lenses and their legends in `lenses.ts`, tooltips in `hover.ts`, dragging corridors in `route.ts`, all in `apps/web/src`.
 - Design for mouse, keyboard and a desktop screen. The next work is the PC vertical slice in `docs/PLAN.md`, one step per pull request.

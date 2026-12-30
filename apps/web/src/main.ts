@@ -8,10 +8,11 @@ import {
 import { createHud, type TooltipView } from '@hex/ui';
 import { registerSW } from 'virtual:pwa-register';
 import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './autosave.ts';
-import { describeHover } from './hover.ts';
+import { createHoverCache } from './hover.ts';
 import { attachKeys } from './keys.ts';
 import { describeLens, LENSES } from './lenses.ts';
 import { startLoop } from './loop.ts';
+import type { Timed } from './perf.ts';
 import { describeRoute, dragRoute, routeOrder, startRoute, type Route } from './route.ts';
 import {
   asPlanned, buildItems, describePanel, discoveryNote, modeTargets, moveGhost, NO_FOCUS, openingHint, placeMode, rotateAt, seeksPower, shownState,
@@ -46,7 +47,21 @@ let tooltip: TooltipView | null = null;
 /** The corridor that the mouse is dragging, until it is let go or cancelled. */
 let route: (Route & { readonly wasOn: boolean }) | null = null;
 
-const renderer = createRenderer(canvas, { onTap, onHover, onCancel: goBack, onGrab, onDrag, onDrop });
+const describeHover = createHoverCache();
+
+/** Only for development: `npm run dev`, or `?perf` in the address of a build. */
+let addTime: ((what: Timed, ms: number) => void) | undefined;
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('perf')) {
+  void import('./perf.ts').then(({ showTimings }) => (addTime = showTimings(hudRoot)));
+}
+
+const renderer = createRenderer(canvas, {
+  onTap, onHover, onCancel: goBack, onGrab, onDrag, onDrop,
+  onFrame({ map, overlay }) {
+    addTime?.('map', map);
+    addTime?.('overlay', overlay);
+  },
+});
 
 const hud = createHud(hudRoot, {
   onSave() {
@@ -201,7 +216,8 @@ function onHover(hex: Axial | null, at: { x: number; y: number }) {
 /** The tooltip and the outline of the hex under the mouse. */
 function showHover() {
   // Where a drag would draw a corridor instead of moving the map.
-  canvas.style.cursor = route || (hover && startRoute(state, focus.mode, hover.hex)) ? 'crosshair' : '';
+  const cursor = route || (hover && startRoute(state, focus.mode, hover.hex)) ? 'crosshair' : '';
+  if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   if (!hover) {
     tooltip = null;
     renderer.setHover(null);
@@ -301,10 +317,14 @@ refresh();
 
 startLoop(FIXED_STEP_MS, (steps) => {
   const before = state;
+  const start = performance.now();
   for (let i = 0; i < steps; i++) state = tick(state, FIXED_STEP_MS, seed);
+  const ticked = performance.now();
+  addTime?.('sim', ticked - start);
   const note = discoveryNote(before, state);
   if (note) hud.notify(note);
   refresh();
+  addTime?.('panel', performance.now() - ticked);
 });
 
 const autoSave = createAutoSave(

@@ -28,8 +28,13 @@ export function attachCameraInput(element: HTMLElement, input: CameraInput): () 
   const controller = new AbortController();
   const { signal } = controller;
 
+  /** Asking for it on every move of the mouse would make the browser lay out the page each time. */
+  let box = element.getBoundingClientRect();
+  const measure = () => (box = element.getBoundingClientRect());
+  addEventListener('resize', measure, { signal });
+  element.addEventListener('pointerenter', measure, { signal });
+
   const local = (e: MouseEvent): Point => {
-    const box = element.getBoundingClientRect();
     return { x: e.clientX - box.left, y: e.clientY - box.top };
   };
 
@@ -43,6 +48,7 @@ export function attachCameraInput(element: HTMLElement, input: CameraInput): () 
 
   element.addEventListener('pointerdown', (e) => {
     if (e.button > 1 || pointers.size >= 2) return;
+    measure();
     element.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, local(e));
     tap = pointers.size === 1 && e.button === 0 ? local(e) : undefined;

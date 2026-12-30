@@ -98,6 +98,7 @@ Proposed limits on a base of 400 buildings at 1920 x 1080. Every step keeps them
 
 - A game step with its panel takes at most 5 ms, and a redraw at most 8 ms.
 - Nothing is redrawn while nothing visible changes. Hover and drag previews never redraw the map.
+- Panning and hovering hold 60 frames per second (D52). The timing readout shows it.
 
 Still open, waiting for Marcin: what ends the slice (step 5), what pays for the waste unlocks (step 4), and how the game is packaged for Steam (after the slice).
 
