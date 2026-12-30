@@ -29,6 +29,7 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - Bot work is a `Job`: one entry per type in `RULES` in `jobs.ts`, with its ticks in `fleet.ts`. Only removing and unlinking are instant.
 - A job is paid in full when it is ordered, or refused. Only a staged job, the plan, is unpaid (D18). No job ever waits for its price.
 - Player actions are `Command`s, run by the pure `applyCommand`. The UI asks it, through a dry run, what is allowed; it never repeats a rule.
+- Where a bot may walk comes only from `paths.ts`, by the `JOB_TRAVEL` of its job. Only exploring trips lift fog on the way (D39).
 - Amounts are whole micro-units (`UNIT`) and rates are milli-units per second. Keep sim math in integers.
 - Power is never a resource: `sharePower` shares it out within a tick, and grids follow from the base core and where pylons stand (D25, D30). Supply, demand and shortages come only from `powerReports` (D38).
 - What fits in storage comes only from `roomFor`, and which side a corridor uses from `portsOf`. Neither is saved. Saved are only `facing` and the sides the player `forced`.

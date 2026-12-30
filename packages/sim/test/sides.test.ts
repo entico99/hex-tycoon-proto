@@ -26,7 +26,7 @@ test('a Grinder takes in on three sides and gives out on the three across, and r
 });
 
 test('a corridor on a wrong side is refused by name, ordered or planned, and fits after a rotation', () => {
-  const s = base(['yard', WEST, { scrap: 50 }], ['smelter', HOME], ['yard', { q: 1, r: -2 }, { scrap: 50 }]);
+  const s = ownAll(base(['yard', WEST, { scrap: 50 }], ['smelter', HOME], ['yard', { q: 1, r: -2 }, { scrap: 50 }]));
   const order: Command = { type: 'link', from: 1, to: 2 };
   expect(reasonFor(s, order)).toBe('The West side of Grinder (0,0) is OUT. Rotate it first');
   expect(reasonFor(s, { ...order, staged: true })).toBe('The West side of Grinder (0,0) is OUT. Rotate it first');
@@ -198,7 +198,7 @@ test('storage is never linked to storage by itself, though the player can', () =
 
 test('a new yard does not take two kinds of goods', () => {
   // The Grinder gives out toward HOME. The extractor comes first.
-  const s = turned(base(['yard', { q: 0, r: -2 }, { scrap: 100 }], ['extractor', EAST], ['smelter', WEST]), 3, 3);
+  const s = turned(ownAll(base(['yard', { q: 0, r: -2 }, { scrap: 100 }], ['extractor', EAST], ['smelter', WEST])), 3, 3);
   const { links, skipped } = connections(s, 'yard', HOME);
   expect(links.map((l) => l.order.from)).toEqual([2]);
   expect(skipped).toEqual([{ neighbor: 3, reason: 'This Storage Yard is for Scrap' }]);

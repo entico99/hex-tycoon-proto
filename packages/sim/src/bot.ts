@@ -1,10 +1,11 @@
 import { goalOf, handleLoad, stageOf } from './backpack.ts';
-import { JOB_TICK_MS, MAX_WALK_TICKS, toolTicks } from './fleet.ts';
-import { distance, equals, neighbors, type Axial } from './hex.ts';
-import { finishJob, jobSite, startNextJob } from './jobs.ts';
+import { JOB_TICK_MS, JOB_TRAVEL, MAX_WALK_TICKS, toolTicks } from './fleet.ts';
+import { distance, equals, type Axial } from './hex.ts';
+import { checkPath, finishJob, jobSite, requeueJob, startNextJob } from './jobs.ts';
+import { claimedRoute, straightRoute, type Route } from './paths.ts';
 import type { Rng } from './prng.ts';
 import type { Bot, Job, SimState } from './state.ts';
-import { inMap, revealAround, terrainAt } from './world.ts';
+import { revealAround, terrainAt } from './world.ts';
 
 /** Ticks to step onto a hex with today's tools. */
 export const stepTicks = (state: SimState, hex: Axial): number =>
@@ -21,19 +22,15 @@ function paceFor(state: SimState, from: Axial, job: Job): number | null {
   return most === undefined || steps === 0 ? null : Math.max(1, Math.floor(most / steps));
 }
 
-/** A neighbour that is closer to the target. When several are, the seeded generator picks. */
-function nextStep(state: SimState, from: Axial, to: Axial, rng: Rng): Axial {
-  const left = distance(from, to);
-  const closer = neighbors(from).filter((n) => distance(n, to) < left && inMap(state.map, n));
-  return closer[rng.nextUint32() % closer.length]!;
-}
+/** The way to the next goal of a job. When several steps are equally good, the seeded generator picks. */
+const routeFor = ({ map }: SimState, { type }: Job, goal: Axial): Route =>
+  (JOB_TRAVEL[type] === 'explore' ? straightRoute : claimedRoute)(map, goal);
 
 /** Ticks to walk between two hexes. Which of several equal ways a bot takes is only decided on the way. */
-function walkTicks(state: SimState, bot: Bot, from: Axial, to: Axial): number {
+function walkTicks(state: SimState, bot: Bot, from: Axial, to: Axial, route: Route): number {
   let ticks = 0;
   for (let at = from; !equals(at, to); ) {
-    const left = distance(at, to);
-    at = neighbors(at).find((n) => distance(n, to) < left && inMap(state.map, n))!;
+    at = route(at)[0]!;
     ticks += botStepTicks(state, { ...bot, next: at });
   }
   return ticks;
@@ -47,7 +44,7 @@ export function ticksLeft(state: SimState, bot: Bot): number {
   let { job } = bot;
   for (; ; job = handleLoad(job)) {
     const goal = goalOf(state, job);
-    ticks += walkTicks(state, bot, at, goal);
+    ticks += walkTicks(state, bot, at, goal, routeFor(state, job, goal));
     at = goal;
     if (stageOf(job) === 'working') return ticks + job.remainingTicks;
   }
@@ -70,7 +67,9 @@ function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState 
       const done = bot.stepTicks + ticks;
       if (done < need) return update(state, { stepTicks: done });
       ticks = Math.min(ticks, done - need);
-      const map = revealAround(state, bot.next);
+      // Only exploring lifts the fog. Bots that haul, build or claim see nothing new on the way (D39).
+      const explores = bot.job !== null && JOB_TRAVEL[bot.job.type] === 'explore';
+      const map = explores ? revealAround(state, bot.next) : state.map;
       state = update({ ...state, map }, { hex: bot.next, next: null, stepTicks: 0 });
       continue;
     }
@@ -84,7 +83,13 @@ function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState 
     }
     const goal = goalOf(state, job);
     if (!equals(bot.hex, goal)) {
-      state = update(state, { next: nextStep(state, bot.hex, goal, rng) });
+      // The last storage on this side of the water can go while a job is under way.
+      if (checkPath(state, job, [])) {
+        state = requeueJob(state, job);
+        continue;
+      }
+      const steps = routeFor(state, job, goal)(bot.hex);
+      state = update(state, { next: steps[rng.nextUint32() % steps.length]! });
       continue;
     }
     if (stageOf(job) !== 'working') {

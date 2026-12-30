@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D38 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D39 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -162,7 +162,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 
 - A bot can scout a hex if claimed land lies within the range: 2 hexes at first. Two technologies raise it to 3 and then 4 (`RECON_TIERS` in `recon.ts`). The sim enforces this, not only the UI.
 - Structures never extend the range. A claim in the queue counts for planning, and the scout then waits for it.
-- A claim shows its hex and the hexes next to it. A bot sees one hex around it, but never beyond the range.
+- A claim shows its hex and the hexes next to it. A bot that scouts or re-scans sees one hex around it, but never beyond the range. No other trip lifts fog (D39).
 - The walk of a scout has a longest time, so a trip across a large base never locks up the bot. It can be cancelled on the way.
 
 ### D21. Prices on the map, by zoom
@@ -250,7 +250,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 
 - The robot carries the materials of its job: it walks to a yard, loads, brings them to the site, and works once everything is there.
 - The backpack holds 20 units of goods (`BACKPACK_UNITS` in `fleet.ts`, a placeholder). A job that needs more takes several trips, so a large job takes longer and is never impossible (P5).
-- It loads at the yard nearest to the site that keeps those goods, or at the nearest yard if none does.
+- It loads at the yard nearest to the site that keeps those goods, or at the nearest yard if none does. A yard that no claimed path joins to the site does not count (D39).
 - Paying does not change (D18): goods leave storage on the click and are set aside for the job. So a yard never runs short halfway, and cancelling at any moment gives back everything, also what is in the backpack or at the site.
 - Scouting, claims and free buildings need no goods, so the robot goes straight there.
 - The panel shows the stage, the goods and the trip, for example "fetching 20 Scrap, trip 1 of 2". The robot shows a crate while it carries something.
@@ -291,7 +291,7 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 - A corridor may run along the shore, on the edge between water and land. Between two water tiles it counts as crossing.
 - A corridor cannot cross unexplored land either, whatever lies there. Otherwise it could run over water nobody knew of, or a refusal could give water away. The button says which hex to explore first.
 - Corridors in older saves that cross water stay. They work, can be upgraded and can be unlinked for a full refund, but not linked again. The Unlink button says so.
-- The robot still walks through water, at the pace of rock.
+- The robot crosses water only to scout, re-scan or claim, and to come back from that, at the pace of rock. It never hauls or builds across water, claimed or not (D39).
 - Bridges and floating corridors are a later unlock (Parking Lot).
 - An older save gets water only where the player has not looked yet. Pumps that already stand run on where they are. A pump that was ordered or planned in a place without water is dropped, and its price comes back.
 - Drilling for water is in the Parking Lot.
@@ -332,6 +332,18 @@ Marcin decided this on 2026-12-30. It locks in and sharpens what D25 says.
 - On the map a short grid has dashed orange wires, and an orange ring on the power lens. Each user it slows has a bolt, with the percentage close up. The panel shows each full rate beside the rate now.
 - A waste jam stays a state of its own, with its own badge. The Grinder needs no power, so a shortage never slows it directly. A slowed Recycler clears less waste, which can still fill a Grinder later.
 - The numbers stay: the core covers one Water Pump and one Recycler (P6).
+
+### D39. Hauling stays on claimed land
+
+Marcin decided this on 2026-12-30.
+
+- For building, moving, linking, upgrading and improving tools, the robot walks only over claimed land. It never crosses fog, land that is explored but not claimed, or water, even claimed water. It takes the shortest way round.
+- These trips lift no fog, and neither does the walk to a claim. A finished claim still shows its border (D20).
+- If no claimed land joins the site to storage, the order is refused with "No claimed path" and costs nothing. A job that is already in the queue shows the same words, stays paid, holds up nothing and starts by itself once claims make a way. It can be cancelled for a full refund.
+- Scouting and re-scanning go straight there over any ground, as before. A claim goes over claimed hexes, water too, and then onto the new hex.
+- Land that only a claimed strip of water joins to the rest can be claimed, but not built on until bridges are unlocked (Marcin, 2026-12-30). In 40 of 200 regions tested there is a little such land: at most 14 hexes, never within 6 hexes of the start.
+- After such a trip the robot may stand outside. For its next job it first goes back to its land by the short way, without lifting fog. From there on it stays on claimed land.
+- `JOB_TRAVEL` in `fleet.ts` says how each job travels, and `noHauling` in `terrain.ts` which ground is closed to hauling.
 
 ## Rules and numbers
 
@@ -393,7 +405,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 - Volume factor: +300% x claims / (claims + 200). That is +33% after 25 claims, +100% after 100 and +214% after 500.
 - A Uranium deposit doubles the price of its hex. It covers up to 4% of the region.
 - Every region starts the same way: 7 claimed hexes, a yard with 60 Scrap, at least two Scrap Fields, and two water tiles in sight.
-- The bot walks a shortest path, and the seeded generator picks between equal ones.
+- The bot walks a shortest path over the ground its job allows (D39), and the seeded generator picks between equal ones.
 - Removing a structure or corridor, or cancelling a job, refunds everything that was paid (D14 can delay a removal). Extractors and the first corridor from one are free (D28). Together these mean that a player cannot run out of moves.
 
 ## Open decisions

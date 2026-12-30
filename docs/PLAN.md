@@ -68,6 +68,7 @@ After the follow-ups:
 - [x] Sides of yards, forced sides, rotation of Grinders and Recyclers, and corridors that come with a new building (D33, D35, D36)
 - [x] One corridor out of a Salvage Extractor (D37)
 - [x] Power shortages: users slow by supply / demand, shown in the stock bar, on the map and in the panel (D38)
+- [x] Hauling and building only over claimed land, with "No claimed path" where there is none (D39)
 
 Next, once Marcin says so: the research tree.
 
@@ -92,7 +93,7 @@ Next, once Marcin says so: the research tree.
 - Haul and dispatch queues for the robot (D31)
 - Drilling for water
 - Exploring and claiming water off the shore, as a researched unlock (D34)
-- Bridged or floating corridors across water, as a researched unlock (D34)
+- Bridged or floating corridors across water, as a researched unlock (D34). Bridges also let the robot haul across water (D39)
 - Buildings on several hexes, in the distant future
 - Plain junction nodes: today only structures merge and split
 - More effects of ecology, beyond waste absorption

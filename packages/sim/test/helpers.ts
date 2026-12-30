@@ -1,8 +1,9 @@
 import { expect } from 'vitest';
 import {
-  applyCommand, createInitialState, FIXED_STEP_MS, newStructure, ORIGIN, reveal, tick, UNIT,
+  applyCommand, claimHex, createInitialState, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal,
+  tick, UNIT,
 } from '../src/index.ts';
-import type { Amounts, Axial, Command, ResourceId, SimState, StructureKind } from '../src/index.ts';
+import type { Amounts, Axial, Command, GameMap, ResourceId, SimState, StructureKind } from '../src/index.ts';
 
 export const SEED = 7;
 
@@ -85,4 +86,19 @@ export function settle(state: SimState, seed: number = SEED): SimState {
     state = next;
   }
   return expect.unreachable('the bots never came to rest');
+}
+
+/** The opening on an island: rings of terrain around the start by distance, and ash beyond. */
+export function island(rings: Readonly<Record<number, string>>): SimState {
+  const s = base(['yard', { q: 0, r: -1 }, { scrap: 200 }]);
+  let map: GameMap = {
+    ...s.map,
+    chunks: s.map.chunks.map((c) => ({
+      ...c, deposits: NO_DEPOSIT.repeat(64), seen: '0'.repeat(64), claimed: '0'.repeat(64),
+      terrain: Array.from({ length: 64 }, (_, i) =>
+        rings[distance(ORIGIN, { q: c.cq * 8 + (i % 8), r: c.cr * 8 + Math.floor(i / 8) })] ?? 'a').join(''),
+    })),
+  };
+  for (const hex of [ORIGIN, ...neighbors(ORIGIN)]) map = claimHex(map, hex, []);
+  return banked({ ...s, map: reveal(map, ORIGIN, 2, []) }, 5000);
 }

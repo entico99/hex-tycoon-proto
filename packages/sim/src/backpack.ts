@@ -1,7 +1,8 @@
 import { isBank } from './economy.ts';
 import { BACKPACK_UNITS } from './fleet.ts';
-import { distance, type Axial } from './hex.ts';
+import { distance, hexKey, type Axial } from './hex.ts';
 import { jobSite } from './jobs.ts';
+import { haulSteps } from './paths.ts';
 import { entries, UNIT, type Amounts, type ResourceId } from './resources.ts';
 import type { Job, SimState } from './state.ts';
 
@@ -47,11 +48,15 @@ export type Stage = 'fetching' | 'bringing' | 'working';
 export const stageOf = (job: Job): Stage =>
   missing(job) <= 0 ? 'working' : job.carried > 0 ? 'bringing' : 'fetching';
 
-/** The yard to load at: the nearest to the site that keeps these goods, else the nearest of all. */
+/**
+ * The yard to load at: the nearest to the site that keeps these goods, else the nearest of all. One
+ * that no claimed path joins to the site does not count (D39).
+ */
 export function yardFor(state: SimState, job: Job): Axial {
   const site = jobSite(state, job, []);
   const good = entries(loadOf(job)?.goods ?? {})[0]?.[0];
-  const banks = state.structures.filter(isBank);
+  const steps = haulSteps(state.map, site);
+  const banks = state.structures.filter((s) => isBank(s) && steps.has(hexKey(s.hex)));
   const keeps = banks.filter((s) => s.stores === good);
   const [nearest] = (keeps.length > 0 ? keeps : banks)
     .sort((a, b) => distance(a.hex, site) - distance(b.hex, site) || a.id - b.id);

@@ -1,5 +1,5 @@
 import {
-  applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, depositAt, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
+  applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, depositAt, distance, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, shownState, stockItems, tapCommand, type Focus, type Mode } from '../src/panel.ts';
@@ -48,6 +48,20 @@ test('neighbouring land offers a claim, and fog hides the terrain', () => {
     { label: 'Send bot here', enabled: false, detail: 'Too far: bots scout up to 2 hexes from your land' },
   ]);
   expect(describePanel(state, at(99, 0)).view).toBeNull();
+});
+
+test('land behind claimed water says that no claimed path leads there', () => {
+  const start = createInitialState(SEED);
+  // A ring of water around the start, and ash everywhere else.
+  const chunks = start.map.chunks.map((c) => ({
+    ...c, deposits: '.'.repeat(64),
+    terrain: Array.from({ length: 64 }, (_, i) =>
+      distance({ q: 0, r: 0 }, { q: c.cq * 8 + (i % 8), r: c.cr * 8 + Math.floor(i / 8) }) === 2 ? 'w' : 'a').join(''),
+  }));
+  const map = [2, 3].reduce<SimState['map']>((m, q) => claimHex(m, { q, r: 0 }, []), { ...start.map, chunks });
+  const state = { ...start, map };
+  const { actions } = describePanel(state, at(3, 0)).view!;
+  expect(actions.find((a) => a.label === 'Basic Waste Processor')).toMatchObject({ enabled: false, detail: 'No claimed path' });
 });
 
 test('building from the panel, then linking', () => {
