@@ -24,5 +24,5 @@ test('W and arrow up move the same way, opposite to S', () => {
 test('shortcuts of the browser stay with the browser', () => {
   expect(press('KeyR', 'r', { ctrlKey: true })).toBeUndefined();
   expect(press('Digit1', '1', { metaKey: true })).toBeUndefined();
-  expect(press('KeyX', 'x')).toBeUndefined();
+  expect(press('KeyG', 'g')).toBeUndefined();
 });

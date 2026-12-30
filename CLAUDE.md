@@ -45,6 +45,7 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - Gameplay content is data (see `STRUCTURES`, `CORRIDOR_TIERS`, `TERRAINS`, `DEPOSITS`, `EXPANSION`, `EU_VALUES`, `PICKUP_ROLES`, `JOB_PERCENT`, `TOOL_TIERS`, `RECON_TIERS`, `ECOLOGY`, `TECHS`, `CORE`), not `if` chains on ids.
 - Do not resolve a TBD yourself. Give Marcin two options worded to paste to Gemini, and wait for the answer.
 - Whatever moves with the mouse (hover, ghosts) is drawn on the overlay canvas, never on the map. The renderer asks its port cache (`render/src/ports.ts`) for sides, not `portsOf`.
-- Keys are in `keys.ts`, tooltips in `hover.ts`, dragging corridors in `route.ts`, all in `apps/web/src`.
+- What holds a building up comes only from `blockersOf`, and totals from `goodsTotals`, both in `diagnostics.ts` (D49).
+- Keys are in `keys.ts`, lenses and their legends in `lenses.ts`, tooltips in `hover.ts`, dragging corridors in `route.ts`, all in `apps/web/src`.
 - Design for mouse, keyboard and a desktop screen. The next work is the PC vertical slice in `docs/PLAN.md`, one step per pull request.
 - Anything outside the current phase goes in the Parking Lot in `docs/PLAN.md`, not into code.

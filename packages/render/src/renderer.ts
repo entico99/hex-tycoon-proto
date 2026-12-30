@@ -10,7 +10,7 @@ import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './came
 import { badgeStyle, compactEu, updateFrontier, type BadgeStyle, type Frontier } from './frontier.ts';
 import { attachCameraInput } from './input.ts';
 import {
-  concerns, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, shortShares, shownFlow, type Lens,
+  BLOCKER_MARKS, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, isShown, shortShares, shownFlow, shownSpeed, showsFlow, type Lens,
 } from './lens.ts';
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
@@ -128,14 +128,11 @@ const glyphPoints = (kind: StructureKind): Point[] =>
 
 /** Marks a structure that is held up. The shape differs too, not only the colour. */
 const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
-  'short-input': '…',
-  'output-full': '■',
-  'waste-full': '!',
+  'short-input': BLOCKER_MARKS.input,
+  'output-full': BLOCKER_MARKS.output,
+  'waste-full': BLOCKER_MARKS.waste,
   packed: '↷',
 };
-
-/** Marks a structure that no grid reaches. It has a place of its own, so a jam shows beside it. */
-const NO_GRID_BADGE = 'P';
 
 /** A bolt, in units of its height. It stands for a shortage only, never for a jam (D38). */
 const BOLT: readonly Point[] = [[0.12, -0.5], [-0.3, 0.08], [-0.02, 0.08], [-0.12, 0.5], [0.3, -0.1], [0.02, -0.1]]
@@ -194,7 +191,7 @@ export interface Renderer {
   setGhost(state: SimState | null, fromId: number): void;
   /** Moves the view just enough to bring a hex into the top left part of this size. */
   bringIntoView(hex: Axial, area: Size, around?: number): void;
-  /** Points out one channel. The drift shows on the ecology lens. */
+  /** Points out one channel, or how everything runs. The drift shows on the ecology lens. */
   setLens(lens: Lens, drift: Drift): void;
   setDebugCoords(visible: boolean): void;
   zoomBy(factor: number): void;
@@ -237,6 +234,7 @@ const picture = ({ structures, corridors, pieces, bots, jobs, ecology }: SimStat
   JSON.stringify([
     [...shortShares(structures)],
     lens === 'ecology' ? ecology.map((levels) => levels.map(ecologyPoints)) : null,
+    lens === 'throughput' ? structures.map(shownSpeed) : null,
     structures.map((s) => [s.id, s.hex, s.status, s.venting, s.stores, s.cutOff, s.speed > 0, s.facing, s.forced]),
     corridors.map((c) => [c.id, c.from, c.to, c.tier, c.status, shownFlow(c.flow), c.pieces]),
     pieces,
@@ -661,8 +659,9 @@ export function createRenderer(
     const corridorOf = new Map(current.corridors.flatMap((c) => c.pieces.map((id) => [id, c] as const)));
     for (const line of linesOf(current)) {
       const { pieces, channel } = line;
-      ctx.globalAlpha = lens === null || lens === channel ? 1 : FADED;
-      const color = theme.corridor[corridorOf.get(pieces[0]!.id)?.status ?? 'idle'];
+      const status = corridorOf.get(pieces[0]!.id)?.status;
+      ctx.globalAlpha = showsFlow(channel, status, lens) ? 1 : FADED;
+      const color = theme.corridor[status ?? 'idle'];
       const ways = pieces.map((p) => pieceWay(p.hex, p));
       ways.forEach((way, i) => {
         const width = strokeCorridor(way.trace, channel, pieces[i]!.tier, color, px);
@@ -689,7 +688,7 @@ export function createRenderer(
     for (const corridor of current.corridors) {
       if (corridor.pieces.length > 0) continue;
       const { channel, tier, status } = corridor;
-      ctx.globalAlpha = lens === null || lens === channel ? 1 : FADED;
+      ctx.globalAlpha = showsFlow(channel, status, lens) ? 1 : FADED;
       const { a, b } = corridorEnds(current, corridor);
       const color = theme.corridor[status];
       const width = strokeCorridor(() => {
@@ -707,7 +706,7 @@ export function createRenderer(
   function drawFlowLabels(current: SimState) {
     for (const corridor of current.corridors) {
       const { from, to, channel, tier, status, flow } = corridor;
-      if (status === 'idle' || (lens !== null && lens !== channel)) continue;
+      if (status === 'idle' || !showsFlow(channel, status, lens)) continue;
       const rate = `${flowPrefix(channel)}${shownFlow(flow)}/${CORRIDOR_TIERS[tier]!.capacity / 1000}`;
       if (corridor.pieces.length > 0) {
         const id = corridor.pieces[Math.floor(corridor.pieces.length / 2)];
@@ -798,6 +797,23 @@ export function createRenderer(
     ctx.fillText(`${percent}%`, left + 18.5, middle + 0.5);
   }
 
+  /** How fast a building works, on the throughput lens. */
+  function drawSpeed(percent: number, { x, y }: Point, detail: boolean) {
+    const [width, height] = detail ? [26, 13] : [44, 24];
+    ctx.beginPath();
+    ctx.roundRect(x - width / 2, y - height / 2, width, height, height / 2);
+    ctx.fillStyle = theme.corridor[percent >= 95 ? 'flowing' : percent > 0 ? 'limited' : 'blocked'];
+    ctx.strokeStyle = theme.structureOutline;
+    ctx.lineWidth = 1.5;
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = theme.structureOutline;
+    ctx.font = `700 ${detail ? 8 : 16}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${percent}%`, x, y + 0.5);
+  }
+
   function drawStructures(current: SimState, detail: boolean) {
     const shares = shortShares(current.structures);
     const [min, max] = [{ x: 0, y: 0 }, { x: view.width, y: view.height }].map((p) => screenToWorld(camera, view, p)) as [Point, Point];
@@ -806,7 +822,14 @@ export function createRenderer(
       const center = hexToWorld(hex);
       const margin = 2 * HEX_SIZE; // names are wider than their hex
       if (center.x < min.x - margin || center.x > max.x + margin || center.y < min.y - margin || center.y > max.y + margin) continue;
-      ctx.globalAlpha = concerns(kind, lens) ? 1 : FADED;
+      const isOn = isShown(structure, lens);
+      if (lens === 'blockers' && isOn) {
+        tracePolygon(center, HEX_CORNERS, 0.94);
+        ctx.globalAlpha = 0.3;
+        ctx.fillStyle = theme.warning;
+        ctx.fill();
+      }
+      ctx.globalAlpha = isOn ? 1 : FADED;
       drawStructure(kind, center, detail);
       if (hasPorts(kind)) {
         const { sides, byCorridor } = ports(current, id);
@@ -817,8 +840,10 @@ export function createRenderer(
       // What a yard stores, so that a route can be read off the map.
       if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8);
       const share = shares.get(id);
-      if (share !== undefined) drawShortage(share, center, detail);
-      if (status === 'off-grid') drawBadge(NO_GRID_BADGE, theme.structure, center, -1, detail);
+      const speed = lens === 'throughput' ? shownSpeed(structure) : null;
+      if (speed !== null) drawSpeed(speed, center, detail);
+      else if (share !== undefined) drawShortage(share, center, detail);
+      if (status === 'off-grid') drawBadge(BLOCKER_MARKS.unpowered, theme.structure, center, -1, detail);
       const badge = venting ? BADGES['waste-full'] : cutOff ? CUT_BADGE : BADGES[status];
       if (badge) drawBadge(badge, venting || cutOff ? theme.warning : theme.structure, center, 1, detail);
     }
@@ -829,14 +854,15 @@ export function createRenderer(
   function drawBadge(badge: string, color: string, { x, y }: Point, side: 1 | -1, detail: boolean) {
     const at = { x: x + side * HEX_SIZE * 0.5, y: y - HEX_SIZE * 0.4 };
     ctx.beginPath();
-    ctx.arc(at.x, at.y, detail ? 7 : 12, 0, 2 * Math.PI);
+    const scale = lens === 'blockers' && detail ? 1.4 : 1;
+    ctx.arc(at.x, at.y, detail ? 7 * scale : 12, 0, 2 * Math.PI);
     ctx.fillStyle = color;
     ctx.strokeStyle = theme.structureOutline;
     ctx.lineWidth = 1.5;
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = theme.structureOutline;
-    ctx.font = `700 ${detail ? 10 : 17}px system-ui, sans-serif`;
+    ctx.font = `700 ${detail ? 10 * scale : 17}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(badge, at.x, at.y + 0.5);
@@ -989,8 +1015,9 @@ export function createRenderer(
     drawMap(visible, detail, px);
     if (lens === 'ecology') drawEcology(current, visible, detail);
     drawRings(current, px);
-    // Prices next to ecology points would be two numbers per hex.
-    if (frontier && (lens !== 'ecology' || selection.claiming)) {
+    // Prices would only be in the way of what these lenses show.
+    const isBusy = lens === 'ecology' || lens === 'throughput' || lens === 'blockers';
+    if (frontier && (!isBusy || selection.claiming)) {
       drawFrontier(frontier, badgeStyle(camera.zoom, DETAIL_ZOOM, selection.claiming), px);
     }
     drawSelection(px);

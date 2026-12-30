@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D47 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D47 and D49 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -449,6 +449,17 @@ Step 2 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule: a
 - Where it cannot go, the tooltip says why, and the corridor stays as it was.
 - A building that gives several kinds of goods uses the first kind that fits at the end. "Link Waste to…" picks one beforehand.
 - `pieceWay` in the sim finds the way. `route.ts` in the web app turns the drag into the drawing.
+
+### D49. Lenses for how the base runs
+
+Step 3 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule. The layout and the keys are Claude's choice.
+
+- Every lens has a button of its own at the top. Pressing it again goes back to the normal map. A legend below the bar gives totals over the whole base.
+- **Power** (Z): what each grid makes and needs, the shortest first, its share in a shortage, and how many buildings no grid reaches. The map shows rings and wires as before.
+- **Throughput** (X): each building shows its share of full speed, each corridor its flow against its capacity. The legend adds up what is made and used of each good per second, what reaches Exploration Depots, and how many corridors are at their limit or blocked.
+- **Blockers** (V): only what is held up stays bright. Each cause has a mark of its own: `P` no power reaches it, a bolt for a shortage, `…` missing input, `■` output full, `!` waste full. The legend explains and counts them. A building can have several, such as a waste jam in a shortage.
+- The lenses for solids, water, waste and ecology stay. Claim prices are hidden on Ecology, Throughput and Blockers, except in claim mode.
+- `diagnostics.ts` in the sim works out blockers and totals, for the map and the legend.
 
 ## Rules and numbers
 

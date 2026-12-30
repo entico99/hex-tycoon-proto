@@ -1,9 +1,10 @@
-/** What a key asks for. Digits and WASD go by their place on the keyboard, letters with a meaning by their letter. */
+/** What a key asks for. Digits, WASD and the lenses go by their place on the keyboard, letters with a meaning by their letter. */
 export type KeyAction =
   | { readonly type: 'build'; readonly index: number }
   | { readonly type: 'rotate'; readonly way: 1 | -1 }
   | { readonly type: 'pan'; readonly x: number; readonly y: number }
   | { readonly type: 'zoom'; readonly by: 1 | -1 }
+  | { readonly type: 'lens'; readonly id: 'power' | 'throughput' | 'blockers' }
   | { readonly type: 'claim' | 'cancel' };
 
 type KeyPress = Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>;
@@ -17,6 +18,8 @@ const PAN_CODES: Readonly<Record<string, readonly [number, number]>> = {
   KeyS: [0, -1], ArrowDown: [0, -1], KeyD: [-1, 0], ArrowRight: [-1, 0],
 };
 
+const LENS_CODES = { KeyZ: 'power', KeyX: 'throughput', KeyV: 'blockers' } as const;
+
 export function keyAction({ code, key, shiftKey, ctrlKey, metaKey, altKey }: KeyPress): KeyAction | undefined {
   // Those belong to the browser and the system.
   if (ctrlKey || metaKey || altKey) return undefined;
@@ -27,6 +30,7 @@ export function keyAction({ code, key, shiftKey, ctrlKey, metaKey, altKey }: Key
   if (pan) return { type: 'pan', x: pan[0], y: pan[1] };
   if (code === 'KeyQ') return { type: 'zoom', by: -1 };
   if (code === 'KeyE') return { type: 'zoom', by: 1 };
+  if (code in LENS_CODES) return { type: 'lens', id: LENS_CODES[code as keyof typeof LENS_CODES] };
   switch (key.toLowerCase()) {
     case 'r': return { type: 'rotate', way: shiftKey ? -1 : 1 };
     case 'c': return { type: 'claim' };
