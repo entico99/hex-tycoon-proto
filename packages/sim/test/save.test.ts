@@ -375,13 +375,14 @@ test('a version 13 save: buildings turn to fit their corridors, and what cannot 
   expect(worth(deserialize(serialize(again, seed)).state)).toEqual(worth(before));
 });
 
-test('a version 14 save: a shortage reads as before after one tick, and stock is untouched', () => {
+test('a version 14 save: stock is untouched, and the Grinder now shares the power (D40)', () => {
   const { json } = fixture(14);
   const before = JSON.parse(json).state as SimState;
   const { state } = deserialize(json);
   expect(state).toEqual({ ...before, structures: before.structures.map((s) => ({ ...s, wants: s.speed })) });
   const speeds = (s: SimState) => s.structures.slice(0, 4).map((x) => [x.kind, x.status, x.speed]);
-  expect(speeds(run(state, 1))).toEqual(speeds(before));
+  // The jammed Grinder asks for 0.3 on top of the 3.0 that was needed.
+  expect(speeds(run(state, 1))).toEqual(speeds(before).map(([kind, status, speed]) => [kind, status, speed === 660 ? 600 : speed]));
   expect(run(state, 1).structures.map((s) => s.wants).slice(0, 4)).toEqual([0, 1000, 1000, 1000]);
   const broken = JSON.parse(serialize(state, 7));
   broken.state.structures[1].wants = -1;

@@ -83,11 +83,12 @@ export const STRUCTURES = [
   {
     id: 'extractor',
     label: 'Salvage Extractor',
-    cost: {}, // free, so a game can always be restarted from nothing
+    cost: {}, // free, and the core powers the first fields, so a game can restart from nothing (D40)
     buildTicks: 20,
     terrain: ['scrap'],
     slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { scrap: 2000 } },
+    power: { uses: 1000 },
     restarts: true,
     singleOut: true,
   },
@@ -106,6 +107,7 @@ export const STRUCTURES = [
     ],
     recipe: { consumes: { scrap: 2000 }, produces: { metal: 1000, slag: 500 } },
     sides: HALVES,
+    power: { uses: 1500 },
     ecology: -600,
   },
   {
@@ -134,7 +136,7 @@ export const STRUCTURES = [
     storageSlots: HUB_SLOTS,
   },
   {
-    // D10: free and needs nothing but waste, so it can always end a deadlock. It must stay slow.
+    // Free, and it must stay slow (D10). Without power waste still clears by absorption (D11).
     id: 'processor',
     label: 'Basic Waste Processor',
     cost: {},
@@ -146,6 +148,7 @@ export const STRUCTURES = [
       },
     ],
     recipe: { consumes: { slag: 50 }, produces: {} },
+    power: { uses: 500 },
   },
   {
     id: 'depot',

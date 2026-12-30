@@ -131,9 +131,11 @@ const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
   'output-full': '■',
   'waste-full': '!',
   packed: '↷',
-  'off-grid': 'P',
-  'not-connected': 'P',
 };
+
+/** Marks a structure that no grid reaches. It has a place of its own, so a jam shows beside it. */
+const NO_GRID: ReadonlySet<StructureStatus> = new Set(['off-grid', 'not-connected']);
+const NO_GRID_BADGE = 'P';
 
 /** A bolt, in units of its height. It stands for a shortage only, never for a jam (D38). */
 const BOLT: readonly Point[] = [[0.12, -0.5], [-0.3, 0.08], [-0.02, 0.08], [-0.12, 0.5], [0.3, -0.1], [0.02, -0.1]]
@@ -158,6 +160,8 @@ export interface Selection {
   readonly targets: readonly Axial[];
   /** Claim mode: exact prices at any zoom. */
   readonly claiming: boolean;
+  /** Shows what every grid reaches, for a building that is looking for power. */
+  readonly rings: boolean;
 }
 
 export interface Renderer {
@@ -236,7 +240,7 @@ export function createRenderer(
   let state: SimState | undefined;
   let cells: readonly Cell[] = [];
   let shown = '';
-  let selection: Selection = { hex: null, targets: [], claiming: false };
+  let selection: Selection = { hex: null, targets: [], claiming: false, rings: false };
   let frontier: Frontier | undefined;
   /** Drawn bot positions. They glide after the sim, which only moves ten times a second. */
   let botsAt: Point[] = [];
@@ -434,11 +438,11 @@ export function createRenderer(
     ctx.fill();
   }
 
-  /** What the core and pylons reach: all of them on the power lens, else only the selected one. */
+  /** What the core and pylons reach: all of them on the power lens or for a new building, else only the selected one. */
   function drawRings({ structures }: SimState, px: number) {
     for (const report of powerReports(structures)) {
       const nodes = report.grid.nodes
-        .filter((n) => lens === 'power' || (selection.hex && equals(n.hex, selection.hex)));
+        .filter((n) => lens === 'power' || selection.rings || (selection.hex && equals(n.hex, selection.hex)));
       if (nodes.length > 0) drawRing(nodes, isShort(report) ? theme.powerShort : theme.power, px);
     }
   }
@@ -698,23 +702,28 @@ export function createRenderer(
       if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8);
       const share = shares.get(id);
       if (share !== undefined) drawShortage(share, center, detail);
+      if (NO_GRID.has(status)) drawBadge(NO_GRID_BADGE, theme.structure, center, -1, detail);
       const badge = venting ? BADGES['waste-full'] : cutOff ? CUT_BADGE : BADGES[status];
-      if (!badge) continue;
-      const at = { x: center.x + HEX_SIZE * 0.5, y: center.y - HEX_SIZE * 0.4 };
-      ctx.beginPath();
-      ctx.arc(at.x, at.y, detail ? 7 : 12, 0, 2 * Math.PI);
-      ctx.fillStyle = venting || cutOff ? theme.warning : theme.structure;
-      ctx.strokeStyle = theme.structureOutline;
-      ctx.lineWidth = 1.5;
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = theme.structureOutline;
-      ctx.font = `700 ${detail ? 10 : 17}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(badge, at.x, at.y + 0.5);
+      if (badge) drawBadge(badge, venting || cutOff ? theme.warning : theme.structure, center, 1, detail);
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** Power on the left (-1), everything else on the right (1). */
+  function drawBadge(badge: string, color: string, { x, y }: Point, side: 1 | -1, detail: boolean) {
+    const at = { x: x + side * HEX_SIZE * 0.5, y: y - HEX_SIZE * 0.4 };
+    ctx.beginPath();
+    ctx.arc(at.x, at.y, detail ? 7 : 12, 0, 2 * Math.PI);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = theme.structureOutline;
+    ctx.lineWidth = 1.5;
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = theme.structureOutline;
+    ctx.font = `700 ${detail ? 10 : 17}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badge, at.x, at.y + 0.5);
   }
 
   /** Ghosts: an outline of everything that is ordered or planned. */
@@ -878,7 +887,7 @@ export function createRenderer(
     },
     setSelection(next) {
       const same =
-        next.claiming === selection.claiming &&
+        next.claiming === selection.claiming && next.rings === selection.rings &&
         (next.hex && selection.hex ? equals(next.hex, selection.hex) : next.hex === selection.hex) &&
         next.targets.length === selection.targets.length &&
         next.targets.every((t, i) => equals(t, selection.targets[i]!));

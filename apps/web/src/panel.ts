@@ -1,7 +1,7 @@
 import {
   absorptionAt, applyCommand, autoConnect, bestRotation, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, sumAmounts, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
-  distance, equals, funds, groundInTheWay, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, powerGrids, quoteJob,
-  isShort, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
+  distance, equals, funds, groundInTheWay, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
+  isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   stacksOf, stageOf, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type PortWay, type Sides, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type GridReport, type Job, type JobOrder, type ResourceId, type SimState, type Structure,
@@ -104,17 +104,21 @@ const bankedEu = ({ expansion }: SimState): number => Math.floor(expansion.banke
 const percent = (permille: number): string => `${Math.floor(permille / 10)}%`;
 
 /** Supply and demand of the grid that is tightest, so that spare power elsewhere never hides a shortage. */
-function powerItem(reports: readonly GridReport[]): StockItem[] {
-  const inUse = reports.filter((r) => r.grid.members.length > 0);
-  if (inUse.length === 0) return [];
+function powerItem(state: SimState): StockItem[] {
+  const reports = powerReports(state.structures);
+  const members = reports.filter((r) => r.grid.members.length > 0);
+  const offGrid = state.structures.filter((s) => s.status === 'off-grid').length;
+  if (members.length + offGrid === 0) return [];
+  const inUse = members.length > 0 ? members : reports;
   const spare = (r: GridReport) => r.supply - r.demand;
   const { supply, demand, efficiency } = inUse.reduce((worst, r) =>
     (r.efficiency < worst.efficiency || (r.efficiency === worst.efficiency && spare(r) < spare(worst)) ? r : worst));
   const short = inUse.filter(isShort).length;
   const balance = `${rate(supply)} / ${rate(demand)} needed`;
-  if (short === 0) return [{ label: 'Power', value: balance, wide: true }];
-  const others = short > 1 ? `, ${short} grids short` : '';
-  return [{ label: '⚠ Power', value: `${balance}: ${percent(efficiency)}${others}`, warns: true, wide: true }];
+  if (short + offGrid === 0) return [{ label: 'Power', value: balance, wide: true }];
+  const value = balance + (short > 0 ? `: ${percent(efficiency)}` : '') +
+    (short > 1 ? `, ${short} grids short` : '') + (offGrid > 0 ? `, ${offGrid} out of reach` : '');
+  return [{ label: '⚠ Power', value, warns: true, wide: true }];
 }
 
 export const stockItems = (state: SimState): StockItem[] => {
@@ -125,7 +129,7 @@ export const stockItems = (state: SimState): StockItem[] => {
       held[id] === undefined || channel === 'waste' ? [] : [{ label, value: String(Math.floor(held[id] / UNIT)) }],
     ),
     { label: 'EU', value: String(bankedEu(state)) },
-    ...powerItem(powerReports(state.structures)),
+    ...powerItem(state),
   ];
 };
 
@@ -504,7 +508,7 @@ function describePower(state: SimState, structure: Structure): string[] {
 }
 
 /** The recipe while the grid is short: each full rate beside the rate now (D38). */
-function describeThrottle({ kind, speed, wants }: Structure): string[] {
+function describeThrottle({ kind, speed, wants, venting }: Structure): string[] {
   const { recipe, power } = structureDef(kind);
   const short = (milli: number) => String(Number((milli / 1000).toFixed(2)));
   const both = (label: string, full: number) => `${short(full)} → ${short((full * speed) / 1000)} ${label}`;
@@ -514,7 +518,7 @@ function describeThrottle({ kind, speed, wants }: Structure): string[] {
     'Full rate → rate now, per s:',
     `Needs ${[...goods(recipe?.consumes), both('Power', power?.uses ?? 0)].join(', ')}.`,
     ...(makes.length > 0 ? [`Makes ${makes.join(', ')}.`] : []),
-    ...(wants < 1000 ? [`With enough power it would run at ${percent(wants)}, because goods or room are short too.`] : []),
+    ...(wants < 1000 ? [`With enough power it would run at ${percent(wants)}, because ${venting ? 'its waste is jammed' : 'goods or room are short'} too.`] : []),
   ];
 }
 
@@ -550,7 +554,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
       : status === 'short-input' ? missingInput(structure) : STRUCTURE_STATUS[status];
     const makes = def.power?.makes;
     lines.push(makes ? describeMaker(structure, makes) : `${now} (${Math.round(speed / 10)}% speed)`,
-      ...(status === 'short-power' ? describeThrottle(structure) : describeRecipe(kind)));
+      ...(status !== 'off-grid' && status !== 'packed' && isThrottled(structure) ? describeThrottle(structure) : describeRecipe(kind)));
   }
   lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
@@ -669,6 +673,38 @@ export function shownState(state: SimState, { mode }: Focus, planning = false): 
   };
 }
 
+/** The kind of building a mode is placing or moving, if it uses power. */
+function powerSeeker(state: SimState, mode: Mode | null): StructureKind | undefined {
+  const kind = mode?.type === 'place' ? mode.kind
+    : mode?.type === 'relocate' ? structureById(state, mode.structure)?.kind : undefined;
+  return kind && structureDef(kind).power?.uses ? kind : undefined;
+}
+
+export const seeksPower = (state: SimState, mode: Mode | null): boolean => powerSeeker(state, mode) !== undefined;
+
+/** Whether power reaches a hex now, or will once what is ordered or planned stands. */
+const isPowered = (state: SimState, hex: Axial): boolean =>
+  powerReports(state.structures).some((r) => reaches(r.grid.nodes, hex)) ||
+  openJobs(state).some((j) => j.type === 'build' && distance(j.hex, hex) <= powerRange(j));
+
+/** What a new user would find on the grid here, with what is ordered, if everything ran at full speed (D40). */
+function describePowerHere(state: SimState, mode: PlaceMode): string[] {
+  const uses = structureDef(powerSeeker(state, mode) ?? 'yard').power?.uses;
+  if (!uses) return [];
+  const report = powerReports(state.structures).find((r) => reaches(r.grid.nodes, mode.hex));
+  if (!report) {
+    return isPowered(state, mode.hex) ? [`Uses ${rate(uses)} Power per s, from a pylon that is still to be built.`]
+      : ['⚠ No power reaches this hex, so it would stand still here.'];
+  }
+  const coming = openJobs(state).flatMap((j) =>
+    (j.type === 'build' && reaches(report.grid.nodes, j.hex) ? [structureDef(j.kind).power ?? {}] : []));
+  const sum = (key: 'uses' | 'makes') => coming.reduce((n, p) => n + (p[key] ?? 0), 0);
+  const needed = report.canUse + sum('uses') + uses;
+  const supply = report.supply + sum('makes');
+  const share = needed > supply ? `: ${percent((supply * 1000) / needed)} speed for all when busy` : '';
+  return [`Uses ${rate(uses)} Power per s. This grid then has ${rate(supply)} for up to ${rate(needed)}${share}.`];
+}
+
 /** The building that is being placed: what it connects to, what it costs, and how to change that. */
 function describePlacing(state: SimState, mode: PlaceMode, actions: Actions, planning: boolean): string[] {
   const { kind, facing, connect } = mode;
@@ -694,6 +730,7 @@ function describePlacing(state: SimState, mode: PlaceMode, actions: Actions, pla
       `${order.from === neighbor ? '←' : '→'} ${at(neighbor)}: ${goods.map((g) => resourceDef(g).label).join(', ')}`) : []),
     ...(connect ? skipped.map((s) => `Not connected: ${at(s.neighbor)}. ${s.reason}.`) : []),
     ...(connect && preview && links.length + skipped.length === 0 ? ['No building next to it to connect.'] : []),
+    ...describePowerHere(state, mode),
     ...(canRotate(kind) ? describeFixed(fixedSides({ kind, facing, forced: [] })) : []),
     'Tap another hex to move it there.',
   ];
@@ -760,13 +797,10 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   });
   const offerBuildings = () => {
     if (known.kind === 'known' && terrainDef(known.terrain.id).noBuilding) return;
-    const grids = powerGrids(state.structures);
-    const isPowered =
-      grids.some((g) => reaches(g.nodes, hex)) ||
-      openJobs(state).some((j) => j.type === 'build' && distance(j.hex, hex) <= powerRange(j));
+    const powered = isPowered(state, hex);
     for (const { id, label } of STRUCTURES) {
       const { power } = structureDef(id);
-      const alone = power && !power.range && !isPowered ? ', no power in reach yet' : '';
+      const alone = power && !power.range && !powered ? ', no power in reach yet' : '';
       // Whatever takes corridors shows as a ghost first (D36).
       const build = { type: 'build', kind: id, hex } as const;
       const hasGoods = structureDef(id).slots.length > 0;

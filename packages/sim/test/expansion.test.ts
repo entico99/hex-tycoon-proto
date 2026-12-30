@@ -195,8 +195,8 @@ test('claims ordered at once cost the same as one after the other', () => {
 test('the frontier is only land that can be claimed next', () => {
   const state = base(['yard', ORIGIN, { metal: 100 }]);
   const frontier = claimFrontier(state);
-  expect(frontier).toHaveLength(12); // the ring around the first 7 hexes
-  expect(frontier.every(({ hex }) => distance(ORIGIN, hex) === 2)).toBe(true);
+  expect(frontier).toHaveLength(14); // all around the first 9 hexes
+  expect(frontier.every(({ hex }) => !isClaimed(state.map, hex) && neighbors(hex).some((n) => isClaimed(state.map, n)))).toBe(true);
   expect(frontier.every(({ hex, eu }) => eu === claimEu(state, hex))).toBe(true);
   // A claim in the queue leaves the frontier and opens what lies behind it.
   const next = claimFrontier(play(state, { type: 'claim', hex: east(2) })).map(({ hex }) => hex);

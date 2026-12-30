@@ -50,7 +50,8 @@ test('all five channels run together, and the loop holds for 10,000 ticks', () =
   // The recycler keeps the smelter clear of waste. Without one it would run at 20%.
   expect(at('recycler').speed).toBeGreaterThan(0);
   expect(at('smelter').venting).toBe(false);
-  expect(at('focus').status).toBe('spare-power');
+  // Core and Focus make 4.0. Users slow down, and none of them ever stops for want of power.
+  expect(['running', 'spare-power']).toContain(at('focus').status);
   expect(ecologyAt(s, SITES.wetland)).toBeGreaterThan(ecologyAt(s, SITES.extractor));
   expect(ecologyAt(s, SITES.smelter)).toBeLessThan(50_000);
 });

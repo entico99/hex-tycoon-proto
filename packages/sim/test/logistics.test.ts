@@ -76,7 +76,7 @@ test('the waste processor needs nothing but waste, and clears it faster than the
 test('deadlock recovery: a full smelter picks up speed once a processor is linked', () => {
   let s = base(
     ['extractor', B], ['smelter', A, { scrap: 20, slag: 30 }], ['processor', C],
-    ['yard', D], ['yard', { q: -1, r: 0 }, { scrap: 10 }],
+    ['yard', D], ['yard', { q: -1, r: 0 }, { scrap: 10 }], ['focus', { q: 0, r: -1 }], // enough power for all
   );
   s = link(link(s, 1, 2, 1), 2, 4, 1);
   const stuck = run(s, 10 * SECOND);
@@ -123,7 +123,7 @@ test('split: even at first, and a full branch overflows to the other', () => {
 });
 
 test('merge: sources share scarce room equally, whatever their order', () => {
-  const start = base(['extractor', B], ['extractor', C], ['smelter', A], ['yard', D]);
+  const start = base(['extractor', B], ['extractor', C], ['smelter', A], ['yard', D], ['focus', { q: 0, r: -1 }]);
   const merged = link(link(start, 1, 3, 1), 2, 3, 1);
   const s = run(link(merged, 3, 4, 1), 20 * SECOND);
   expect(s.corridors.slice(0, 2).map((c) => c.flow)).toEqual([1000, 1000]);

@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D39 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D40 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -70,7 +70,7 @@ Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The pr
 
 ### D10. Avoiding a waste deadlock: two fallbacks
 
-- A basic waste processor is free to build and needs no power or other input.
+- A basic waste processor is free to build and needs nothing but 0.5 Power per second (D40).
 - The environment also absorbs a trickle of waste. D11 defines it.
 - Both must stay too slow to replace real recycling. The rates are data.
 
@@ -207,7 +207,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - Joined pylons form one grid. No hex is ever in two grids.
 - Power is made and used in the same tick. It is never stored, carried by a corridor or turned into EU.
 - In a shortage every user in the grid slows by the same share (D38). Nothing breaks. With more power than needed, every maker gives the same share.
-- No Phase 1 building needs power, and the Crystal Focus needs neither power nor fuel, so a base can always start again.
+- The core never runs out and the Crystal Focus needs neither power nor fuel, so a base can always start again (D28, D40).
 - For power this replaces D1, D3 and D5, which had it travel through corridors.
 - Distributed grids and underground lines are later unlocks (Parking Lot).
 
@@ -226,7 +226,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 
 ### D28. A base can always restart
 
-- The Salvage Extractor costs nothing but time and needs no power.
+- The Salvage Extractor costs nothing but time. It needs power, and the core always reaches the first Scrap Fields (D40).
 - A Haul corridor from an Extractor to a Storage Yard is free while no other one brings Scrap to a yard, built or ordered. Every other corridor, and every upgrade or longer way, has its normal price.
 - So a base with no Scrap and no Components can always earn Scrap again. Why: at 1 Scrap per hex, an empty base could not pay for its first corridor.
 
@@ -238,7 +238,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 
 ### D30. Crystal power
 
-- The core of the crash site lies under the middle of the first land. It powers every building within 1 hex, enough for one Water Pump and one Recycler (P6). It takes no hex, never moves with the robot and never runs out.
+- The core of the crash site lies under the middle of the first land. It powers every building within 1 hex, with 2 Power per second (P6, D40). It takes no hex, never moves with the robot and never runs out.
 - The core is a node of the power grid like a pylon (D25): more users share its power, and a pylon up to 3 hexes away joins it by wire.
 - The Crystal Focus, which bundles starlight, replaces the Scrap Burner. It needs no fuel and no corridors, makes no waste and leaves ecology alone, at half the output.
 - The Power Network is the first discovery. It comes by itself with the fifth claimed hex (a placeholder) and unlocks the Crystal Focus and the Power Pylon. Until then their buttons say how many claims are missing.
@@ -283,7 +283,7 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 
 - Water is a terrain that shows on the map. Nothing can stand on it, and no deposit lies under it.
 - A Water Pump stands on land next to water that the player has seen. This is checked when it is ordered, built, moved or copied. A refusal never gives away water in the fog.
-- Every region opens with two water tiles in sight, beside land that the base core powers (D30). So a first pump always has a place. The first 7 hexes are always dry.
+- Every region opens with two water tiles in sight, beside land that the base core powers (D30). So a first pump always has a place. The first 9 hexes are always dry.
 - The rest of the water, 8% of a region (a placeholder), fills the lowest basins of the Basalt Rock. It is walked and priced like that rock.
 - **Only the shoreline is open (Marcin, 2026-12-29).** Water shows only next to land the player has explored, and can be claimed only next to land the player has claimed. Water next to other water does not count. What lies further out stays in the fog, and a bot is not sent there. Later research may open it (Parking Lot).
 - Claiming water one tile wide shows the land behind it, and that land can be claimed. Where a wider lake would cut land off for good, the region is made with less water, so every hex of land stays within reach of claims.
@@ -330,8 +330,8 @@ Marcin decided this on 2026-12-30. It locks in and sharpens what D25 says.
 - A slower user takes in less and gives out less, at the same ratio. No goods are lost, and no slot goes below zero or over its limit.
 - The stock bar shows supply and demand of the tightest grid, once anything makes or uses power. In a shortage it warns, with the percentage and how many grids are short.
 - On the map a short grid has dashed orange wires, and an orange ring on the power lens. Each user it slows has a bolt, with the percentage close up. The panel shows each full rate beside the rate now.
-- A waste jam stays a state of its own, with its own badge. The Grinder needs no power, so a shortage never slows it directly. A slowed Recycler clears less waste, which can still fill a Grinder later.
-- The numbers stay: the core covers one Water Pump and one Recycler (P6).
+- A waste jam stays a state of its own, with its own badge. Since D40 a Grinder can have both troubles at once, and shows both. A slowed Recycler or Waste Processor clears less waste, which can still fill a Grinder later.
+- D40 gives the numbers.
 
 ### D39. Hauling stays on claimed land
 
@@ -344,6 +344,25 @@ Marcin decided this on 2026-12-30.
 - Land that only a claimed strip of water joins to the rest can be claimed, but not built on until bridges are unlocked (Marcin, 2026-12-30). In 40 of 200 regions tested there is a little such land: at most 14 hexes, never within 6 hexes of the start.
 - After such a trip the robot may stand outside. For its next job it first goes back to its land by the short way, without lifting fog. From there on it stays on claimed land.
 - `JOB_TRAVEL` in `fleet.ts` says how each job travels, and `noHauling` in `terrain.ts` which ground is closed to hauling.
+
+### D40. What buildings draw, and the starter base
+
+Marcin decided the numbers on 2026-12-30. They are for a base of 2 to 3 Extractors, 1 Grinder and 1 Basic Waste Processor.
+
+| Makes, per second | | Uses, per second | |
+|---|---|---|---|
+| Base core, ring of 1 hex | 2.0 | Salvage Extractor | 1.0 |
+| Crystal Focus, in the ring of the core or a pylon | 2.0 | Grinder | 1.5 |
+| | | Basic Waste Processor | 0.5 |
+| | | Storage Yard, Supply Depot, Exploration Depot | 0 |
+
+- On the core alone, 2 Extractors, Grinder and Processor run at 50% (2.0 of 4.0), and with a third Extractor at 40%. The first Focus raises that to 100% and 80%.
+- Range is local: a user that no ring reaches stands still, with "No power reaches it". Pylons join as before (D25). There is no wiring along hex edges.
+- The tighter limit names the state of a building. A Grinder held at 20% by its waste stays "Waste is full" in a shortage, and also carries the mark of the shortage. A jam lowers the demand, because demand counts only what could work (D38).
+- A new region has 9 claimed hexes: the ring of the core, plus two dry hexes just outside it for storage. A third Scrap Field lies in the ring, and one more hex there stays free for the first Focus.
+- Placing a building that uses power shows all rings, and what the grid would have and need.
+- Claude's readings, not confirmed by Marcin: Water Pump and Recycler stay at 1.0 and the Wetland at 0. The Focus stays behind five claims (D30). Saves from before keep their land and buildings, and nothing is removed. A building of theirs that no ring reaches stands still until it is moved or a pylon reaches it.
+- A base with nothing left restarts on the first Scrap Fields, which the core always powers. If a far Extractor without power holds the one free corridor (D28), unlink it first.
 
 ## Rules and numbers
 
@@ -404,7 +423,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 - Distance curve, where x is the distance beyond 2: 50 + 2.5x + 0.45x² EU.
 - Volume factor: +300% x claims / (claims + 200). That is +33% after 25 claims, +100% after 100 and +214% after 500.
 - A Uranium deposit doubles the price of its hex. It covers up to 4% of the region.
-- Every region starts the same way: 7 claimed hexes, a yard with 60 Scrap, at least two Scrap Fields, and two water tiles in sight.
+- Every region starts the same way: 9 claimed hexes (D40), a yard with 60 Scrap, at least three Scrap Fields, and two water tiles in sight.
 - The bot walks a shortest path over the ground its job allows (D39), and the seeded generator picks between equal ones.
 - Removing a structure or corridor, or cancelling a job, refunds everything that was paid (D14 can delay a removal). Extractors and the first corridor from one are free (D28). Together these mean that a player cannot run out of moves.
 

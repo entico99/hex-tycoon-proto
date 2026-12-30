@@ -163,7 +163,10 @@ test('a building that holds waste stays until it is empty, and the estimate is r
 test('a processor in use is blocked too, a building that made no waste is not', () => {
   const s = base(['yard', YARD], ['processor', FREE, { slag: 3 }], ['smelter', SCRAP, { scrap: 9 }]);
   expect(reasonFor(s, { type: 'remove', structure: 2 })).toBe('Must be empty of Waste first');
-  expect(clearances(s, structureById(s, 2)!)[0]!.etaMs).toBe(20_000);
+  // Its present speed counts, because it now runs on power (D40): the core keeps it at full speed here.
+  const busy = { ...s, structures: s.structures.map((x) => (x.id === 2 ? { ...x, speed: 1000 } : x)) };
+  expect(clearances(busy, structureById(busy, 2)!)[0]!.etaMs).toBe(20_000);
+  expect(clearances(s, structureById(s, 2)!)[0]!.etaMs).toBe(30_000);
   expect(applyCommand(s, { type: 'remove', structure: 3 }).ok).toBe(true);
 });
 

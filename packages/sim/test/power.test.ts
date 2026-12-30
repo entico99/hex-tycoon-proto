@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  CORE, EU_VALUES, isShort, isWired, powerGrids, powerReports, reportPower, RESOURCES, sharedResources, STRUCTURES, structureById,
+  CORE, EU_VALUES, isShort, isThrottled, isWired, powerGrids, powerReports, reportPower, RESOURCES, sharedResources, STRUCTURES, structureById,
   structureDef, TECHS, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
@@ -113,7 +113,9 @@ test('a user that also lacks goods slows by the same share of what it could do',
   // Water for 60 ms of work.
   const s = base(['pylon', HOME], ['focus', EAST], ['pump', WEST], ['pump', SOUTH], ['recycler', near(0, -1), { slag: 30, water: 0.06 }]);
   const later = run(s, 1);
-  expect(at(later, 5)).toMatchObject({ status: 'short-power', wants: 600, speed: 460 });
+  // Goods allow 60%, power 76%: the tighter limit names the state, and the shortage still counts (D40).
+  expect(at(later, 5)).toMatchObject({ status: 'short-input', wants: 600, speed: 460 });
+  expect(isThrottled(at(later, 5))).toBe(true);
   expect(powerReports(later.structures).find((r) => !r.grid.hasCore)).toMatchObject({ demand: 2600, efficiency: 769 });
 });
 
@@ -168,9 +170,21 @@ test('a waste jam and a shortage are different states, side by side in one base'
     ['smelter', { q: 0, r: 1 }, { scrap: 20, slag: 30 }],
   ), 1);
   expect(at(s, 3)).toMatchObject({ status: 'short-power', venting: false });
-  // The Grinder needs no power: the shortage never slows it, and its jam never counts as demand.
-  expect(at(s, 4)).toMatchObject({ status: 'waste-full', venting: true, speed: 200 });
-  expect(powerReports(s.structures)[0]!.grid.members.map((m) => m.kind)).toEqual(['pump', 'pump', 'recycler']);
+  // The jam holds the Grinder at 20% and stays its state. It asks for power for that much only, and gets 60% of it.
+  expect(at(s, 4)).toMatchObject({ status: 'waste-full', venting: true, wants: 200, speed: 120 });
+  expect(isThrottled(at(s, 4))).toBe(true);
+  expect(powerReports(s.structures)[0]).toMatchObject({ demand: 3300, canUse: 4500, efficiency: 606 });
+});
+
+test('a Grinder that is jammed for good asks for no power, and one with power to spare is only jammed', () => {
+  const grinder = { q: 0, r: 1 };
+  // Its product has no room either, so it stands still.
+  const stopped = run(base(['extractor', { q: 1, r: 0 }], ['smelter', grinder, { scrap: 20, slag: 30, metal: 20 }]), 1);
+  expect(at(stopped, 2)).toMatchObject({ speed: 0, wants: 0 });
+  expect(powerReports(stopped.structures)[0]).toMatchObject({ demand: 1000, efficiency: 1000 });
+  const jammed = run(base(['smelter', grinder, { scrap: 20, slag: 30 }]), 1);
+  expect(at(jammed, 1)).toMatchObject({ status: 'waste-full', venting: true, speed: 200, wants: 200 });
+  expect(isThrottled(at(jammed, 1))).toBe(false);
 });
 
 // The core of the base
