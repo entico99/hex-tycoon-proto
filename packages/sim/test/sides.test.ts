@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, autoConnect, bestRotation, buildingAt, DIRECTIONS, fixedSides, funds, portsOf, structureById, UNIT, wrongEnd,
+  applyCommand, autoConnect, captureBlueprint, deserialize, serialize, bestRotation, buildingAt, DIRECTIONS, fixedSides, funds, portsOf, structureById, UNIT, wrongEnd,
 } from '../src/index.ts';
 import type { Axial, Command, PortWay, SimState, StructureKind } from '../src/index.ts';
-import { base, link, ownAll, play, reasonFor, run, settle, turned, units } from './helpers.ts';
+import { base, link, ownAll, play, reasonFor, run, SEED, settle, turned, units } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const [EAST, NORTH_EAST, NORTH_WEST, WEST, SOUTH_WEST, SOUTH_EAST] = DIRECTIONS as [Axial, Axial, Axial, Axial, Axial, Axial];
@@ -255,25 +255,31 @@ test('an Extractor gets one corridor out by itself, to a building that uses Scra
   // The yard comes first around the hex, but the Grinder uses the goods.
   const s = base(['yard', { q: 1, r: -1 }, { scrap: 9 }], ['hub', { q: 0, r: 1 }], ['smelter', HOME]);
   const { links, skipped } = connections(s, 'extractor', EAST);
-  const reason = 'One corridor out of a Salvage Extractor is the default. Link more yourself';
+  const reason = 'Salvage Extractor (1,0) gives to one building only, now Grinder (0,0)';
   expect(links.map((l) => l.order.to)).toEqual([3]);
   expect(skipped).toEqual([{ neighbor: 1, reason }, { neighbor: 2, reason }]);
   // If the Grinder has its OUT side there, storage gets it instead.
   expect(connections(turned(s, 3, 3), 'extractor', EAST).links.map((l) => l.order.to)).toEqual([1]);
 });
 
-test('a building placed beside an Extractor leaves it alone once it gives somewhere, but the player may link more', () => {
+test('an Extractor gives to one building only, by hand, in a plan and beside a new building', () => {
   const s = base(['extractor', EAST], ['yard', { q: 1, r: -1 }, { scrap: 50 }]);
   expect(connections(s, 'smelter', HOME, 0).links.map((l) => l.order.from)).toEqual([1, 2]);
   const ordered = play(s, { type: 'link', from: 1, to: 2 });
   for (const busy of [ordered, settle(ordered)]) {
     expect(connections(busy, 'smelter', HOME, 0)).toMatchObject({
       links: [{ order: { from: 2 } }],
-      skipped: [{ neighbor: 1, reason: 'One corridor out of a Salvage Extractor is the default. Link more yourself' }],
+      skipped: [{ neighbor: 1, reason: 'Salvage Extractor (1,0) gives to one building only, now Storage Yard (1,-1)' }],
     });
   }
   const done = settle(play(settle(ordered), place('smelter', HOME, 0)));
-  play(done, { type: 'link', from: 1, to: buildingAt(done, HOME)!.id });
+  const more: Command = { type: 'link', from: 1, to: buildingAt(done, HOME)!.id };
+  const reason = 'Salvage Extractor (1,0) gives to one building only, now Storage Yard (1,-1)';
+  expect(reasonFor(done, more)).toBe(reason);
+  expect(reasonFor(done, { ...more, staged: true })).toBe(reason);
+  // Unlinking frees it.
+  const direct = done.corridors.find((c) => c.from === 1)!;
+  play(play(done, { type: 'unlink', corridor: direct.id }), more);
 });
 
 test('an Exploration Depot takes Components from a Grinder beside it, whichever is built last, and nothing else', () => {
@@ -286,4 +292,18 @@ test('an Exploration Depot takes Components from a Grinder beside it, whichever 
   expect(connections(turned(s, 1, 3), 'depot', HOME).links).toEqual([]);
   const grinder = connections(base(['depot', WEST]), 'smelter', HOME, 0);
   expect(grinder.links.map((l) => [l.order.to, l.goods])).toEqual([[1, ['metal']]]);
+});
+
+test('an older save keeps the corridors that an Extractor has too many of, but a copy gets only one', () => {
+  const s = link(base(['extractor', EAST], ['yard', { q: 1, r: -1 }], ['smelter', HOME]), 1, 2);
+  const extra = { ...s.corridors[0]!, id: s.nextId, to: 3 };
+  const old: SimState = { ...s, nextId: s.nextId + 1, corridors: [...s.corridors, extra] };
+  const loaded = deserialize(serialize(old, SEED)).state;
+  expect(loaded.corridors).toEqual(old.corridors);
+  const busy = run(loaded, 200);
+  expect(busy.corridors.every((c) => c.flow > 0)).toBe(true);
+  // Once unlinked, it does not come back until the other one goes too.
+  const cut = play(busy, { type: 'unlink', corridor: extra.id });
+  expect(reasonFor(cut, { type: 'link', from: 1, to: 3 })).toMatch(/gives to one building only/);
+  expect(captureBlueprint(old, EAST, 1).links).toHaveLength(1);
 });

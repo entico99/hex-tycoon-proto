@@ -1,8 +1,8 @@
 import type { ChannelId } from './channels.ts';
 import { add, distance, type Axial } from './hex.ts';
 import { wrongEnd } from './ports.ts';
-import type { SimState } from './state.ts';
-import type { StructureKind } from './structures.ts';
+import type { Corridor, SimState } from './state.ts';
+import { structureDef, type StructureKind } from './structures.ts';
 
 /** A layout to repeat elsewhere. Hexes are relative to its centre. */
 export interface Blueprint {
@@ -20,7 +20,10 @@ export function captureBlueprint(state: SimState, center: Axial, radius: number)
   // Those that need another one to lean on come last, so that the copy can be ordered in this order.
   const siteOf = (id: number) => inside[at.get(id)!]!;
   const leans = ({ from, to }: { from: number; to: number }) => wrongEnd(siteOf(from), siteOf(to), []) !== undefined;
-  const between = state.corridors.filter((c) => at.has(c.from) && at.has(c.to));
+  // An older save can hold more corridors out than a building may have now (D37). The copy gets the first.
+  const isExtra = (c: Corridor) => structureDef(siteOf(c.from).kind).singleOut === true
+    && state.corridors.find((o) => o.from === c.from && at.has(o.to)) !== c;
+  const between = state.corridors.filter((c) => at.has(c.from) && at.has(c.to) && !isExtra(c));
   const links = [...between.filter((c) => !leans(c)), ...between.filter(leans)];
   return {
     structures: inside.map(({ kind, hex, facing }) => ({

@@ -1,5 +1,5 @@
 import {
-  absorptionAt, applyCommand, autoConnect, bestRotation, canRotate, fixedSides, isStorage, SIDE_NAMES, sumAmounts, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
+  absorptionAt, applyCommand, autoConnect, bestRotation, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, sumAmounts, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, groundInTheWay, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, powerGrids, quoteJob,
   powerRange, reaches, refusedGoods, reportPower, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   stacksOf, stageOf, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
@@ -306,7 +306,10 @@ const hubCells = ({ kind, stock }: Structure): PanelCell[] =>
  * One button for each channel that a building gives, so a corridor never carries the wrong thing. A
  * hub makes no waste, so its button for waste stays off until there is some in it.
  */
-function offerLinks(from: number, kind: StructureKind, stock: Amounts, actions: Actions, detail: string) {
+function offerLinks(
+  state: SimState, from: number, kind: StructureKind, stock: Amounts, actions: Actions, planning: boolean, detail: string,
+) {
+  const taken = outTaken(state, from, planning ? openJobs(state) : orderedJobs(state));
   const offered = structureDef(kind).slots.filter((s) => s.offers).map((s) => resourceDef(s.resource));
   const channels = [...new Set(offered.map((r) => r.channel))];
   for (const channel of channels) {
@@ -315,7 +318,8 @@ function offerLinks(from: number, kind: StructureKind, stock: Amounts, actions: 
     const mode: Mode = { type: 'link', from, ...(channels.length > 1 ? { channel } : {}) };
     const isBare = channel === 'waste' && structureDef(kind).storageSlots !== undefined
       && !goods.some(({ id }) => stock[id]);
-    actions.add(`Link ${what}to…`, { type: 'mode', mode }, !isBare, isBare ? `Holds no ${goods[0]!.label}` : detail);
+    const reason = taken ?? (isBare ? `Holds no ${goods[0]!.label}` : undefined);
+    actions.add(`Link ${what}to…`, { type: 'mode', mode }, !reason, reason ?? detail);
   }
 }
 
@@ -531,7 +535,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     const effect = def.ecology ? `${def.ecology > 0 ? 'Raises' : 'Lowers'} ecology while it runs. ` : '';
     lines.push(effect + describeEcology(state, structure.hex));
   }
-  offerLinks(id, kind, stock, actions, 'New corridor');
+  offerLinks(state, id, kind, stock, actions, planning, 'New corridor');
   if (isStorage(kind)) lines.push(...describeSides(state, structure, actions));
   if (canRotate(kind)) lines.push(...describeRotation(state, structure, actions));
 
@@ -759,7 +763,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     lines.push(...cancel());
     const planned = plannedAt(state, hex);
     if (planned) {
-      offerLinks(planned.id, planned.kind, {}, actions, 'From the planned building');
+      offerLinks(state, planned.id, planned.kind, {}, actions, planning, 'From the planned building');
     }
     if (hasRoom(state, hex, planning ? openJobs(state) : orderedJobs(state))) offerBuildings();
     const blueprint = captureBlueprint(state, hex, BLUEPRINT_RADIUS);

@@ -240,7 +240,6 @@ test('only the first link from an extractor to storage is free, and only that on
   // Ordered or built, one is enough.
   for (const state of [first, settle(first)]) {
     expect(paid(state, 3, 1)).toEqual({ scrap: 2 * UNIT });
-    expect(paid(state, 2, 5)).toEqual({ scrap: 2 * UNIT });
   }
   const built = settle(first);
   const freed = play(built, { type: 'unlink', corridor: built.corridors[0]!.id });
