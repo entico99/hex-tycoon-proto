@@ -10,7 +10,7 @@ npm run build      # production PWA in apps/web/dist
 npm run preview    # serve that build at http://localhost:4173
 ```
 
-Mobile (needs Android Studio, or Xcode on a Mac), from `apps/mobile`:
+The game is PC first. The mobile wrapper is parked and not part of the roadmap. To build it anyway (needs Android Studio, or Xcode on a Mac), from `apps/mobile`:
 
 ```sh
 npm run add:android   # or add:ios; run once, after a build
