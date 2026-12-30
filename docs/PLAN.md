@@ -66,6 +66,7 @@ After the follow-ups:
 
 - [x] Supply Depot: slots, stacks, waste as a stored good, sides that set themselves (D32)
 - [x] Sides of yards, forced sides, rotation of Grinders and Recyclers, and corridors that come with a new building (D33, D35, D36)
+- [x] One corridor out of a Salvage Extractor (D37)
 
 Next, once Marcin says so: the research tree.
 

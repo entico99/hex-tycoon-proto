@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33, D35 and D36 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D37 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -311,8 +311,14 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 - One corridor for each neighbour. It passes the same checks as one that the player orders: sides, forced sides, one good per yard, water, unexplored land and buildings in the way.
 - Never by itself, though the player may link it: storage to storage, and waste into storage. Waste goes only to buildings that clear it.
 - An Exploration Depot takes only from a Grinder by itself, because goods there turn into EU for good. Storage and Extractors do not feed it unless the player links them (Marcin, 2026-12-30).
-- A Salvage Extractor gets one corridor out at most, to a building that uses Scrap before storage. One that already gives somewhere is left alone. The player may link more by hand (Marcin, 2026-12-30).
+- A Salvage Extractor gets one corridor out at most, to a building that uses Scrap before storage. One that already gives somewhere is left alone (D37).
 - It happens only when a building is placed. Moving, turning or unlinking never adds a corridor.
+
+### D37. An Extractor gives to one building
+
+- A Salvage Extractor has one corridor out, also when the player links by hand or plans (Marcin, 2026-12-30). A further one is refused, and the refusal names the building it gives to now. Unlink that one first to change it.
+- To share its Scrap, link it to storage, which may give to several buildings.
+- Extractors in older saves that already have several corridors keep them. They work and can be upgraded, but once unlinked they cannot be linked again. Copying such a block copies only the first.
 
 ## Rules and numbers
 

@@ -58,11 +58,6 @@ function neverAlone(from: Site, to: Site, channel: ChannelId): string | undefine
   return isStorage(from.kind) && !holdsWaste ? 'Holds no Waste' : undefined;
 }
 
-/** Whether a building that gets one corridor out by itself has it, built or to come. */
-const hasItsOne = (state: SimState, from: Site, jobs: readonly Job[]): boolean =>
-  structureDef(from.kind).autoSingleOut === true &&
-  [...state.corridors, ...jobs.filter((j) => j.type === 'link')].some((c) => c.from === from.id);
-
 /**
  * The corridors that a new building gets to the six hexes around it, at most one for each neighbour
  * (D36). The same checks as for a corridor that the player orders decide what fits. What does not
@@ -81,7 +76,7 @@ export function autoConnect(start: SimState, build: BuildOrder): Connections {
   const sites = siteIds.map((n) => siteById(state, n, jobsNow())!);
   const neighbors = DIRECTIONS.flatMap((d) => sites.find((s) => equals(s.hex, add(build.hex, d))) ?? []);
   // With only one corridor to give, a building that uses the goods comes before one that keeps them.
-  if (structureDef(build.kind).autoSingleOut) {
+  if (structureDef(build.kind).singleOut) {
     neighbors.sort((a, b) => Number(isStorage(a.kind)) - Number(isStorage(b.kind)));
   }
 
@@ -96,7 +91,7 @@ export function autoConnect(start: SimState, build: BuildOrder): Connections {
           type: 'link', from: from.id, to: to.id, channel, ...(build.staged ? { staged: true } : {}),
         };
         const goods = linkGoods(from, to, channel);
-        const blocker = neverAlone(from, to, channel) ?? taken(from, jobs) ?? otherGood(from, to, goods, jobs);
+        const blocker = neverAlone(from, to, channel) ?? otherGood(from, to, goods, jobs);
         const result = blocker ?? addJob(state, order);
         if (typeof result === 'string') {
           reason ??= result;
@@ -110,11 +105,6 @@ export function autoConnect(start: SimState, build: BuildOrder): Connections {
     if (!isLinked) skipped.push({ neighbor: neighbor.id, reason: reason ?? 'They have no goods for each other' });
   }
   return { preview: state, links, skipped };
-
-  function taken(from: Site, jobs: readonly Job[]) {
-    const { label } = structureDef(from.kind);
-    return hasItsOne(state, from, jobs) ? `One corridor out of a ${label} is the default. Link more yourself` : undefined;
-  }
 
   /** A yard that will fill with another good would never let this corridor run. */
   function otherGood(from: Sited & Site, to: Sited & Site, goods: readonly ResourceId[], jobs: readonly Job[]) {

@@ -582,3 +582,14 @@ test('each side of storage steps through Auto, IN and OUT, and passes over what 
   ]);
   expect(describePanel(state, at(0, 0)).view!.lines).toContain('Forced: East IN. West OUT.');
 });
+
+test('an Extractor that gives somewhere offers no second link, and says where it gives', () => {
+  const state = factory([['extractor', 1, 0], ['yard', 0, 0]], [[2, 3]]);
+  const link = (s: SimState) => describePanel(s, at(1, 0)).view!.actions.find((a) => a.label === 'Link to…');
+  expect(link(state)).toMatchObject({ enabled: false, detail: 'Salvage Extractor (1,0) gives to one building only, now Storage Yard (0,0)' });
+  expect(link({ ...state, corridors: [] })).toMatchObject({ enabled: true, detail: 'New corridor' });
+  // One that is only planned can be opened outside planning too.
+  const start = createInitialState(SEED);
+  const planned = applyCommand(start, { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 }, staged: true });
+  expect(link(planned.ok ? planned.state : expect.unreachable())).toMatchObject({ enabled: true });
+});
