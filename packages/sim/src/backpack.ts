@@ -1,8 +1,8 @@
 import { BACKPACK_SLOTS } from './fleet.ts';
 import type { Axial } from './hex.ts';
 import { jobSite } from './jobs.ts';
-import { entries, sumAmounts, totalOf, type Amounts } from './resources.ts';
-import { roomInSlots, slotsTaken } from './stacks.ts';
+import { entries, lessAmounts, sumAmounts, totalOf, type Amounts, type ResourceId } from './resources.ts';
+import { roomInSlots, slotsTaken, stacksIn, type Stack } from './stacks.ts';
 import type { Bot, Job, SimState, Source } from './state.ts';
 import { structureById } from './world.ts';
 
@@ -30,6 +30,23 @@ const goodsOf = (sources: readonly Source[]): Amounts =>
 export const packBeside = (state: SimState, bot: Bot): Amounts => sumAmounts(
   bot.cargo, ...(bot === state.bots[0] ? state.jobs.map((j) => goodsOf(j.sources.filter((s) => s.from === null))) : []),
 );
+
+/** One slot of a backpack. `reserved` of the `amount` are for a job, in micro-units. */
+export interface PackSlot extends Stack {
+  readonly reserved: number;
+}
+
+/** What lies in the slots of a bot, with what orders and its job have set aside there first (D50). */
+export function packSlots(state: SimState, bot: Bot): PackSlot[] {
+  const held = sumAmounts(packBeside(state, bot), bot.job?.carried ?? {});
+  const reserved = { ...lessAmounts(held, bot.cargo) } as Partial<Record<ResourceId, number>>;
+  return stacksIn(BACKPACK_SLOTS, held).map((slot) => {
+    if (slot.resource === null) return { ...slot, reserved: 0 };
+    const part = Math.min(slot.amount, reserved[slot.resource] ?? 0);
+    reserved[slot.resource] = (reserved[slot.resource] ?? 0) - part;
+    return { ...slot, reserved: part };
+  });
+}
 
 /** What a bot takes along from here on until its backpack is full, and what stays behind. */
 function fill(sources: readonly Source[], held: Amounts): { taken: Source[]; rest: Source[] } {

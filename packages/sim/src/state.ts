@@ -152,6 +152,8 @@ export type Job = {
       readonly channel: ChannelId;
     }
   | { readonly type: 'upgrade'; readonly corridor: number }
+  /** Brings all free cargo of one good to a storage building (D50). */
+  | { readonly type: 'unload'; readonly structure: number; readonly resource: ResourceId }
   | { readonly type: 'retool' }
 );
 
@@ -167,7 +169,7 @@ export interface Bot {
   readonly spareMs: number;
   /** What it is working on. */
   readonly job: Job | null;
-  /** Micro-units in its backpack that belong to no job: gathered by hand, or left from a cancelled one (D45). */
+  /** Micro-units in its backpack that belong to no job: made or gathered by hand, or left from a cancelled one. They stay there (D50). */
   readonly cargo: Amounts;
 }
 

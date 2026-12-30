@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, buildingAt, claimHex, createInitialState, deserialize, equals, funds, goalOf, isClaimed, missingGoods, newStructure,
-  openJobs, PICKUP_MODES, PICKUP_ROLES, quoteJob, serialize, SOURCE_UNAVAILABLE, STRUCTURES, structureById, structureDef,
+  applyCommand, buildingAt, claimHex, createInitialState, deserialize, equals, funds, goalOf, homeFor, isClaimed, missingGoods, newStructure,
+  openJobs, PICKUP_MODES, PICKUP_ROLES, quoteJob, serialize, SOURCE_UNAVAILABLE, STRUCTURES, structureDef,
   totalOf, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, PickupMode, SimState, StructureKind } from '../src/index.ts';
@@ -127,7 +127,7 @@ test('a source that no claimed path joins to the site is never used, and the ref
   expect(play(poor, build('yard', { q: 4, r: 0 })).jobs[0]!.sources).toEqual([from(2, 20)]);
 });
 
-test('a robot that brings goods back or gathers walks round unclaimed land, and lifts no fog', () => {
+test('a robot that unloads or gathers walks round unclaimed land, and lifts no fog', () => {
   // An arm of claimed land that bends back towards the start, with a Scrap Field at its end.
   const arm = [{ q: 2, r: 0 }, { q: 3, r: -1 }, { q: 4, r: -2 }, { q: 4, r: -3 }, { q: 3, r: -3 }];
   const land = island({ 3: 's' });
@@ -138,7 +138,8 @@ test('a robot that brings goods back or gathers walks round unclaimed land, and 
   const end = arm.at(-1)!;
   const carrying = cancel(until(play(s, build('smelter', end)), (x) => equals(bot(x).hex, arm[3]!)));
   expect(bot(carrying).cargo).toEqual({ scrap: 30 * UNIT });
-  for (const start of [carrying, play(carrying, gather(end))]) {
+  const unload = { type: 'unload', structure: 1, resource: 'scrap' } as const;
+  for (const start of [play(carrying, unload), play(carrying, gather(end), unload)]) {
     const at = until(run(start, 1), (x) => {
       expect(isClaimed(s.map, bot(x).hex)).toBe(true);
       return !bot(x).next && !bot(x).job && totalOf(bot(x).cargo) === 0;
@@ -165,7 +166,7 @@ test('what does not fit back into its source goes to other storage', () => {
   expect([units(back, 2, 'scrap'), units(back, 1, 'scrap')]).toEqual([20, 18 + 15 + 5 - 20]);
 });
 
-test('a cancel under way: the robot brings back what it carries, and it cannot be lost or spent twice', () => {
+test('a cancel under way: the robot keeps what it carries, and it cannot be lost or spent twice (D50)', () => {
   const start = base(['yard', YARD, { scrap: 100 }]);
   const s = until(play(start, build('smelter', NEAR)), (x) => totalOf(bot(x).job?.carried ?? {}) > 0 && !equals(bot(x).hex, YARD));
   const back = cancel(s);
@@ -175,8 +176,8 @@ test('a cancel under way: the robot brings back what it carries, and it cannot b
   const saved = deserialize(serialize(back, SEED)).state;
   expect(saved).toEqual(back);
   const home = settle(back);
-  expect([bot(home).hex, bot(home).cargo]).toEqual([YARD, {}]);
-  expect(home.structures[0]!.stock.scrap).toBe(100 * UNIT);
+  expect(bot(home).cargo).toEqual({ scrap: 30 * UNIT });
+  expect(units(home, 1, 'scrap')).toBe(70);
   // The next order uses what is in the backpack before anything else.
   const next = play(back, build('smelter', NEAR));
   expect(next.jobs[0]!.sources).toEqual([from(null, 30)]);
@@ -184,20 +185,25 @@ test('a cancel under way: the robot brings back what it carries, and it cannot b
   expect(funds(settle(next)).scrap).toBe(70 * UNIT);
 });
 
-test('goods come back to storage that keeps them, not into a yard for something else', () => {
+test('an order to unload goes to storage that keeps the good, and any other yard refuses it', () => {
   const s = ownAll(base(['yard', { q: -3, r: 0 }, { scrap: 100 }], ['yard', YARD, { metal: 5 }], ['hub', { q: 3, r: 0 }]));
   const back = cancel(until(play(s, build('yard', HOME)), (x) => totalOf(bot(x).job?.carried ?? {}) > 0));
-  const home = settle(back);
+  expect(homeFor(back, bot(back), 'scrap')?.id).toBe(1);
+  expect(reasonFor(back, { type: 'unload', structure: 2, resource: 'scrap' })).toBe('This yard stores only Components');
+  const home = settle(play(back, { type: 'unload', structure: 1, resource: 'scrap' }));
   expect(home.structures.map((x) => x.stock.scrap! / UNIT)).toEqual([100, 0, 0]);
 });
 
-test('without room anywhere the robot keeps its goods, works on, and puts them down once there is room', () => {
+test('without room anywhere the robot keeps its goods and works on, and can unload once there is room', () => {
   const s = base(['yard', YARD, { scrap: 200, metal: 5 }]);
   const holding = { ...s, bots: [{ ...bot(s), cargo: { scrap: 20 * UNIT } }] };
   const busy = settle(play(holding, build('processor', WEST)));
   expect([buildingAt(busy, WEST)?.kind, bot(busy).cargo]).toEqual(['processor', { scrap: 20 * UNIT }]);
+  const unload = { type: 'unload', structure: 1, resource: 'scrap' } as const;
+  expect(reasonFor(busy, unload)).toBe('No room for Scrap');
   const roomy = { ...busy, structures: busy.structures.map((x) => (x.id === 1 ? { ...x, stock: { ...x.stock, scrap: 50 * UNIT } } : x)) };
-  expect(units(settle(roomy), 1, 'scrap')).toBe(70);
+  expect(units(settle(roomy), 1, 'scrap')).toBe(50);
+  expect(units(settle(play(roomy, unload)), 1, 'scrap')).toBe(70);
 });
 
 // A source that breaks
@@ -262,12 +268,11 @@ test('goods set aside in a depot keep it from moving, and a yard from taking ano
 
 // Gathering by hand
 
-test('the robot gathers Scrap by hand on a claimed Scrap Field and brings it to storage', () => {
+test('the robot gathers Scrap by hand on a claimed Scrap Field and keeps it', () => {
   const s = base(['yard', YARD, { scrap: 0 }]);
   const done = settle(play(s, gather(FIELD)));
-  expect(units(done, 1, 'scrap')).toBe(20);
-  expect([bot(done).hex, bot(done).cargo]).toEqual([YARD, {}]);
-  expect(structureById(done, 1)!.stores).toBe('scrap');
+  expect([bot(done).hex, bot(done).cargo]).toEqual([FIELD, { scrap: 20 * UNIT }]);
+  expect(units(done, 1, 'scrap')).toBe(0);
   expect(reasonFor(s, gather(HOME))).toBe('There is nothing to gather by hand here');
   expect(reasonFor(island({ 2: 's' }), gather({ q: 2, r: 0 }))).toBe('Claim this hex first');
   // A cancel halfway gives nothing.
@@ -282,7 +287,8 @@ test('from nothing at all, not even a yard: gather, build the first yard from th
   s = settle(play(s, gather(FIELD)), 1);
   expect(bot(s).cargo).toEqual({ scrap: 20 * UNIT });
   const both = settle(play(s, build('yard', YARD), gather(FIELD)), 1);
-  expect(both.structures.map((x) => [x.kind, x.stock.scrap])).toEqual([['yard', 20 * UNIT]]);
+  expect(both.structures.map((x) => [x.kind, x.stock.scrap])).toEqual([['yard', 0]]);
+  expect(bot(both).cargo).toEqual({ scrap: 20 * UNIT });
   // The first power is made by hand, too (D48): 60 Scrap become the 15 Components of a Crystal Focus.
   let lit = both;
   for (let i = 0; i < 3; i++) lit = settle(play(lit, gather(FIELD)), 1);

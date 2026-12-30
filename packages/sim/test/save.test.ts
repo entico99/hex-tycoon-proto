@@ -421,6 +421,15 @@ test('a version 18 save: the core is gone, and its base gets the Components for 
   expect(funds(deserialize(JSON.stringify({ ...fresh, version: 18 })).state)).toEqual(funds(opened(7)));
 });
 
+test('a version 19 save keeps what the robot holds, and it stays there from now on (D50)', () => {
+  const { json } = fixture(19);
+  const before = JSON.parse(json).state;
+  const { state, seed } = deserialize(json);
+  expect(before.bots[0].cargo).toEqual({ metal: 5 * UNIT });
+  expect(state).toEqual(before);
+  expect(deserialize(serialize(state, seed)).state).toEqual(state);
+});
+
 test('a version 13 save: buildings turn to fit their corridors, and what cannot fit is paid back once', () => {
   const { json } = fixture(13);
   const before = JSON.parse(json).state as SimState;
@@ -553,7 +562,7 @@ test('sides and rotations are checked when a save is loaded', () => {
   }
 });
 
-test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])('a version %s save plays on, and saves again', (version) => {
+test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
   const ready = settle(stocked(banked(state, 1000), 500), seed);
   const later = ready.jobs.length > 0 ? settle(play(ready, { type: 'release' }), seed) : ready;
