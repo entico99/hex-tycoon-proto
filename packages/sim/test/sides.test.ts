@@ -1,0 +1,289 @@
+import { expect, test } from 'vitest';
+import {
+  applyCommand, autoConnect, bestRotation, buildingAt, DIRECTIONS, fixedSides, funds, portsOf, structureById, UNIT, wrongEnd,
+} from '../src/index.ts';
+import type { Axial, Command, PortWay, SimState, StructureKind } from '../src/index.ts';
+import { base, link, ownAll, play, reasonFor, run, settle, turned, units } from './helpers.ts';
+
+const HOME = { q: 0, r: 0 };
+const [EAST, NORTH_EAST, NORTH_WEST, WEST, SOUTH_WEST, SOUTH_EAST] = DIRECTIONS as [Axial, Axial, Axial, Axial, Axial, Axial];
+const side = (structure: number, i: number, way: PortWay | null): Command => ({ type: 'side', structure, side: i, way });
+const rotate = (structure: number, facing: number): Command => ({ type: 'rotate', structure, facing });
+const fits = (s: SimState) =>
+  s.corridors.every((c) => !wrongEnd(structureById(s, c.from)!, structureById(s, c.to)!, s.corridors));
+
+// Sides that are fixed (D33)
+
+test('a Grinder takes in on three sides and gives out on the three across, and rotation turns them', () => {
+  const s = base(['smelter', HOME]);
+  const at = (facing: number) => fixedSides(structureById(turned(s, 1, facing), 1)!);
+  expect(at(0)).toEqual(['in', 'in', 'in', 'out', 'out', 'out']);
+  expect(at(1)).toEqual(['out', 'in', 'in', 'in', 'out', 'out']);
+  for (let f = 0; f < 6; f++) {
+    for (let i = 0; i < 6; i++) expect(at(f)[i]).not.toBe(at(f)[(i + 3) % 6]);
+  }
+  expect(fixedSides(structureById(base(['extractor', HOME]), 1)!)).toEqual(Array(6).fill(null));
+});
+
+test('a corridor on a wrong side is refused by name, ordered or planned, and fits after a rotation', () => {
+  const s = base(['yard', WEST, { scrap: 50 }], ['smelter', HOME], ['yard', { q: 1, r: -2 }, { scrap: 50 }]);
+  const order: Command = { type: 'link', from: 1, to: 2 };
+  expect(reasonFor(s, order)).toBe('The West side of Grinder (0,0) is OUT. Rotate it first');
+  expect(reasonFor(s, { ...order, staged: true })).toBe('The West side of Grinder (0,0) is OUT. Rotate it first');
+  play(play(s, rotate(2, 3)), order);
+  // A line that runs right between two sides may use either.
+  const straight: Command = { type: 'link', from: 3, to: 2 };
+  const allowed = [0, 1, 2, 3, 4, 5].filter((f) => applyCommand(turned(s, 2, f), straight).ok);
+  expect(allowed).toEqual([0, 1, 2, 5]);
+});
+
+test('turning a building is free and at once, and names the corridor that stops it', () => {
+  const s = settle(play(base(['yard', EAST, { scrap: 50 }], ['smelter', HOME]), { type: 'link', from: 1, to: 2 }));
+  expect(structureById(play(s, rotate(2, 5)), 2)!.facing).toBe(5);
+  expect(funds(play(s, rotate(2, 5)))).toEqual(funds(s));
+  expect(reasonFor(s, rotate(2, 1))).toBe('Storage Yard (1,0) → Grinder (0,0) would not fit its sides. Unlink it first');
+  expect(reasonFor(s, rotate(2, 0))).toBe('It stands that way already');
+  expect(reasonFor(s, rotate(2, 6))).toBe('There is no such rotation');
+  expect(reasonFor(s, rotate(1, 1))).toBe('Turning it makes no difference');
+  play(play(s, { type: 'unlink', corridor: s.corridors[0]!.id }), rotate(2, 1));
+  // An ordered corridor counts too.
+  const ordered = play(base(['yard', EAST, { scrap: 50 }], ['smelter', HOME]), { type: 'link', from: 1, to: 2 });
+  expect(reasonFor(ordered, rotate(2, 1))).toBe('Storage Yard (1,0) → Grinder (0,0) would not fit its sides. Cancel that link first');
+});
+
+test('a move is refused if a corridor would end up on a wrong side, by name', () => {
+  const s = link(base(['yard', { q: 1, r: -1 }, { scrap: 50 }], ['smelter', HOME]), 1, 2);
+  expect(reasonFor(s, { type: 'relocate', structure: 1, hex: WEST }))
+    .toBe('Storage Yard (1,-1) → Grinder (0,0) would not fit its sides. Unlink it first');
+  expect(reasonFor(s, { type: 'relocate', structure: 2, hex: { q: 2, r: -1 } }))
+    .toMatch(/^(Claim this hex first|Storage Yard \(1,-1\) → Grinder \(0,0\) would not fit)/);
+  play(s, { type: 'relocate', structure: 1, hex: EAST });
+});
+
+test('a corridor back leans on the one the other way, and only right next to that side', () => {
+  const start = base(['hub', EAST, { scrap: 50 }], ['smelter', HOME], ['yard', { q: 0, r: 1 }, { scrap: 50 }]);
+  const forth: Command = { type: 'link', from: 1, to: 2 };
+  const back: Command = { type: 'link', from: 2, to: 1 };
+  const works = [0, 1, 2, 3, 4, 5].filter((f) => {
+    const s = turned(start, 2, f);
+    return [[forth, back], [back, forth]].some(([a, b]) => {
+      const first = applyCommand(s, a!);
+      return first.ok && applyCommand(first.state, b!).ok;
+    });
+  });
+  // The edge between IN and OUT has to touch the side that faces the depot.
+  expect(works).toEqual([0, 1, 3, 4]);
+});
+
+// Sides that the player forces (D35)
+
+test('a yard has the same sides as a depot: they follow its corridors', () => {
+  const s = link(link(base(['yard', HOME, { scrap: 9 }], ['extractor', EAST], ['smelter', WEST]), 2, 1), 1, 3);
+  expect(portsOf(s, 1).sides).toEqual(['in', null, null, 'out', null, null]);
+});
+
+test('a forced side never flips: it refuses the wrong way, and the others turn around it', () => {
+  for (const kind of ['yard', 'hub'] as const) {
+    const label = kind === 'yard' ? 'Storage Yard' : 'Supply Depot';
+    const start = play(base([kind, HOME], ['extractor', EAST], ['yard', NORTH_WEST, { scrap: 50 }]), side(1, 0, 'out'));
+    expect(reasonFor(start, { type: 'link', from: 2, to: 1 })).toBe(`The East side of ${label} (0,0) is forced OUT`);
+    const open = play(start, side(1, 0, null));
+    play(open, { type: 'link', from: 2, to: 1 });
+    play(play(open, side(1, 0, 'in')), { type: 'link', from: 2, to: 1 });
+  }
+  // What goes out toward a side that is taken moves over, but never onto one that is forced IN.
+  const s = link(link(base(['hub', HOME], ['recycler', EAST]), 2, 1), 1, 2);
+  expect(portsOf(s, 1).sides[0]).toBe('in');
+  const out = portsOf(s, 1).sides.indexOf('out');
+  const forced = { ...s, structures: s.structures.map((x) => (x.id === 1 ? { ...x, forced: x.forced.map((_, i) => (i === out ? 'in' as const : null)) } : x)) };
+  const { sides } = portsOf(forced, 1);
+  expect(sides[out]).not.toBe('out');
+  expect(sides.filter((x) => x === 'out')).toHaveLength(1);
+});
+
+test('a side cannot be forced against a corridor that is there or ordered', () => {
+  const s = play(base(['yard', HOME, { scrap: 50 }], ['extractor', EAST], ['smelter', WEST]), { type: 'link', from: 2, to: 1 });
+  expect(reasonFor(s, side(1, 0, 'out'))).toBe('Salvage Extractor (1,0) → Storage Yard (0,0) would not fit its sides. Cancel that link first');
+  const built = settle(s);
+  expect(reasonFor(built, side(1, 0, 'out'))).toBe('Salvage Extractor (1,0) → Storage Yard (0,0) would not fit its sides. Unlink it first');
+  play(built, side(1, 0, 'in'), side(1, 0, null), side(1, 3, 'out'));
+  expect(reasonFor(built, side(1, 0, null))).toBe('It is set to that already');
+  expect(reasonFor(built, side(3, 0, 'in'))).toBe('It has no such side to set');
+  expect(reasonFor(built, side(1, 6, 'in'))).toBe('It has no such side to set');
+});
+
+test('every way to force sides leaves a side for each corridor that was accepted', () => {
+  // All settings of six sides, with one corridor in from the east and one out to the west.
+  const ways = [null, 'in', 'out'] as const;
+  const s = link(link(base(['hub', HOME], ['extractor', EAST], ['smelter', WEST]), 2, 1), 1, 3);
+  for (let n = 0; n < 3 ** 6; n++) {
+    const forced = Array.from({ length: 6 }, (_, i) => ways[Math.floor(n / 3 ** i) % 3]!);
+    if (forced[0] === 'out' || forced[3] === 'in') continue; // these would be refused
+    const set = { ...s, structures: s.structures.map((x) => (x.id === 1 ? { ...x, forced } : x)) };
+    const { sides, byCorridor } = portsOf(set, 1);
+    for (const c of s.corridors) {
+      const used = byCorridor.get(c.id)!;
+      expect(sides[used]).toBe(c.to === 1 ? 'in' : 'out');
+      expect([null, sides[used]]).toContain(forced[used]);
+    }
+  }
+});
+
+test('yards keep one good and switch only when empty, whatever their sides are', () => {
+  const s = play(base(['yard', HOME, { scrap: 5 }]), side(1, 0, 'in'));
+  expect(reasonFor(s, { type: 'assign', structure: 1, resource: 'metal' })).toBe('Still holds 5 Scrap');
+});
+
+// Corridors that come with a new building (D36)
+
+const place = (kind: StructureKind, hex: Axial, facing = 0, connect = true) =>
+  ({ type: 'place', kind, hex, facing, connect }) as const;
+const connections = (s: SimState, kind: StructureKind, hex: Axial, facing = 0) =>
+  autoConnect(s, { type: 'build', kind, hex, facing });
+/** Six buildings around HOME. */
+const crowd = () => base(
+  ['yard', EAST, { scrap: 100 }], ['yard', NORTH_EAST, { metal: 20 }], ['hub', NORTH_WEST],
+  ['extractor', WEST], ['processor', SOUTH_WEST], ['depot', SOUTH_EAST],
+);
+
+test('all six rotations of a Grinder: the order is exactly the preview, in corridors and in price', () => {
+  for (let facing = 0; facing < 6; facing++) {
+    const s = crowd();
+    const { preview, links, skipped } = connections(s, 'smelter', HOME, facing);
+    expect(links.length + skipped.length).toBe(6);
+    const ordered = play(s, place('smelter', HOME, facing));
+    const pairs = (x: SimState) => x.jobs.flatMap((j) => (j.type === 'link' ? [[j.from, j.to, j.channel]] : []));
+    expect(pairs(ordered)).toEqual(pairs(preview!));
+    expect(pairs(ordered)).toHaveLength(links.length);
+    // The Grinder and 1 Scrap for each corridor. Skipped neighbours cost nothing.
+    expect(funds(s).scrap! - funds(ordered).scrap!).toBe((30 + links.length) * UNIT);
+    const done = settle(ordered);
+    expect(done.corridors).toHaveLength(links.length);
+    expect(fits(done)).toBe(true);
+    // One way only: no pair is linked twice.
+    expect(new Set(done.corridors.map((c) => [c.from, c.to].sort().join())).size).toBe(links.length);
+  }
+});
+
+test('it connects what fits and says why the rest stays open', () => {
+  const s = crowd();
+  // In from the east and north, out to the west and south.
+  const { links, skipped } = connections(s, 'smelter', HOME, 0);
+  expect(links.map((l) => [l.order.from, l.order.to, l.goods])).toEqual([[1, 7, ['scrap']], [3, 7, ['scrap']], [7, 5, ['slag']], [7, 6, ['metal']]]);
+  expect(skipped).toEqual([
+    { neighbor: 2, reason: 'This Storage Yard is for Components' },
+    { neighbor: 4, reason: 'The West side of Grinder (0,0) is OUT. Rotate it first' },
+  ]);
+});
+
+test('waste never goes into storage by itself, but to buildings that clear it', () => {
+  for (let facing = 0; facing < 6; facing++) {
+    const s = crowd();
+    for (const { order } of connections(s, 'smelter', HOME, facing).links) {
+      if (order.channel === 'waste') expect(structureById(s, order.to)!.kind).toBe('processor');
+    }
+  }
+  const dirty = (slag: number) => base(['yard', EAST, { scrap: 9 }], ['hub', NORTH_WEST, { slag }]);
+  expect(connections(dirty(0), 'processor', HOME).skipped).toContainEqual({ neighbor: 2, reason: 'Holds no Waste' });
+  expect(connections(dirty(5), 'processor', HOME).links).toHaveLength(1);
+});
+
+test('storage is never linked to storage by itself, though the player can', () => {
+  const s = base(['yard', EAST, { scrap: 100, metal: 50 }], ['hub', WEST]);
+  const { links, skipped } = connections(s, 'yard', HOME);
+  expect(links).toEqual([]);
+  expect(skipped).toHaveLength(2);
+  play(s, { type: 'link', from: 1, to: 2 });
+});
+
+test('a new yard does not take two kinds of goods', () => {
+  // The Grinder gives out toward HOME. The extractor comes first.
+  const s = turned(base(['yard', { q: 0, r: -2 }, { scrap: 100 }], ['extractor', EAST], ['smelter', WEST]), 3, 3);
+  const { links, skipped } = connections(s, 'yard', HOME);
+  expect(links.map((l) => l.order.from)).toEqual([2]);
+  expect(skipped).toEqual([{ neighbor: 3, reason: 'This Storage Yard is for Scrap' }]);
+});
+
+test('a forced side is respected', () => {
+  const s = play(base(['yard', EAST, { scrap: 100 }]), side(1, 3, 'in'));
+  expect(connections(s, 'smelter', HOME)).toMatchObject({
+    links: [], skipped: [{ neighbor: 1, reason: 'The West side of Storage Yard (1,0) is forced IN' }],
+  });
+});
+
+test('all or nothing: a price that is too high builds nothing, and without corridors it may still fit', () => {
+  const s = base(['yard', EAST, { scrap: 30 }]);
+  expect(applyCommand(s, place('smelter', HOME))).toEqual({ ok: false, short: true, reason: 'Costs 31 Scrap. Missing: 1 Scrap' });
+  const plain = play(s, place('smelter', HOME, 0, false));
+  expect(plain.jobs).toHaveLength(1);
+  expect(funds(plain).scrap).toBe(0);
+  // As a plan it is free.
+  expect(play(s, { ...place('smelter', HOME), staged: true }).jobs.map((j) => [j.type, j.staged])).toEqual([['build', true], ['link', true]]);
+});
+
+test('an ordered neighbour gets a corridor, a planned one only in a plan', () => {
+  const s = base(['yard', NORTH_EAST, { scrap: 100 }]);
+  const extractor = { type: 'build', kind: 'extractor', hex: EAST } as const;
+  expect(connections(play(s, extractor), 'smelter', HOME).links).toHaveLength(2);
+  const plan = play(s, { ...extractor, staged: true });
+  expect(connections(plan, 'smelter', HOME).links).toHaveLength(1);
+  expect(autoConnect(plan, { type: 'build', kind: 'smelter', hex: HOME, facing: 0, staged: true }).links).toHaveLength(2);
+  const done = settle(play(play(s, extractor), place('smelter', HOME)));
+  expect(units(run(done, 200), buildingAt(done, HOME)!.id, 'metal')).toBeGreaterThan(0);
+});
+
+test('land, water and crossing rules hold: a building that may not stand there connects nothing', () => {
+  const s = ownAll(base(['yard', WEST, { scrap: 100 }], ['yard', { q: -1, r: 1 }, { scrap: 1 }]));
+  const wet = connections(s, 'smelter', { q: -2, r: 1 });
+  expect(wet).toMatchObject({ preview: null, links: [], reason: 'Cannot stand on Water' });
+  expect(reasonFor(s, place('smelter', { q: -2, r: 1 }))).toBe('Cannot stand on Water');
+  const crossed = link(base(['yard', WEST, { scrap: 100 }], ['yard', EAST, { scrap: 1 }]), 1, 2);
+  expect(reasonFor(crossed, place('smelter', HOME))).toBe('Unlink Storage Yard (-1,0) → Storage Yard (1,0) first');
+  const small = base(['yard', WEST, { scrap: 100 }]);
+  expect(connections(small, 'smelter', { q: 3, r: 0 }).reason).toBe('Claim this hex first');
+});
+
+test('the first suggestion is the rotation with the most corridors', () => {
+  const s = crowd();
+  const build = { type: 'build', kind: 'smelter', hex: HOME } as const;
+  const best = bestRotation(s, build);
+  const counts = [0, 1, 2, 3, 4, 5].map((facing) => autoConnect(s, { ...build, facing }).links.length);
+  expect(counts[best]).toBe(Math.max(...counts));
+});
+
+test('an Extractor gets one corridor out by itself, to a building that uses Scrap before storage', () => {
+  // The yard comes first around the hex, but the Grinder uses the goods.
+  const s = base(['yard', { q: 1, r: -1 }, { scrap: 9 }], ['hub', { q: 0, r: 1 }], ['smelter', HOME]);
+  const { links, skipped } = connections(s, 'extractor', EAST);
+  const reason = 'One corridor out of a Salvage Extractor is the default. Link more yourself';
+  expect(links.map((l) => l.order.to)).toEqual([3]);
+  expect(skipped).toEqual([{ neighbor: 1, reason }, { neighbor: 2, reason }]);
+  // If the Grinder has its OUT side there, storage gets it instead.
+  expect(connections(turned(s, 3, 3), 'extractor', EAST).links.map((l) => l.order.to)).toEqual([1]);
+});
+
+test('a building placed beside an Extractor leaves it alone once it gives somewhere, but the player may link more', () => {
+  const s = base(['extractor', EAST], ['yard', { q: 1, r: -1 }, { scrap: 50 }]);
+  expect(connections(s, 'smelter', HOME, 0).links.map((l) => l.order.from)).toEqual([1, 2]);
+  const ordered = play(s, { type: 'link', from: 1, to: 2 });
+  for (const busy of [ordered, settle(ordered)]) {
+    expect(connections(busy, 'smelter', HOME, 0)).toMatchObject({
+      links: [{ order: { from: 2 } }],
+      skipped: [{ neighbor: 1, reason: 'One corridor out of a Salvage Extractor is the default. Link more yourself' }],
+    });
+  }
+  const done = settle(play(settle(ordered), place('smelter', HOME, 0)));
+  play(done, { type: 'link', from: 1, to: buildingAt(done, HOME)!.id });
+});
+
+test('an Exploration Depot takes Components from a Grinder beside it, whichever is built last, and nothing else', () => {
+  const s = turned(base(['smelter', EAST], ['yard', WEST, { scrap: 100 }], ['hub', NORTH_WEST, { metal: 20 }], ['extractor', SOUTH_EAST]), 1, 0);
+  const { links, skipped } = connections(s, 'depot', HOME);
+  expect(links.map((l) => [l.order.from, l.goods])).toEqual([[1, ['metal']]]);
+  const reason = 'Goods there turn into EU for good. Link it yourself';
+  expect(skipped).toEqual([3, 2, 4].map((neighbor) => ({ neighbor, reason })));
+  // The Grinder has to give out on that side.
+  expect(connections(turned(s, 1, 3), 'depot', HOME).links).toEqual([]);
+  const grinder = connections(base(['depot', WEST]), 'smelter', HOME, 0);
+  expect(grinder.links.map((l) => [l.order.to, l.goods])).toEqual([[1, ['metal']]]);
+});

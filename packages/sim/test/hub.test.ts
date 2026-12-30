@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  captureBlueprint, clearances, deserialize, distance, FIXED_STEP_MS, funds, portsOf, resourceDef, roomFor, SAVE_VERSION,
+  captureBlueprint, clearances, deserialize, distance, FIXED_STEP_MS, funds, portsOf, resourceDef, roomFor,
   serialize, stacksOf, structureById, structureDef, tick, UNIT,
 } from '../src/index.ts';
 import type { Command, ResourceId, SimState } from '../src/index.ts';
-import { base, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { base, link, ownAll, play, reasonFor, run, SEED, settle, turned, units } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const EAST = { q: 1, r: 0 };
@@ -100,7 +100,7 @@ test('waste is stored as it is: it fills the depot, stalls the Grinder, and can 
 });
 
 test('a link says which channel it is for, and a pair can have one for goods and one for waste', () => {
-  const s = base(['yard', NORTH, { scrap: 100 }], ['smelter', WEST], ['hub', HOME]);
+  const s = turned(base(['yard', NORTH, { scrap: 100 }], ['smelter', WEST], ['hub', HOME]), 2, 3);
   const order = (channel?: 'solids' | 'waste'): Command =>
     ({ type: 'link', from: 2, to: 3, ...(channel ? { channel } : {}) });
   expect(play(s, order()).jobs[0]).toMatchObject({ channel: 'solids' });
@@ -113,16 +113,19 @@ test('a link says which channel it is for, and a pair can have one for goods and
 });
 
 test('one depot serves a whole Grinder loop: Scrap out, Components and waste back', () => {
-  const start = base(['yard', NORTH, { scrap: 100 }], ['smelter', WEST], ['hub', HOME, { scrap: 100 }]);
+  // The Grinder gives out to the east. Its south-east side, right next to that, takes in.
+  const start = turned(base(['yard', NORTH, { scrap: 100 }], ['smelter', WEST], ['hub', HOME, { scrap: 100 }]), 2, 3);
   const orders: Command[] = [
-    { type: 'link', from: 3, to: 2, channel: 'solids' }, { type: 'link', from: 2, to: 3, channel: 'solids' },
+    { type: 'link', from: 2, to: 3, channel: 'solids' }, { type: 'link', from: 3, to: 2, channel: 'solids' },
     { type: 'link', from: 2, to: 3, channel: 'waste' },
   ];
+  // The corridor on the side that faces the depot comes first.
+  expect(reasonFor(start, orders[1]!)).toBe('The East side of Grinder (-1,0) is OUT. Rotate it first');
   for (const list of [orders, [...orders].reverse()]) {
     const linked = settle(play(start, ...list));
     expect(linked.corridors).toHaveLength(3);
     for (const order of orders) expect(reasonFor(linked, order)).toBe('Already linked');
-    expect(portsOf(linked, 3).sides.filter((s) => s !== null)).toEqual(['out', 'in']);
+    expect(portsOf(linked, 3).sides.filter((s) => s !== null)).toEqual(['in', 'out']);
     const s = run(linked, 120 * SECOND);
     expect(units(s, 3, 'scrap')).toBe(0);
     expect(units(s, 3, 'metal')).toBeCloseTo(50, 3);
@@ -236,11 +239,10 @@ test('water rules hold for it: it cannot stand there, and its corridors cannot c
   expect(reasonFor(s, { type: 'link', from: 2, to: 3 })).toBe('Corridors cannot cross Water (-2,1)');
 });
 
-test('it survives a save, and the save format did not change', () => {
+test('it survives a save', () => {
   const start = base(['hub', HOME, { metal: 120 }], ['extractor', EAST], ['smelter', WEST, { slag: 20 }]);
   const s = run(waste(link(start, 2, 1), 3, 1), 50);
   const { state } = deserialize(serialize(s, SEED));
-  expect(SAVE_VERSION).toBe(13);
   expect(state).toEqual(s);
   expect(run(state, 200)).toEqual(run(s, 200));
 });

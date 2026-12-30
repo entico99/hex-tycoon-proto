@@ -2,10 +2,11 @@ import {
   applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, depositAt, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, stockItems, tapCommand, type Focus } from '../src/panel.ts';
+import { asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, shownState, stockItems, tapCommand, type Focus, type Mode } from '../src/panel.ts';
 
 const SEED = 7;
 const CORE_LINE = 'The base core lies here: up to 2.0 Power per s for buildings within 1 hex.';
+const AUTO_LINE = 'Sides: 0 IN, 0 OUT. Those on Auto set themselves when you link.';
 const at = (q: number, r: number): Focus => ({ ...NO_FOCUS, hex: { q, r } });
 const labels = (state: SimState, focus: Focus) =>
   describePanel(state, focus).view!.actions.map((a) => [a.label, a.enabled]);
@@ -13,6 +14,8 @@ const labels = (state: SimState, focus: Focus) =>
 const press = (state: SimState, focus: Focus, label: string): SimState => {
   const { view, intents } = describePanel(state, focus);
   const intent = intents.get(view!.actions.find((a) => a.label === label)!.id)!;
+  // A building opens the placing screen first. This confirms it as suggested.
+  if (intent.type === 'mode' && intent.mode?.type === 'place') return press(state, { ...focus, mode: intent.mode }, 'Build');
   if (intent.type === 'mode' || intent.type === 'ask-restart' || intent.type === 'restart') return expect.unreachable();
   const result = applyCommand(state, intent);
   return result.ok ? result.state : expect.unreachable(result.reason);
@@ -177,7 +180,8 @@ test('a planned building or upgrade leaves the buttons for the real one on', () 
   const spots = [[at(1, 0), 'Storage Yard'], [at(0, -1), 'Belt → Grinder (0,0)'], [{ ...NO_FOCUS, jobs: true }, 'Reforged tools']] as const;
   for (const [focus, label] of spots) {
     expect(labels(state, focus)).toContainEqual([label, true]);
-    expect(press(state, focus, label).jobs.map((j) => j.staged)).toEqual([false, true, true]);
+    // The yard also gets a corridor from the building beside it.
+    expect(press(state, focus, label).jobs.filter((j) => j.type !== 'link').map((j) => j.staged)).toEqual([false, true, true]);
   }
 });
 
@@ -314,14 +318,14 @@ test('a corridor says which good is refused, and why, at both of its ends', () =
 test('a yard shows the one good it stores, and can change once it is empty', () => {
   const state = factory([['yard', 0, 0]], []);
   expect(describePanel(state, at(0, -1)).view).toMatchObject({
-    lines: ['Stores only Scrap.', 'Scrap: 60.0 / 200'],
+    lines: ['Stores only Scrap.', 'Scrap: 60.0 / 200', AUTO_LINE],
     actions: expect.arrayContaining([
       expect.objectContaining({ label: 'Store Components', enabled: false, detail: 'Still holds 60 Scrap' }),
     ]),
   });
-  expect(describePanel(state, at(0, 0)).view!.lines).toEqual(['Stores one kind of goods: the first that arrives.', CORE_LINE]);
+  expect(describePanel(state, at(0, 0)).view!.lines).toEqual(['Stores one kind of goods: the first that arrives.', AUTO_LINE, CORE_LINE]);
   const metal = press(state, at(0, 0), 'Store Components');
-  expect(describePanel(metal, at(0, 0)).view!.lines).toEqual(['Stores only Components.', 'Components: 0.0 / 200', CORE_LINE]);
+  expect(describePanel(metal, at(0, 0)).view!.lines).toEqual(['Stores only Components.', 'Components: 0.0 / 200', AUTO_LINE, CORE_LINE]);
   expect(press(metal, at(0, 0), 'Clear the choice')).toEqual(state);
 });
 
@@ -448,10 +452,11 @@ test('a supply depot shows its slots as cells, its sides, and one link button pe
     ...Array(3).fill({ label: 'Empty', value: '', fill: 0 }),
   ]);
   expect(view.lines).toContain('Each slot holds one good: 50 Scrap, 100 Components or 50 Waste. 3 slots free.');
-  expect(view.lines).toContain('Sides: 0 IN, 0 OUT. They set themselves when you link.');
+  expect(view.lines).toContain(AUTO_LINE);
   expect(view.lines).toContain('To remove it, empty it first: 10.0 Waste left.');
   expect(view.actions).toMatchObject([
     { label: 'Link goods to…', enabled: true }, { label: 'Link Waste to…', enabled: true },
+    { label: 'Set sides…', enabled: true },
     { label: 'Move Supply Depot', enabled: false, detail: 'Must be empty first. Still holds 70 Scrap' },
     { label: 'Remove Supply Depot', enabled: false }, { label: 'Copy this block' },
   ]);
@@ -463,7 +468,7 @@ test('a supply depot shows its slots as cells, its sides, and one link button pe
 test('a link mode for one channel offers only buildings that take it, and orders that channel', () => {
   const start = createInitialState(SEED);
   const add = (id: number, kind: 'hub' | 'smelter' | 'processor', q: number, r: number) => newStructure(id, kind, { q, r });
-  const state = { ...start, nextId: 60, structures: [...start.structures, add(50, 'smelter', -1, 0), add(51, 'hub', 0, 0), add(52, 'processor', -1, 1)] };
+  const state = { ...start, nextId: 60, structures: [...start.structures, { ...add(50, 'smelter', -1, 0), facing: 2 }, add(51, 'hub', 0, 0), add(52, 'processor', -1, 1)] };
   expect(labels(state, at(-1, 0)).slice(0, 2)).toEqual([['Link Components to…', true], ['Link Waste to…', true]]);
   const waste = { type: 'link', from: 50, channel: 'waste' } as const;
   expect(modeTargets(state, waste)).toEqual(expect.arrayContaining([{ q: 0, r: 0 }, { q: -1, r: 1 }]));
@@ -495,4 +500,85 @@ test('a supply depot offers a corridor for waste only while it holds some', () =
   // A Grinder makes waste, so it can be linked before there is any.
   const grinder = { ...start, nextId: 60, structures: [...start.structures, newStructure(50, 'smelter', { q: 0, r: 0 })] };
   expect(button(grinder)).toMatchObject({ enabled: true });
+});
+
+// Placing a building with its corridors (D36), rotation (D33) and sides (D35)
+
+/** The mode that a button opens. */
+const open = (state: SimState, focus: Focus, label: string): Focus => {
+  const { view, intents } = describePanel(state, focus);
+  const intent = intents.get(view!.actions.find((a) => a.label.startsWith(label))!.id)!;
+  return intent.type === 'mode' ? { ...focus, mode: intent.mode } : expect.unreachable();
+};
+
+test('placing shows the ghost, its corridors and one price, and nothing is paid before Build', () => {
+  const start = createInitialState(SEED);
+  let focus = open(start, at(0, 0), 'Grinder');
+  const view = describePanel(start, focus).view!;
+  expect(view.title).toBe('Place Grinder');
+  expect(view.lines[0]).toMatch(/^← Storage Yard .*: Scrap$/);
+  expect(view.actions.map((a) => [a.label, a.detail])).toEqual([
+    ['Build', '31 Scrap in total'], ['Rotate', 'Turns by one side'], ['Auto-connect: on', 'Tap to switch off'],
+  ]);
+  const ghost = shownState(start, focus);
+  expect(ghost.jobs.map((j) => [j.type, j.staged])).toEqual([['build', true], ['link', true]]);
+  expect(start.jobs).toEqual([]);
+  expect(press(start, focus, 'Build').jobs.map((j) => j.type)).toEqual(['build', 'link']);
+
+  // Turned until its OUT sides face the yard: skipped, with the reason and without a charge.
+  for (let i = 0; i < 3; i++) focus = open(start, focus, 'Rotate');
+  const turned = describePanel(start, focus).view!;
+  expect(turned.lines[0]).toMatch(/^Not connected: Storage Yard .* side of Grinder \(0,0\) is OUT\. Rotate it first\.$/);
+  expect(turned.actions[0]!.detail).toBe('30 Scrap in total');
+  expect(shownState(start, focus).jobs).toHaveLength(1);
+
+  // Without corridors the way it stands does not matter.
+  for (let i = 0; i < 3; i++) focus = open(start, focus, 'Rotate');
+  focus = open(start, focus, 'Auto-connect');
+  expect(describePanel(start, focus).view!.actions[0]!.detail).toBe('30 Scrap in total');
+  expect(press(start, focus, 'Build').jobs).toHaveLength(1);
+});
+
+test('a ghost on a hex where it cannot stand says why and cannot be ordered', () => {
+  const state = createInitialState(SEED);
+  const mode: Mode = { type: 'place', kind: 'smelter', hex: { q: 0, r: -1 }, facing: 0, connect: true };
+  const { view } = describePanel(state, { ...at(0, -1), mode });
+  expect(view!.actions[0]).toMatchObject({ label: 'Build', enabled: false });
+  expect(view!.lines[0]).toBe(`${view!.actions[0]!.detail}.`);
+  expect(shownState(state, { ...at(0, -1), mode })).toBe(state);
+});
+
+test('Rotate turns a building as its corridors allow, and names the one that stops it', () => {
+  const linked = factory([['yard', 0, 0, { scrap: 50 }], ['smelter', -1, 0]], []);
+  const [yard, smelter] = [buildingAt(linked, { q: 0, r: 0 })!.id, buildingAt(linked, { q: -1, r: 0 })!.id];
+  const corridor = { id: 90, from: yard, to: smelter, tier: 0, paid: {}, flow: 0, status: 'idle', channel: 'solids' } as const;
+  const state: SimState = { ...linked, nextId: 100, corridors: [corridor] };
+  const rotate = (s: SimState) => describePanel(s, at(-1, 0)).view!.actions.find((a) => a.label === 'Rotate')!;
+  expect(describePanel(state, at(-1, 0)).view!.lines).toContain('Takes in: East, North-east, North-west.');
+  expect(rotate(state)).toMatchObject({
+    enabled: true, detail: 'Free. Skips a turn: Storage Yard (0,0) → Grinder (-1,0) would not fit its sides. Unlink it first',
+  });
+  const turned = press(state, at(-1, 0), 'Rotate');
+  expect(buildingAt(turned, { q: -1, r: 0 })!.facing).toBe(4);
+  expect(rotate(turned)).toMatchObject({ detail: 'Free' });
+});
+
+test('each side of storage steps through Auto, IN and OUT, and passes over what a corridor rules out', () => {
+  const linked = factory([['yard', 0, 0], ['extractor', 1, 0]], []);
+  const [yard, extractor] = [buildingAt(linked, { q: 0, r: 0 })!.id, buildingAt(linked, { q: 1, r: 0 })!.id];
+  const corridor = { id: 90, from: extractor, to: yard, tier: 0, paid: {}, flow: 0, status: 'idle', channel: 'solids' } as const;
+  let state: SimState = { ...linked, nextId: 100, corridors: [corridor] };
+  const focus = open(state, at(0, 0), 'Set sides');
+  expect(describePanel(state, focus).view!.title).toBe('Sides of Storage Yard');
+  expect(labels(state, focus)).toEqual([
+    ['East: Auto, now IN', true], ['North-east: Auto', true], ['North-west: Auto', true],
+    ['West: Auto', true], ['South-west: Auto', true], ['South-east: Auto', true],
+  ]);
+  state = press(press(state, focus, 'East: Auto, now IN'), focus, 'West: Auto');
+  state = press(state, focus, 'West: Forced IN');
+  expect(describePanel(state, focus).view!.actions).toMatchObject([
+    { label: 'East: Forced IN', detail: expect.stringMatching(/^Tap for Auto\. Not OUT: .* would not fit its sides\. Unlink it first$/) },
+    {}, {}, { label: 'West: Forced OUT', detail: 'Tap for Auto' }, {}, {},
+  ]);
+  expect(describePanel(state, at(0, 0)).view!.lines).toContain('Forced: East IN. West OUT.');
 });

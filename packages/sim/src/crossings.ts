@@ -41,7 +41,7 @@ export function groundInTheWay(map: GameMap, from: Axial, to: Axial): GroundBloc
 }
 
 /** Takes a corridor away with a full refund, and marks both of its ends. */
-function cut(state: SimState, corridor: Corridor): SimState {
+export function cut(state: SimState, corridor: Corridor): SimState {
   const ends = [corridor.from, corridor.to];
   return credit(
     {

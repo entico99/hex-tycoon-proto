@@ -38,6 +38,8 @@ export interface PanelView {
   readonly cells: readonly PanelCell[];
   readonly lines: readonly string[];
   readonly actions: readonly PanelAction[];
+  /** Buttons above the text, for screens where they are pressed again and again. */
+  readonly buttonsFirst?: boolean;
 }
 
 export interface StockItem {
@@ -202,6 +204,8 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
     setPanel(view) {
       panel.hidden = view === null;
       if (!view) return;
+      if (title.textContent !== view.title) panel.scrollTop = 0;
+      panel.classList.toggle('hud-buttons-first', view.buttonsFirst === true);
       setText(title, view.title);
       setCells(view.cells);
       setLines(lines, 'p', view.lines);

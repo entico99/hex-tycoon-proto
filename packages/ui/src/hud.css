@@ -113,6 +113,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+.hud-buttons-first {
+  display: flex;
+  flex-direction: column;
+}
+
+.hud-buttons-first .hud-lines {
+  order: 1;
+}
+
 .hud-lines p {
   margin: 4px 0;
   font-variant-numeric: tabular-nums;

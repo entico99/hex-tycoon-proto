@@ -4,6 +4,7 @@ import { neutralEcology } from './ecology.ts';
 import { FLEET } from './fleet.ts';
 import { add, distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
 import { mix32 } from './prng.ts';
+import { AUTO_SIDES, isStorage } from './ports.ts';
 import { entries, UNIT, type Amounts } from './resources.ts';
 import type { Bot, GameMap, MapChunk, SimState, Structure } from './state.ts';
 import { structureDef, type StructureKind } from './structures.ts';
@@ -76,6 +77,7 @@ export function newStructure(
   hex: Axial,
   units: Amounts = {},
   paid: Amounts = {},
+  facing = 0,
 ): Structure {
   const stock = Object.fromEntries(
     structureDef(kind).slots.map((s) => [s.resource, (units[s.resource] ?? 0) * UNIT]),
@@ -85,6 +87,7 @@ export function newStructure(
     : null;
   return {
     id, kind, hex, stock, paid, refuses: [], stores, cutOff: false,
+    facing, forced: isStorage(kind) ? AUTO_SIDES : [],
     status: 'idle', speed: 0, venting: false,
   };
 }
