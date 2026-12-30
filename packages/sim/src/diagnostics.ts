@@ -1,7 +1,7 @@
 import { isThrottled } from './power.ts';
 import { entries, RESOURCES, type ResourceId } from './resources.ts';
 import type { SimState, Structure } from './state.ts';
-import { structureDef } from './structures.ts';
+import { structureDef, workDef } from './structures.ts';
 
 /** What can hold a building up (D49). It can be more than one at once, such as a jam in a shortage. */
 export const BLOCKERS = ['unpowered', 'deficit', 'input', 'output', 'waste'] as const;
@@ -27,11 +27,11 @@ export interface GoodsTotal {
 }
 
 /** What all buildings make and use of each good. Goods that nothing works with are left out. */
-export function goodsTotals({ structures }: SimState): GoodsTotal[] {
+export function goodsTotals({ structures, techs }: SimState): GoodsTotal[] {
   const made = new Map<ResourceId, number>();
   const used = new Map<ResourceId, number>();
   for (const { kind, speed } of structures) {
-    const { recipe } = structureDef(kind);
+    const { recipe } = workDef(kind, techs);
     if (!recipe) continue;
     const add = (sums: Map<ResourceId, number>, id: ResourceId, rate: number) =>
       sums.set(id, (sums.get(id) ?? 0) + Math.floor((rate * speed) / 1000));

@@ -2,7 +2,8 @@ import { absorptionAt } from './ecology.ts';
 import { sharePower } from './power.ts';
 import { entries, UNIT, type Amounts, type ResourceId } from './resources.ts';
 import type { Structure, StructureStatus } from './state.ts';
-import { structureDef } from './structures.ts';
+import { workDef, type StructureDef } from './structures.ts';
+import type { TechId } from './techs.ts';
 
 type Stock = Partial<Record<ResourceId, number>>;
 
@@ -17,8 +18,7 @@ interface Plan {
 }
 
 /** Works out how far inputs and free room allow it to run. Packed structures only lose waste. */
-function planWork({ kind, stock: held }: Structure, dt: number, packed: boolean, ecology: number): Plan {
-  const { slots, recipe } = structureDef(kind);
+function planWork({ stock: held }: Structure, { slots, recipe }: StructureDef, dt: number, packed: boolean, ecology: number): Plan {
   const stock: Stock = { ...held };
 
   // Absorption comes first and is never zero, so waste always clears in the end (D11).
@@ -48,8 +48,7 @@ function planWork({ kind, stock: held }: Structure, dt: number, packed: boolean,
   return { stock, ms, status, venting };
 }
 
-function applyWork(structure: Structure, plan: Plan, ms: number, status: StructureStatus, dt: number): Structure {
-  const { recipe } = structureDef(structure.kind);
+function applyWork(structure: Structure, { recipe }: StructureDef, plan: Plan, ms: number, status: StructureStatus, dt: number): Structure {
   const stock = { ...plan.stock };
   const apply = (amounts: Amounts, sign: 1 | -1) => {
     for (const [id, rate] of entries(amounts)) stock[id] = stock[id]! + sign * rate * ms;
@@ -69,14 +68,16 @@ export function runProduction(
   packed: ReadonlySet<number>,
   /** Ecology of the hex a structure stands on. */
   ecologyOf: (structure: Structure) => number,
+  techs: readonly TechId[] = [],
 ): readonly Structure[] {
-  const plans = structures.map((s) => planWork(s, dt, packed.has(s.id), ecologyOf(s)));
+  const defs = structures.map((s) => workDef(s.kind, techs));
+  const plans = structures.map((s, i) => planWork(s, defs[i]!, dt, packed.has(s.id), ecologyOf(s)));
   const work = new Map(structures.map((s, i) => [s.id, plans[i]!.ms]));
   const shared = sharePower(structures.filter((s) => !packed.has(s.id)), work);
 
   return structures.map((s, i) => {
     const plan = plans[i]!;
-    const { power } = structureDef(s.kind);
+    const { power } = defs[i]!;
     let { ms, status } = plan;
     if (power && (power.makes || power.uses) && status !== 'packed') {
       ms = shared.get(s.id) ?? 0;
@@ -85,6 +86,6 @@ export function runProduction(
       // The tighter limit names the state, so a jam stays a jam in a shortage (D40).
       else if (ms < plan.ms && ms * dt <= plan.ms * plan.ms) status = 'short-power';
     }
-    return applyWork(s, plan, ms, status, dt);
+    return applyWork(s, defs[i]!, plan, ms, status, dt);
   });
 }

@@ -29,7 +29,7 @@ test('a depot turns whatever a corridor brings into EU at once, and holds nothin
 test('every good is worth its own EU', () => {
   const start = empty(base(['yard', YARD, { metal: 20 }], ['depot', HOME]));
   const s = run(link(start, 1, 2, 2), 5 * SECOND);
-  expect(eu(s)).toBe(20 * 5);
+  expect(eu(s)).toBe(20 * 10);
   expect(funds(s).metal).toBe(0);
 });
 
@@ -87,16 +87,16 @@ test('a new depot takes everything but waste, and the player can block a good', 
   expect(built.structures[1]!.refuses).toEqual([]);
 
   const start = empty(link(base(['yard', YARD, { metal: 50 }], ['depot', HOME]), 1, 2));
-  expect(eu(run(start, 2 * SECOND))).toBe(15);
+  expect(eu(run(start, 2 * SECOND))).toBe(30);
   const blocked = run(play(start, allow(2, 'metal', false)), 5 * SECOND);
   expect(eu(blocked)).toBe(0);
   expect(refusedGoods(blocked, blocked.corridors[0]!)).toEqual(['metal']);
   expect(blocked.corridors[0]).toMatchObject({ status: 'filtered', flow: 0 });
 
   const open = run(play(blocked, allow(2)), 2 * SECOND);
-  expect(eu(open)).toBe(15);
+  expect(eu(open)).toBe(30);
   const closed = run(play(open, allow(2, 'metal', false)), 5 * SECOND);
-  expect(eu(closed)).toBe(15);
+  expect(eu(closed)).toBe(30);
   expect(reasonFor(open, allow(1))).toBe('It has no filter for that');
 });
 

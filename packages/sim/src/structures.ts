@@ -1,5 +1,5 @@
 import { EU_VALUES } from './eu.ts';
-import { RESOURCES, type Amounts, type ResourceId } from './resources.ts';
+import { RESOURCES, scaleAmounts, type Amounts, type ResourceId } from './resources.ts';
 import type { TechId } from './techs.ts';
 import type { TerrainId } from './terrain.ts';
 
@@ -251,3 +251,49 @@ export const isStructureKind = (id: unknown): id is StructureKind =>
   typeof id === 'string' && byId.has(id);
 
 export const structureDef = (kind: StructureKind) => byId.get(kind)!;
+
+/** What research changes about buildings, in whole percent of the numbers above (D51). */
+interface Improvement {
+  readonly tech: TechId;
+  /** The building whose whole recipe runs faster. */
+  readonly recipe?: { readonly kind: StructureKind; readonly percent: number };
+  /** How fast every building loses waste by itself (D11). */
+  readonly absorption?: number;
+}
+
+export const IMPROVEMENTS: readonly Improvement[] = [
+  { tech: 'better-processing', recipe: { kind: 'processor', percent: 400 } },
+  { tech: 'better-venting', absorption: 150 },
+  { tech: 'high-flow-recycling', recipe: { kind: 'recycler', percent: 200 } },
+];
+
+const absorbs = (kind: StructureKind) => structureDef(kind).slots.some((s) => s.absorption);
+
+/** Research that changes this kind of building. */
+export const improvementsOf = (kind: StructureKind): readonly TechId[] =>
+  IMPROVEMENTS.filter((i) => i.recipe?.kind === kind || (i.absorption && absorbs(kind))).map((i) => i.tech);
+
+const improved = new Map<string, StructureDef>();
+
+/** A building's data with what was researched. Its rates come from here, never from `structureDef` (D51). */
+export function workDef(kind: StructureKind, techs: readonly TechId[]): StructureDef {
+  const active = IMPROVEMENTS.filter((i) => techs.includes(i.tech) && improvementsOf(kind).includes(i.tech));
+  if (active.length === 0) return structureDef(kind);
+  const key = [kind, ...active.map((i) => i.tech)].join();
+  let def = improved.get(key);
+  if (!def) {
+    def = structureDef(kind);
+    for (const { recipe, absorption } of active) {
+      const faster = (amounts: Amounts) => scaleAmounts(amounts, recipe!.percent / 100);
+      def = {
+        ...def,
+        ...(recipe && def.recipe ? { recipe: { consumes: faster(def.recipe.consumes), produces: faster(def.recipe.produces) } } : {}),
+        ...(absorption ? {
+          slots: def.slots.map((s) => (s.absorption ? { ...s, absorption: (s.absorption * absorption) / 100 } : s)),
+        } : {}),
+      };
+    }
+    improved.set(key, def);
+  }
+  return def;
+}
