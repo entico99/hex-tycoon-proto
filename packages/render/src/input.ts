@@ -4,12 +4,16 @@ export interface CameraInput {
   onPan(dx: number, dy: number): void;
   onZoom(anchor: Point, factor: number): void;
   onTap(point: Point): void;
+  /** Where the mouse is while no button is down, or null once it left or drags. Touch never hovers. */
+  onHover(point: Point | null): void;
+  /** Right click. */
+  onCancel(): void;
 }
 
 /** A press that moves less than this many pixels is a tap, not a drag. */
 const TAP_SLOP = 8;
 
-/** One-finger or mouse drag pans, two fingers pan and pinch, the wheel zooms, a short press taps. */
+/** The left or middle button or one finger pans, two fingers pan and pinch, the wheel zooms, a short press taps. */
 export function attachCameraInput(element: HTMLElement, input: CameraInput): () => void {
   const pointers = new Map<number, Point>();
   /** Where a press began, while it can still become a tap. */
@@ -31,14 +35,17 @@ export function attachCameraInput(element: HTMLElement, input: CameraInput): () 
   };
 
   element.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || pointers.size >= 2) return;
+    if (e.button > 1 || pointers.size >= 2) return;
     element.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, local(e));
-    tap = pointers.size === 1 ? local(e) : undefined;
+    tap = pointers.size === 1 && e.button === 0 ? local(e) : undefined;
   }, { signal });
 
   element.addEventListener('pointermove', (e) => {
-    if (!pointers.has(e.pointerId)) return;
+    if (!pointers.has(e.pointerId)) {
+      if (e.pointerType !== 'touch') input.onHover(local(e));
+      return;
+    }
     const before = gesture();
     pointers.set(e.pointerId, local(e));
     const after = gesture();
@@ -46,6 +53,7 @@ export function attachCameraInput(element: HTMLElement, input: CameraInput): () 
     if (tap) {
       if (Math.hypot(after.x - tap.x, after.y - tap.y) < TAP_SLOP) return;
       // Now it is a drag. Catch up with the distance it already covered.
+      input.onHover(null);
       input.onPan(after.x - tap.x, after.y - tap.y);
       tap = undefined;
       return;
@@ -62,6 +70,16 @@ export function attachCameraInput(element: HTMLElement, input: CameraInput): () 
     const point = pointers.has(e.pointerId) ? tap : undefined;
     release(e);
     if (point) input.onTap(point);
+  }, { signal });
+  element.addEventListener('pointerleave', () => input.onHover(null), { signal });
+  // The middle button would start the scrolling of the browser.
+  element.addEventListener('mousedown', (e) => {
+    if (e.button === 1) e.preventDefault();
+  }, { signal });
+  element.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    tap = undefined; // Ctrl and click on a Mac is a right click too
+    input.onCancel();
   }, { signal });
   element.addEventListener('pointercancel', release, { signal });
   element.addEventListener('lostpointercapture', release, { signal });

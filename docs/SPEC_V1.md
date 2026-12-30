@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D43 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D44 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -402,6 +402,17 @@ Marcin decided this on 2026-12-30. It changes D30 and D40.
 - The ring covers only hexes that are explored. More of it shows as the fog lifts. Nothing can stand in the fog, so this is only about what the map shows.
 - Its ring joins those of the core, pylons and other Focuses by wire where they can meet, as D25 says for pylons.
 - It still comes with the Power Network and costs the same.
+
+### D44. Mouse and keyboard
+
+Step 1 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule. The keys and the details are Claude's choice.
+
+- **Hover** shows a tooltip: what stands on a hex and how it runs, what land costs, or why a click there would be refused. All of it comes from the sim, by a dry run where needed.
+- **The build bar** lists every building with its key and price. A building picked there follows the mouse as a ghost and turns by itself to get the most corridors, until the player turns it. A click builds it, and the ghost stays for the next one.
+- A building opened from a hex works as before: its ghost stays put. A click on the ghost builds it, one elsewhere takes it there.
+- Keys: 1 to 9, 0 and - pick a building, R and Shift+R rotate, Esc or right click goes back, C claims, WASD or arrows move the map, Q and E zoom. The middle button drags the map too.
+- R turns the ghost, or else the building or piece under the mouse. It passes over rotations that a corridor rules out, like the button.
+- Hover and ghosts of buildings are drawn on a canvas above the map, so moving them never redraws it.
 
 ## Rules and numbers
 

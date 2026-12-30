@@ -1,0 +1,81 @@
+import { applyCommand, buildingAt, createInitialState, tick, UNIT, type Command, type SimState } from '@hex/sim';
+import { expect, test } from 'vitest';
+import { describeHover } from '../src/hover.ts';
+import { buildItems, describePanel, moveGhost, NO_FOCUS, placeMode, rotateAt, tapMode, type Mode } from '../src/panel.ts';
+
+const SEED = 7;
+const START = createInitialState(SEED);
+const [HOME, FIELD, YARD] = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: -1 }];
+
+function order(state: SimState, command: Command): SimState {
+  const result = applyCommand(state, command);
+  return result.ok ? result.state : expect.unreachable(result.reason);
+}
+const run = (state: SimState, ticks: number) => {
+  for (let i = 0; i < ticks; i++) state = tick(state, 100, SEED);
+  return state;
+};
+const lines = (state: SimState, hex = HOME, mode: Mode | null = null) => describeHover(state, mode, hex).tooltip?.lines;
+
+test('the tooltip tells what stands on a hex, and what land costs', () => {
+  expect(describeHover(START, null, YARD).tooltip).toMatchObject({ title: 'Storage Yard', lines: ['60.0 Scrap'] });
+  expect(lines(START)).toEqual(['Your land']);
+  expect(lines(START, { q: 2, r: 0 })![0]).toMatch(/^Costs \d+ EU\. Missing: \d+ EU$/);
+  const rich = { ...START, expansion: { ...START.expansion, bankedEu: 500 * UNIT } };
+  expect(lines(rich, { q: 2, r: 0 })![0]).toMatch(/^Can be claimed for \d+ EU$/);
+  expect(describeHover(START, null, { q: 5, r: 0 }).tooltip!.title).toBe('Unexplored');
+  expect(describeHover(START, null, { q: 99, r: 0 })).toEqual({ tooltip: null, refused: false });
+});
+
+test('a running building shows its state and its corridors', () => {
+  const state = run(order(START, { type: 'place', kind: 'extractor', hex: { q: 1, r: -1 }, facing: 0, connect: true }), 100);
+  expect(lines(state, { q: 1, r: -1 })![0]).toMatch(/^Running.*\(\d+% speed\)$/);
+  expect(lines(state, { q: 1, r: -1 })!.some((l) => l.startsWith('→ Storage Yard (0,-1): Haul'))).toBe(true);
+});
+
+test('while placing, the reason why a click would be refused shows, and nothing where it fits', () => {
+  const mode = { ...placeMode(START, 'extractor', FIELD, false), follows: true as const };
+  expect(describeHover(START, mode, FIELD)).toEqual({ tooltip: null, refused: false });
+  const onYard = moveGhost(START, mode, YARD, false);
+  expect(describeHover(START, onYard, YARD)).toMatchObject({ refused: true, tooltip: { title: 'Not here' } });
+});
+
+test('a click on the ghost builds it, one elsewhere takes it there', () => {
+  const mode = placeMode(START, 'extractor', FIELD, false);
+  expect(tapMode(START, mode, { q: 0, r: 1 })).toMatchObject({ type: 'mode', mode: { hex: { q: 0, r: 1 } } });
+  const tap = tapMode(START, mode, FIELD);
+  if (tap.type !== 'command') return expect.unreachable();
+  expect(order(START, tap.command).jobs).toMatchObject([{ type: 'build', kind: 'extractor', hex: FIELD }]);
+});
+
+test('a ghost from the build bar has no Build button, which the mouse could not reach without moving it', () => {
+  const mode = { ...placeMode(START, 'smelter', HOME, false), follows: true as const };
+  const labels = (m: Mode) => describePanel(START, { ...NO_FOCUS, mode: m }).view!.actions.map((a) => a.label);
+  expect(labels(mode)).toEqual(['Rotate', 'Auto-connect: on']);
+  expect(labels(placeMode(START, 'smelter', HOME, false))[0]).toBe('Build');
+});
+
+test('once the player turned the ghost, it keeps its rotation on the way', () => {
+  const mode = { ...placeMode(START, 'smelter', HOME, false), follows: true as const };
+  const turned = rotateAt(START, mode, null, -1);
+  if (turned.type !== 'mode' || turned.mode.type !== 'place') return expect.unreachable();
+  expect(turned.mode.facing).toBe((mode.facing + 5) % 6);
+  expect(moveGhost(START, turned.mode, { q: -1, r: 0 }, false).facing).toBe(turned.mode.facing);
+});
+
+test('the rotate key turns the building under the mouse both ways, and leaves the rest alone', () => {
+  const state = run(order(START, { type: 'build', kind: 'smelter', hex: HOME, facing: 0 }), 200);
+  const facing = (way: 1 | -1) => {
+    const turn = rotateAt(state, null, HOME, way);
+    return turn.type === 'command' ? buildingAt(order(state, turn.command), HOME)!.facing : undefined;
+  };
+  expect([facing(1), facing(-1)]).toEqual([1, 5]);
+  expect(rotateAt(state, null, { q: -1, r: 0 }, 1)).toEqual({ type: 'none' });
+});
+
+test('the build bar has a key for every building, and says what is still locked', () => {
+  const items = buildItems(START, null);
+  expect(items.every((i) => i.key !== '')).toBe(true);
+  expect(items[0]).toMatchObject({ key: '1', label: 'Salvage Extractor', detail: 'Free', enabled: true });
+  expect(items.find((i) => i.id === 'focus')).toMatchObject({ enabled: false, detail: 'Needs Power Network: claim 5 more hexes' });
+});
