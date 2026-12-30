@@ -1,14 +1,13 @@
 import { CHANNELS } from './channels.ts';
 import { CORRIDOR_TIERS } from './corridors.ts';
 import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
-import { resolveCrossings } from './crossings.ts';
-import { resolveSides } from './resolve.ts';
+import { dropLongOrders, layLongLinks, resolveSides } from './resolve.ts';
 import { isStorage } from './ports.ts';
 import { ECOLOGY, type EcologyField } from './ecology.ts';
 import { FLEET, JOB_TICK_MS, TOOL_TIERS } from './fleet.ts';
 import { distance, type Axial } from './hex.ts';
 import { credit } from './economy.ts';
-import { openBays, pruneJobs } from './jobs.ts';
+import { joinUp, pruneJobs } from './jobs.ts';
 import { isResourceId, sumAmounts, type Amounts } from './resources.ts';
 import type {
   CorridorStatus, GameMap, JobType, SimState, StructureStatus,
@@ -19,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 16;
+export const SAVE_VERSION = 17;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -393,6 +392,24 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     const jobs = state['jobs'].map(freed);
     return { ...save, owed: sumAmounts(...owed), state: { ...state, corridors, bots, jobs } };
   },
+  // Adds the pieces of longer corridors (D42). `deserialize` then lays them where long links were. A
+  // Crystal Focus has a ring of its own now, so it is never without a grid.
+  16: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['corridors'], isObject) || !isListOf(state['structures'], isObject)) {
+      throw new SaveError(DAMAGED);
+    }
+    return {
+      ...save,
+      state: {
+        ...state,
+        pieces: [],
+        structures: state['structures'].map((s) => (s['status'] === 'not-connected' ? { ...s, status: 'idle' } : s)),
+        corridors: state['corridors'].map((c) => ({ ...c, pieces: [] })),
+      },
+    };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -463,16 +480,15 @@ export function deserialize(json: string): SaveFile {
   let { state: loaded } = save;
   // Before version 16 corridors had a price. All of it comes back here, once: the next save is a new one (D41).
   if (version < 16) loaded = credit(loaded, (save['owed'] ?? {}) as Amounts);
+  // Before version 17 a link could join buildings apart from each other (D42).
+  if (version < 17) loaded = dropLongOrders(loaded);
   // Before version 13 a pump could be ordered anywhere. What was paid for such an order comes back.
   if (version < 13) loaded = pruneJobs(loaded);
-  // Before version 8 a corridor could run through a building (D24).
-  if (version < 8) {
-    const { state: clear, cut } = resolveCrossings(loaded);
-    if (cut > 0) loaded = pruneJobs(clear);
-  }
   // Before version 14 buildings had no fixed sides (D33). This runs once: the next save is a new one.
   if (version < 14) loaded = resolveSides(loaded);
-  return { format, version: SAVE_VERSION, seed: world, state: openBays(loaded) };
+  // Links side by side come first, so that they do not hide the warning of one that is cut.
+  if (version < 17) loaded = layLongLinks(joinUp(loaded));
+  return { format, version: SAVE_VERSION, seed: world, state: joinUp(loaded) };
 }
 
 /** The last two arguments exist so tests can exercise migrations before one ships. */
@@ -497,7 +513,7 @@ export function migrate(
 
 const STRUCTURE_STATUS: Readonly<Record<StructureStatus, true>> = {
   idle: true, packed: true, running: true, 'short-input': true, 'output-full': true, 'waste-full': true,
-  'off-grid': true, 'not-connected': true, 'short-power': true, 'spare-power': true,
+  'off-grid': true, 'short-power': true, 'spare-power': true,
 };
 const CORRIDOR_STATUS: Readonly<Record<CorridorStatus, true>> = {
   idle: true, flowing: true, limited: true, blocked: true, filtered: true,
@@ -513,6 +529,7 @@ const JOB_FIELDS: Readonly<
   signal: (job, is) => is.hex(job['hex']),
   claim: (job, is) => is.hex(job['hex']),
   build: (job, is) => is.hex(job['hex']) && isStructureKind(job['kind']) && isSide(job['facing']),
+  lay: ({ hex, in: takes, out, channel }, is) => is.hex(hex) && isBend(takes, out) && isChannel(channel),
   relocate: (job, is) => is.hex(job['hex']) && is.structure(job['structure']),
   link: ({ from, to, channel }, is) => is.site(from) && is.site(to) && isChannel(channel),
   upgrade: (job, is) => is.corridor(job['corridor']),
@@ -527,10 +544,14 @@ const isGoodFor = (kind: StructureKind, good: unknown): boolean => {
 
 const isSide = (value: unknown): boolean => isCount(value) && value < 6;
 
+const isBend = (takes: unknown, out: unknown): boolean => isSide(takes) && isSide(out) && takes !== out;
+
 /** One entry per side for storage, and none for other buildings. */
 const isForced = (kind: StructureKind, sides: unknown): boolean =>
   Array.isArray(sides) && sides.length === (isStorage(kind) ? 6 : 0) &&
   sides.every((way) => way === null || way === 'in' || way === 'out');
+
+const isTier = (value: unknown): boolean => isCount(value) && value < CORRIDOR_TIERS.length;
 
 const isChannel = (value: unknown): boolean => CHANNELS.some(({ id }) => id === value);
 
@@ -540,13 +561,14 @@ function assertSave(save: Json): asserts save is Json & SaveFile {
 
 function isState(state: unknown): state is SimState {
   if (!isObject(state)) return false;
-  const { map, structures, corridors, bots, jobs, tooling, expansion, nextId, techs } = state;
+  const { map, structures, pieces, corridors, bots, jobs, tooling, expansion, nextId, techs } = state;
   if (!isCount(state['tick']) || !isCount(state['elapsedMs']) || !isCount(nextId)) return false;
   if (!isMap(map) || !isEcology(state['ecology'], map)) return false;
 
   const isHex = (hex: unknown): hex is Axial =>
     isAxial(hex) && inMap(map, hex);
   const structureIds = new Set<unknown>();
+  const pieceIds = new Set<unknown>();
   const corridorIds = new Set<unknown>();
   const taken = new Set<number>();
   /** Ids are unique and below nextId, so a new one can never collide. */
@@ -571,6 +593,13 @@ function isState(state: unknown): state is SimState {
         isSide(s['facing']) && isForced(s['kind'], s['forced'])
       );
     }) &&
+    Array.isArray(pieces) &&
+    pieces.every((p: unknown) => {
+      if (!isObject(p) || !isNewId(p['id'])) return false;
+      pieceIds.add(p['id']);
+      const { hex, in: takes, out, channel, tier } = p;
+      return isHex(hex) && isBend(takes, out) && isChannel(channel) && isTier(tier);
+    }) &&
     Array.isArray(corridors) &&
     corridors.every((c: unknown) => {
       if (!isObject(c) || !isNewId(c['id'])) return false;
@@ -578,7 +607,7 @@ function isState(state: unknown): state is SimState {
       const { from, to, channel, tier } = c;
       return (
         structureIds.has(from) && structureIds.has(to) && isChannel(channel) &&
-        isCount(tier) && tier < CORRIDOR_TIERS.length &&
+        isTier(tier) && Array.isArray(c['pieces']) && c['pieces'].every((p: unknown) => pieceIds.has(p)) &&
         isCount(c['flow']) && isKey(CORRIDOR_STATUS, c['status'])
       );
     }) &&

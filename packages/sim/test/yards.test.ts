@@ -9,7 +9,6 @@ const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
 const EAST = { q: 1, r: 0 };
 const WEST = { q: -1, r: 0 };
-const SOUTH = { q: 0, r: 1 };
 const SECOND = 10;
 
 const assign = (structure: number, resource: ResourceId | null): Command => ({ type: 'assign', structure, resource });
@@ -74,7 +73,7 @@ test('the 30 scrap reserve never holds up waste clearing or a stalled base', () 
   // Below the reserve, with a full smelter: free buildings and corridors still start.
   const start = banked(base(['yard', YARD, { scrap: 3 }], ['smelter', WEST, { scrap: 20, slag: 30 }]), 0);
   const s = settle(play(
-    start, { type: 'build', kind: 'processor', hex: SOUTH }, { type: 'link', from: 2, to: 3 },
+    start, { type: 'build', kind: 'processor', hex: { q: -1, r: 1 } }, { type: 'link', from: 2, to: 3 },
   ));
   expect(funds(s).scrap).toBe(3 * UNIT);
   expect(units(run(s, 60 * SECOND), 3, 'slag')).toBeGreaterThan(0);

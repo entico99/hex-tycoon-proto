@@ -21,7 +21,7 @@ test('the whole loop from the first 60 Scrap: extract, grind, convert, spend to 
   let s = play(
     createInitialState(SEED),
     build('extractor', SCRAP), // 2
-    build('smelter', FREE), // 3
+    { type: 'build', kind: 'smelter', hex: HOME, facing: 0 }, // 3
     { type: 'link', from: 2, to: 3 },
     build('depot', { q: -1, r: 1 }), // 5
     { type: 'link', from: 3, to: 5 },
@@ -89,9 +89,9 @@ test('a hex holds one building', () => {
   expect(reasonFor(s, build('processor', HOME))).toBe('This hex is taken');
 });
 
-test('link: one channel, no duplicates, and no price at any length', () => {
+test('link: one channel, no duplicates, and no price', () => {
   const s = base(
-    ['yard', YARD, { scrap: 50 }], ['extractor', SCRAP], ['smelter', FREE],
+    ['yard', YARD, { scrap: 50 }], ['extractor', SCRAP], ['smelter', HOME],
   );
   const ordered = play(s, { type: 'link', from: 2, to: 3 });
   expect(reasonFor(ordered, { type: 'link', from: 3, to: 2 })).toMatch(/takes nothing/);

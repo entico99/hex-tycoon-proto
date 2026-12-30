@@ -2,11 +2,13 @@ import { blockedByGoods, storesOneGood } from './accepts.ts';
 import type { Blueprint } from './blueprint.ts';
 import { autoConnect } from './connect.ts';
 import { credit, isBank } from './economy.ts';
-import { add, type Axial } from './hex.ts';
+import type { ChannelId } from './channels.ts';
+import { add, distance, equals, type Axial } from './hex.ts';
 import {
-  blockedByWaste, cancelJob, checkSides, isCovered, moveToFront, openBays, openJobs, orderedJobs, payForJob,
-  priceReason, pruneJobs, quoteJob, sumQuotes, type Quote,
+  blockedByWaste, cancelJob, checkLine, checkSides, isCovered, joinUp, linesOf, moveToFront, openJobs, orderedJobs, payForJob,
+  priceReason, pruneJobs, quoteJob, siteById, sumQuotes, type Quote,
 } from './jobs.ts';
+import { hexAfter, oppositeSide, sideToward } from './lines.ts';
 import { addJob, checkAll, type JobOrder } from './orders.ts';
 import { canRotate, isStorage } from './ports.ts';
 import { sumAmounts, type ResourceId } from './resources.ts';
@@ -33,6 +35,28 @@ export type Command =
       readonly connect: boolean;
       readonly staged?: boolean;
     }
+  /**
+   * Orders a line of pieces, all or nothing (D42). It starts at a building, or goes on from a piece
+   * that lies there. The last piece gives to `end`, or straight on without one.
+   */
+  | {
+      readonly type: 'line';
+      readonly from: number;
+      readonly hexes: readonly Axial[];
+      readonly end: Axial | null;
+      readonly channel: ChannelId;
+      readonly staged?: boolean;
+    }
+  /** Turns a piece, or changes its shape or cargo, at once and for free (D42). */
+  | {
+      readonly type: 'reshape';
+      readonly piece: number;
+      readonly in: number;
+      readonly out: number;
+      readonly channel: ChannelId;
+    }
+  /** Takes pieces away, at once (D42). */
+  | { readonly type: 'lift'; readonly pieces: readonly number[] }
   /** Turns a building, at once and for free (D33). */
   | { readonly type: 'rotate'; readonly structure: number; readonly facing: number }
   /** Forces a side of storage to IN or OUT, or gives it back to Auto with null (D35). */
@@ -42,6 +66,7 @@ export type Command =
   /** Drops everything that is staged. */
   | { readonly type: 'discard' }
   | { readonly type: 'cancel' | 'prioritize'; readonly job: number }
+  /** Stops a flow. It takes the pieces of the corridor away, if it has any. */
   | { readonly type: 'unlink'; readonly corridor: number }
   | { readonly type: 'remove'; readonly structure: number }
   /** Lets a depot take a good, or not. At once, without a bot. */
@@ -102,17 +127,19 @@ const HANDLERS: Handlers = {
   build: order,
   relocate: order,
   link: order,
+  lay: order,
   upgrade: order,
   retool: order,
 
   stamp(state, { blueprint, hex, staged = false }) {
-    if (blueprint.structures.length === 0) return refuse('The blueprint is empty');
+    if (blueprint.structures.length + blueprint.pieces.length === 0) return refuse('The blueprint is empty');
     const ids: number[] = [];
     return orderAll(state, [
       ...blueprint.structures.map((s, i) => (): JobOrder => {
         ids.push(state.nextId + i);
         return { type: 'build', kind: s.kind, hex: add(hex, s.hex), facing: s.facing ?? 0, staged };
       }),
+      ...blueprint.pieces.map((p) => (): JobOrder => ({ type: 'lay', ...p, hex: add(hex, p.hex), staged })),
       ...blueprint.links.map((l) => (): JobOrder => ({
         type: 'link', ...l, from: ids[l.from]!, to: ids[l.to]!, staged,
       })),
@@ -123,6 +150,53 @@ const HANDLERS: Handlers = {
     const build = { type: 'build', kind, hex, facing, staged } as const;
     const { links } = connect ? autoConnect(state, build) : { links: [] };
     return orderAll(state, [build, ...links.map(({ order }) => order)].map((o) => () => o));
+  },
+
+  line(state, { from, hexes, end, channel, staged = false }) {
+    const others = staged ? openJobs(state) : orderedJobs(state);
+    const piece = state.pieces.find((p) => p.id === from);
+    const start = piece?.hex ?? siteById(state, from, others)?.hex;
+    if (!start) return refuse('That start is gone');
+    const way = [start, ...hexes, ...(end ? [end] : [])];
+    if (way.length < 2) return refuse('Pick a hex for it');
+    if (way.some((hex, i) => i > 0 && distance(hex, way[i - 1]!) !== 1)) return refuse('Each piece must touch the one before it');
+    if (piece) {
+      const out = sideToward(piece.hex, way[1]!);
+      if (out === piece.in) return refuse('Goods come in on that side');
+      if (piece.channel !== channel) return refuse('One corridor carries one kind of goods');
+      if (out !== piece.out) {
+        // Turning a piece that lies there takes effect at once, so a plan cannot do it.
+        if (staged) return refuse('Turn that piece first');
+        state = { ...state, pieces: state.pieces.map((p) => (p === piece ? { ...p, out } : p)) };
+      }
+    }
+    const firstId = state.nextId;
+    const result = orderAll(state, hexes.map((hex, i) => () => {
+      const takes = sideToward(hex, way[i]!);
+      const next = way[i + 2];
+      return { type: 'lay', hex, in: takes, out: next ? sideToward(hex, next) : oppositeSide(takes), channel, staged };
+    }));
+    if (!result.ok) return result;
+    const jobs = staged ? openJobs(result.state) : orderedJobs(result.state);
+    const line = linesOf(result.state, jobs).find((l) => l.pieces.some((p) => p.id === (hexes.length > 0 ? firstId : from)))!;
+    const last = line.pieces.at(-1)!;
+    const reason = checkLine(result.state, line, jobs, end !== null);
+    if (reason) return refuse(reason);
+    return end && line.to === null && equals(hexAfter(last), end) ? refuse('Nothing there takes these goods in on that side') : result;
+  },
+
+  reshape(state, { piece: id, in: takes, out, channel }) {
+    const piece = state.pieces.find((p) => p.id === id);
+    if (!piece) return refuse('That piece is gone');
+    const isSide = (side: number) => Number.isInteger(side) && side >= 0 && side <= 5;
+    if (!isSide(takes) || !isSide(out) || takes === out) return refuse('IN and OUT need two different sides');
+    if (piece.in === takes && piece.out === out && piece.channel === channel) return refuse('It lies that way already');
+    return ok({ ...state, pieces: state.pieces.map((p) => (p === piece ? { ...p, in: takes, out, channel } : p)) });
+  },
+
+  lift(state, { pieces: ids }) {
+    const pieces = state.pieces.filter((p) => !ids.includes(p.id));
+    return pieces.length === state.pieces.length ? refuse('Those pieces are gone') : ok({ ...state, pieces });
   },
 
   rotate(state, { structure: id, facing }) {
@@ -187,7 +261,8 @@ const HANDLERS: Handlers = {
     const corridor = state.corridors.find((c) => c.id === id);
     if (!corridor) return refuse('That corridor is gone');
     const corridors = state.corridors.filter((c) => c !== corridor);
-    return ok(pruneJobs({ ...state, corridors }));
+    const pieces = state.pieces.filter((p) => !corridor.pieces.includes(p.id));
+    return ok(pruneJobs({ ...state, corridors, pieces }));
   },
 
   filter(state, { structure: id, resource, allow }) {
@@ -236,5 +311,5 @@ const HANDLERS: Handlers = {
 export function applyCommand(state: SimState, command: Command): CommandResult {
   const handler = HANDLERS[command.type] as (s: SimState, c: Command) => CommandResult;
   const result = handler(state, command);
-  return result.ok ? ok(openBays(result.state)) : result;
+  return result.ok ? ok(joinUp(result.state)) : result;
 }

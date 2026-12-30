@@ -23,7 +23,7 @@ const pipe = (s: SimState, from: number, to: number, channel: 'fluids' | 'waste'
 const pylonGrids = (s: SimState) => powerGrids(s.structures).filter((g) => !g.hasCore);
 
 test('a pylon serves the buildings within 2 hexes, and nothing beyond', () => {
-  const s = base(['pylon', HOME], ['focus', near(2, 0)], ['pump', near(-2, 1)], ['pump', near(3, 0)], ['yard', EAST]);
+  const s = base(['pylon', HOME], ['focus', near(-1, 0)], ['pump', near(-2, 1)], ['pump', near(3, 0)], ['yard', EAST]);
   expect(pylonGrids(s).map((g) => g.members.map((m) => m.id))).toEqual([[2, 3]]);
   const later = run(s, 1);
   expect(at(later, 4)).toMatchObject({ status: 'off-grid', speed: 0 });
@@ -59,7 +59,6 @@ test('a Crystal Focus needs no fuel, makes no waste and takes no corridors', () 
   expect(at(one, 2)).toMatchObject({ status: 'spare-power', speed: 500 });
   expect(units(one, 3, 'water')).toBe(10);
   const s = base(['extractor', { q: 1, r: 0 }], ['focus', CORE.hex]);
-  expect(at(run(base(['focus', HOME]), 1), 1)).toMatchObject({ status: 'not-connected', speed: 0 });
   expect(reasonFor(s, { type: 'link', from: 1, to: 2 })).toBe('Crystal Focus takes nothing from here');
 });
 
@@ -207,6 +206,35 @@ test('the core stays where it is when the robot walks away, and a third user sha
   for (const id of [1, 2, 3]) expect(at(away, id)).toMatchObject({ status: 'short-power', speed: 660 });
 });
 
+test('a Crystal Focus runs anywhere and powers 2 hexes around it, and joins rings that meet its own (D43)', () => {
+  const s = run(base(['focus', HOME], ['pump', near(2, 0)], ['pump', near(3, 0)]), 1);
+  expect(at(s, 1)).toMatchObject({ status: 'spare-power', speed: 500 });
+  expect(at(s, 2)).toMatchObject({ status: 'running', speed: 1000 });
+  expect(at(s, 3)).toMatchObject({ status: 'off-grid', speed: 0 });
+  // Alone it is ready, never without a grid.
+  expect(at(run(base(['focus', HOME]), 1), 1)).toMatchObject({ status: 'spare-power', speed: 0 });
+  // 1 for the core and 2 for the Focus: rings that far apart meet.
+  const grids = (q: number) => powerGrids(base(['focus', { q, r: 0 }]).structures).map((g) => reportPower(g).supply);
+  expect([grids(3), grids(4)]).toEqual([[4000], [2000, 2000]]);
+  // While it moves, it gives nothing.
+  const moving = run(play(ownAll(base(['focus', HOME], ['pump', EAST])), { type: 'relocate', structure: 1, hex: near(0, 1) }), 1);
+  expect(at(moving, 2)).toMatchObject({ status: 'off-grid', speed: 0 });
+});
+
+test('building never needs power: everything can be ordered where none reaches, and stands idle until it does (D43)', () => {
+  const s = networked(ownAll(base(['yard', { q: 0, r: -1 }, { scrap: 500, metal: 500 }])));
+  const chunks = s.map.chunks.map((c) => ({ ...c, terrain: 's'.repeat(64), deposits: '.'.repeat(64), seen: '1'.repeat(64) }));
+  const dry = { ...s, map: { ...s.map, chunks } };
+  for (const { id } of STRUCTURES) {
+    if (id === 'pump') continue; // that needs water beside it
+    play(dry, { type: 'build', kind: id, hex: HOME });
+  }
+  const dark = settle(play(dry, { type: 'build', kind: 'extractor', hex: HOME }));
+  expect(at(dark, 2)).toMatchObject({ status: 'off-grid', speed: 0 });
+  const lit = run(settle(play(dark, { type: 'build', kind: 'focus', hex: near(0, 2) })), 1);
+  expect(at(lit, 2)).toMatchObject({ status: 'running', speed: 1000 });
+});
+
 test('a pylon whose ring meets that of the core joins it, one further out does not', () => {
   const grid = (q: number) => powerGrids(base(['pylon', { q, r: 0 }], ['focus', { q: q + 1, r: 0 }]).structures);
   expect(grid(3)).toHaveLength(1);
@@ -291,7 +319,7 @@ test('any two buildings share at most one channel, except at a hub, where the li
 });
 
 test('a pylon being moved gives no power until it stands again', () => {
-  const s = ownAll(base(['pylon', HOME], ['focus', EAST], ['pump', WEST]));
+  const s = ownAll(base(['pylon', HOME], ['focus', EAST], ['pump', near(-2, 0)]));
   const moving = run(play(s, { type: 'relocate', structure: 1, hex: near(0, -1) }), 2);
   expect(at(moving, 1).status).toBe('packed');
   expect(at(moving, 3)).toMatchObject({ status: 'off-grid', speed: 0 });

@@ -3,7 +3,7 @@ import {
   applyCommand, buildingAt, funds, newBot, openJobs, structureById, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, play, reasonFor, run, settle, turned, units } from './helpers.ts';
+import { banked, base, link, play, reasonFor, run, settle, turned, units, via } from './helpers.ts';
 
 // Free links, and bays that join by themselves (D41)
 
@@ -21,17 +21,16 @@ const ends = (s: SimState) => s.corridors.map((c) => [c.from, c.to]);
 /** The robot far from everything, so that only what needs no robot can happen soon. */
 const alone = (s: SimState): SimState => ({ ...s, bots: s.bots.map((b) => ({ ...b, hex: { q: 12, r: 12 } })) });
 
-test('links of any length, upgrades and moves work with nothing in storage, and take nothing', () => {
+test('links, longer corridors, upgrades and moves work with nothing in storage, and take nothing', () => {
   const start = banked(base(['yard', YARD], ['extractor', EAST], ['smelter', HOME], ['processor', SOUTH], ['yard', NEAR]), 0);
-  let s = settle(play(start, order(2, 1), order(1, 5)));
-  expect(ends(s)).toEqual([[2, 1], [1, 5]]);
+  let s = settle(play(start, via(1, [WEST], NEAR)));
+  expect(ends(s)).toEqual([[1, 5]]);
   for (const tier of [1, 2]) {
-    s = settle(play(s, { type: 'upgrade', corridor: s.corridors[1]!.id }));
-    expect(s.corridors[1]!.tier).toBe(tier);
+    s = settle(play(s, { type: 'upgrade', corridor: s.corridors[0]!.id }));
+    expect(s.corridors[0]!.tier).toBe(tier);
   }
-  s = settle(play(s, { type: 'relocate', structure: 5, hex: WEST }));
-  expect(structureById(s, 5)!.hex).toEqual(WEST);
-  expect(ends(s)).toEqual([[2, 1], [1, 5]]);
+  s = settle(play(s, { type: 'relocate', structure: 5, hex: BESIDE }));
+  expect(structureById(s, 5)!.hex).toEqual(BESIDE);
   for (const x of s.structures) expect(x.paid).toEqual({});
 });
 
@@ -51,7 +50,7 @@ test('removing a building gives back its price and its goods, whatever corridors
   expect(plain.scrap).toBe(125 * UNIT);
 });
 
-test('buildings side by side link at once and without the robot, longer corridors take it', () => {
+test('buildings side by side link at once and without the robot, and only those link', () => {
   const s = alone(base(['yard', YARD], ['extractor', BESIDE], ['yard', WEST], ['smelter', NEAR]));
   const near = play(s, order(2, 1));
   expect(ends(near)).toEqual([[2, 1]]);
@@ -59,11 +58,7 @@ test('buildings side by side link at once and without the robot, longer corridor
   expect(near.bots).toEqual(s.bots);
   expect(units(run(near, 20), 1, 'scrap')).toBeGreaterThan(0);
 
-  const far = play(s, order(2, 4));
-  expect(far.corridors).toEqual([]);
-  expect(far.jobs).toMatchObject([{ type: 'link', paid: {} }]);
-  expect(run(far, 1).bots[0]!.job).toMatchObject({ type: 'link' });
-  expect(ends(settle(far))).toEqual([[2, 4]]);
+  expect(reasonFor(s, order(2, 4))).toBe('They do not stand side by side. Lay a corridor between them');
 });
 
 test('beside a building on order, the bays join in the tick that it stands', () => {

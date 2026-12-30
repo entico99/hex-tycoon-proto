@@ -9,11 +9,15 @@ export interface Blueprint {
   readonly structures: readonly {
     readonly kind: StructureKind; readonly hex: Axial; readonly facing?: number;
   }[];
-  /** Corridors, as positions in `structures`. */
+  /** Pieces of longer corridors. */
+  readonly pieces: readonly {
+    readonly hex: Axial; readonly in: number; readonly out: number; readonly channel: ChannelId;
+  }[];
+  /** Links between buildings side by side, as positions in `structures`. */
   readonly links: readonly { readonly from: number; readonly to: number; readonly channel?: ChannelId }[];
 }
 
-/** Copies the buildings around a hex and the corridors between them. */
+/** Copies the buildings and pieces around a hex, and the links between them. */
 export function captureBlueprint(state: SimState, center: Axial, radius: number): Blueprint {
   const inside = state.structures.filter((s) => distance(s.hex, center) <= radius);
   const at = new Map(inside.map((s, i) => [s.id, i]));
@@ -23,12 +27,13 @@ export function captureBlueprint(state: SimState, center: Axial, radius: number)
   // An older save can hold more corridors out than a building may have now (D37). The copy gets the first.
   const isExtra = (c: Corridor) => structureDef(siteOf(c.from).kind).singleOut === true
     && state.corridors.find((o) => o.from === c.from && at.has(o.to)) !== c;
-  const between = state.corridors.filter((c) => at.has(c.from) && at.has(c.to) && !isExtra(c));
+  const between = state.corridors.filter((c) => c.pieces.length === 0 && at.has(c.from) && at.has(c.to) && !isExtra(c));
   const links = [...between.filter((c) => !leans(c)), ...between.filter(leans)];
+  const moved = (hex: Axial) => add(hex, { q: 0 - center.q, r: 0 - center.r });
   return {
-    structures: inside.map(({ kind, hex, facing }) => ({
-      kind, facing, hex: add(hex, { q: 0 - center.q, r: 0 - center.r }),
-    })),
+    structures: inside.map(({ kind, hex, facing }) => ({ kind, facing, hex: moved(hex) })),
+    pieces: state.pieces.filter((p) => distance(p.hex, center) <= radius)
+      .map((p) => ({ hex: moved(p.hex), in: p.in, out: p.out, channel: p.channel })),
     links: links.map((c) => ({ from: at.get(c.from)!, to: at.get(c.to)!, channel: c.channel })),
   };
 }

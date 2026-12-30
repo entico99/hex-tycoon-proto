@@ -10,6 +10,7 @@ export const JOB_TICK_MS = 100;
  */
 export const JOB_PERCENT = {
   link: 50,
+  lay: 50,
   upgrade: 50,
   relocate: 50,
   build: 100,
@@ -31,6 +32,7 @@ export const JOB_TRAVEL = {
   build: 'haul',
   relocate: 'haul',
   link: 'haul',
+  lay: 'haul',
   upgrade: 'haul',
   retool: 'haul',
 } as const satisfies Record<keyof typeof JOB_PERCENT, 'explore' | 'claim' | 'haul'>;
@@ -41,7 +43,7 @@ export const JOB_BASE_TICKS = {
   claim: 20,
   signal: 40,
   retool: 30,
-  /** Per hex of corridor, for linking and upgrading. */
+  /** Per piece of a corridor, for laying and upgrading. Bays side by side count as one. */
   corridorPerHex: 4,
 } as const;
 

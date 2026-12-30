@@ -4,7 +4,7 @@ import {
   structureById, structureDef, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, networked, play, run, settle, units } from './helpers.ts';
+import { banked, base, link, networked, play, run, settle, units, via } from './helpers.ts';
 
 // The starter base and what it draws (D40)
 
@@ -24,17 +24,17 @@ const core = (s: SimState) => powerReports(s.structures).find((r) => r.grid.hasC
 const starter = (seed: number): SimState => {
   const s = play(
     createInitialState(seed),
-    build('extractor', FIELD_1), build('smelter', HOME, 4), build('extractor', FIELD_2), build('processor', WEST), build('depot', OUTSIDE),
+    build('extractor', FIELD_1), build('smelter', HOME, 5), build('extractor', FIELD_2), build('processor', FREE), build('depot', OUTSIDE),
   );
   const site = (hex: Axial) => s.jobs.flatMap((j) => (j.type === 'build' && equals(j.hex, hex) ? [j.id] : []))[0]!;
-  // The depot stands outside the ring, 2 hexes from the Grinder, so its corridor is an order of its own.
-  return play(s, { type: 'link', from: site(HOME), to: site(OUTSIDE) });
+  // The depot stands outside the ring, 2 hexes from the Grinder, so one piece joins them (D42).
+  return play(s, via(site(HOME), [WEST], OUTSIDE));
 };
 
 test('what each building makes and uses', () => {
   const power = (kind: StructureKind) => structureDef(kind).power;
   expect(CORE).toMatchObject({ makes: 2000, range: 1 });
-  expect(power('focus')).toEqual({ makes: 2000 });
+  expect(power('focus')).toEqual({ makes: 2000, range: 2 });
   expect(power('extractor')).toEqual({ uses: 1000 });
   expect(power('smelter')).toEqual({ uses: 1500 });
   expect(power('processor')).toEqual({ uses: 500 });
@@ -62,7 +62,7 @@ test.each([
   expect(load(true).structures.slice(0, -1).map((x) => x.speed)).toEqual(kinds.map(() => more));
 });
 
-test('the starter loop fits every region, costs exactly the Grinder and the depot, and leaves a place for a Focus', () => {
+test('the starter loop fits every region, costs exactly the Grinder and the depot, and leaves one place in the ring', () => {
   for (let seed = 0; seed < 200; seed++) {
     const start = createInitialState(seed);
     const land = hexesOf(start.map).filter((h) => isClaimed(start.map, h));
@@ -71,8 +71,9 @@ test('the starter loop fits every region, costs exactly the Grinder and the depo
     const ordered = starter(seed);
     expect(funds(start).scrap! - funds(ordered).scrap!, `seed ${seed}`).toBe(50 * UNIT);
     const taken = [...ordered.structures, ...ordered.jobs.filter((j) => j.type === 'build')].map((x) => x.hex);
-    const inRing = land.filter((h) => distance(CORE.hex, h) <= CORE.range && !taken.some((t) => equals(t, h)));
-    expect(inRing).toEqual(expect.arrayContaining([FREE, FIELD_3]));
+    const waits = [...taken, ...ordered.jobs.flatMap((j) => (j.type === 'lay' ? [j.hex] : []))];
+    const inRing = land.filter((h) => distance(CORE.hex, h) <= CORE.range && !waits.some((t) => equals(t, h)));
+    expect(inRing).toEqual([FIELD_3]);
   }
 });
 
@@ -87,7 +88,7 @@ test('the starter loop runs on the core alone, and a Focus in its ring gives it 
   expect(s.expansion.bankedEu).toBeGreaterThan(built.expansion.bankedEu);
   // Its price comes from the Grinder in play. Here it is simply there.
   const rich = networked({ ...s, structures: s.structures.map((x) => (x.kind === 'yard' ? { ...x, stock: { metal: 50 * UNIT }, stores: 'metal' as const } : x)) });
-  const lit = run(settle(play(rich, build('focus', FREE))), SECOND);
+  const lit = run(settle(play(rich, build('focus', FIELD_3))), SECOND);
   expect(core(lit)).toMatchObject({ supply: 4000, efficiency: 1000 });
 });
 
@@ -98,7 +99,7 @@ test('from nothing: buildings out of reach stand still, and the first fields bri
   s = run(banked(s, 0), 10 * SECOND);
   expect(structureById(s, 2)).toMatchObject({ status: 'off-grid', speed: 0 });
   expect(funds(s).scrap).toBe(0);
-  // Extractors and corridors are free, so nothing has to be unlinked first.
+  // Extractors and links are free, so nothing has to be unlinked first.
   s = play(s, { type: 'build', kind: 'extractor', hex: FIELD_3 });
   s = play(s, { type: 'link', from: s.nextId - 1, to: 1 });
   s = run(settle(s), 60 * SECOND);

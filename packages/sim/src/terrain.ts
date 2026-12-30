@@ -11,7 +11,7 @@ export interface TerrainDef {
   readonly claimPercent: number;
   /** Nothing can stand on it, and no deposit lies under it. */
   readonly noBuilding?: true;
-  /** No new corridor can cross it (D34). */
+  /** No piece of a corridor can lie on it (D34, D42). */
   readonly noCorridor?: true;
   /** Bots never build here or carry goods across, claimed or not (D39). */
   readonly noHauling?: true;

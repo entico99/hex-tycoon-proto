@@ -4,7 +4,7 @@ import {
   isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, networked, play, reasonFor, run, SEED, settle } from './helpers.ts';
+import { banked, base, link, networked, play, reasonFor, run, SEED, settle, via } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -49,7 +49,7 @@ test('an order is paid at once, so two of them never spend the same goods', () =
 
 test('a copied block is paid as a whole, or nothing is ordered', () => {
   const blueprint = {
-    structures: [{ kind: 'yard', hex: HOME }, { kind: 'smelter', hex: { q: 1, r: 0 } }], links: [{ from: 1, to: 0 }],
+    structures: [{ kind: 'yard', hex: HOME }, { kind: 'smelter', hex: { q: 1, r: 0 } }], pieces: [], links: [{ from: 1, to: 0 }],
   } as const;
   const stamp = { type: 'stamp', blueprint, hex: WEST } as const;
   expect(reasonFor(yard(49), stamp)).toBe('Costs 50 Scrap. Missing: 1 Scrap');
@@ -123,11 +123,11 @@ test('a plan never blocks an order: what it held in the same place gives way', (
     expect(s.jobs.map((j) => [j.type, j.staged])).toEqual([[order.type, false], ['build', true]]);
     expect(settle(s).jobs).toMatchObject([{ kind: 'depot', staged: true }]);
   }
-  // A planned corridor keeps nobody off its way, and cannot start across what stands there now.
-  const across = play(base(['yard', YARD, { scrap: 200 }], ['yard', SCRAP], ['yard', WEST]), { type: 'link', from: 2, to: 3, staged: true });
+  // A planned piece gives way too, and what is left of its line stays a plan.
+  const across = play(base(['yard', YARD, { scrap: 200 }], ['yard', SCRAP], ['yard', WEST]), { ...via(2, [HOME], WEST), staged: true } as Command);
   const built = settle(play(across, build('depot', HOME)));
-  expect(reasonFor(built, { type: 'release' })).toBe('Exploration Depot is in the way');
-  expect(built.corridors).toEqual([]);
+  expect(built.jobs).toEqual([]);
+  expect([built.pieces, built.corridors]).toEqual([[], []]);
 });
 
 /** Whatever is paid, wherever it is now. */
@@ -154,6 +154,9 @@ test.each([1, 2, 3, 4, 5, 6])('random orders, run %s: goods are never made or lo
       build('yard', spot, staged), build('processor', spot, staged), { type: 'claim', hex: spot, staged },
       { type: 'link', from: pick(ids), to: pick(ids), staged }, { type: 'link', from: pick(ids), to: pick(ids), staged },
       { type: 'relocate', structure: pick(ids), hex: spot, staged },
+      { type: 'lay', hex: spot, in: rng.nextUint32() % 6, out: rng.nextUint32() % 6, channel: 'solids', staged },
+      { type: 'line', from: pick(ids), hexes: [spot], end: pick(land), channel: 'solids', staged },
+      { type: 'lift', pieces: [pick([...s.pieces.map((p) => p.id), 0])] },
       { type: 'upgrade', corridor: pick([...s.corridors.map((c) => c.id), 0]), staged },
       { type: 'cancel', job: pick(ids) }, { type: 'prioritize', job: pick(ids) }, { type: 'release' },
       { type: 'remove', structure: pick(ids) }, { type: 'unlink', corridor: pick([...s.corridors.map((c) => c.id), 0]) },
@@ -187,7 +190,7 @@ test.each([1, 2, 3, 4, 5, 6])('random orders, run %s: goods are never made or lo
 // Never stuck
 
 test('a base with nothing at all recovers with a free extractor and a free link', () => {
-  const s = settle(play(banked(yard(0), 0), build('extractor', SCRAP), { type: 'link', from: 2, to: 1 }));
+  const s = settle(play(banked(yard(0), 0), build('extractor', { q: 1, r: -1 }), { type: 'link', from: 2, to: 1 }));
   expect(s.corridors).toMatchObject([{ tier: 0 }]);
   const later = run(s, 400);
   expect(funds(later).scrap).toBeGreaterThan(50 * UNIT);
@@ -200,12 +203,12 @@ test('a base with nothing at all recovers with a free extractor and a free link'
 });
 
 test('it recovers even if an extractor feeds something else and the only yard keeps Components', () => {
-  let s = link(base(['yard', YARD, { metal: 3 }], ['extractor', SCRAP], ['smelter', HOME, { scrap: 20 }]), 2, 3);
+  let s = link(base(['yard', YARD, { metal: 3 }], ['extractor', { q: 1, r: -1 }], ['smelter', HOME, { scrap: 20 }]), 2, 3);
   s = { ...s, structures: s.structures.map((x) => (x.id === 3 ? { ...x, paid: { scrap: 30 * UNIT } } : x)) };
   expect(reasonFor(s, { type: 'link', from: 2, to: 1 })).toBe('This Storage Yard stores only Components');
   s = play(s, { type: 'unlink', corridor: 4 });
   s = play(run(s, 1500), { type: 'remove', structure: 3 });
-  s = settle(play(s, build('yard', WEST)));
+  s = settle(play(s, build('yard', HOME)));
   s = settle(play(s, { type: 'link', from: 2, to: s.structures.at(-1)!.id }));
   expect(run(s, 100).corridors[0]!.flow).toBeGreaterThan(0);
 });
@@ -219,7 +222,7 @@ test('nothing beyond the Grinder costs Scrap', () => {
 });
 
 test('the first buildings of a new region are affordable, and stay so in this order', () => {
-  const s = play(createInitialState(SEED), build('extractor', SCRAP), { type: 'link', from: 2, to: 1 }, build('smelter', HOME), build('yard', WEST));
+  const s = play(createInitialState(SEED), build('extractor', { q: 1, r: -1 }), { type: 'link', from: 2, to: 1 }, build('smelter', HOME), build('yard', WEST));
   expect(funds(s).scrap).toBe(10 * UNIT);
   expect(structureById(settle(s), 1)!.stores).toBe('scrap');
 });

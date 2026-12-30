@@ -2,25 +2,27 @@ import { blockedByGoods, linkGoods, type Keeps } from './accepts.ts';
 import type { ChannelId } from './channels.ts';
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
-import { firstInTheWay, groundInTheWay, resolveCrossings } from './crossings.ts';
 import { funds, pay, refund } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
-import { crosses, distance, equals, neighbors, type Axial } from './hex.ts';
+import { distance, equals, neighbors, type Axial } from './hex.ts';
+import {
+  hasBothEnds, hexAfter, hexBefore, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
+} from './lines.ts';
 import { hasHaulPath, NO_CLAIMED_PATH } from './paths.ts';
 import {
-  AUTO_SIDES, canRotate, isStorage, sidesFacing, wrongEnd, type Ends, type Sited,
+  AUTO_SIDES, canRotate, fitsFacing, isStorage, sidesFacing, wrongEnd, type Ends, type Sited,
 } from './ports.ts';
 import {
   entries, resourceDef, scaleAmounts, sumAmounts, UNIT, type Amounts, type ResourceId,
 } from './resources.ts';
 import { scoutRange } from './recon.ts';
-import type { Corridor, Job, JobType, SimState, Structure } from './state.ts';
-import { structureDef, type PortWay } from './structures.ts';
+import type { Corridor, Job, JobType, Piece, SimState, Structure } from './state.ts';
+import { structureDef, type PortWay, type StructureKind } from './structures.ts';
 import { terrainDef } from './terrain.ts';
 import { discover, techDef, type TechId } from './techs.ts';
 import {
-  allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isKnownLand, isNearClaim, isOffshore,
+  allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isKnownLand, isNearClaim, isOffshore, isSeen,
   newStructure, ORIGIN, readSignal, revealAround, structureById, survey, terrainAt, touchesTerrain,
 } from './world.ts';
 
@@ -90,17 +92,6 @@ const sitesOf = (state: SimState, others: readonly Job[]) =>
 
 const nameOf = ({ kind }: Keeps): string => structureDef(kind).label;
 
-/** Why the ground between two hexes takes no new corridor. Those that stand already stay. */
-function groundReason(state: SimState, from: Axial, to: Axial): string | undefined {
-  const block = groundInTheWay(state.map, from, to);
-  if (!block) return undefined;
-  const at = `(${block.hex.q},${block.hex.r})`;
-  if (block.ground === 'fog' && isOffshore(state.map, block.hex)) return `Corridors cannot cross ${at}: it lies off the shore`;
-  return block.ground === 'fog'
-    ? `Explore ${at} first: a corridor would cross it`
-    : `Corridors cannot cross ${block.label} ${at}`;
-}
-
 /** The sides in DIRECTIONS order, as the map shows them. */
 export const SIDE_NAMES = ['East', 'North-east', 'North-west', 'West', 'South-west', 'South-east'] as const;
 
@@ -108,20 +99,117 @@ const WAY_NAMES: Readonly<Record<PortWay, string>> = { in: 'IN', out: 'OUT' };
 
 const at = ({ kind, hex }: Pick<Sited, 'kind' | 'hex'>): string => `${structureDef(kind).label} (${hex.q},${hex.r})`;
 
-const linksOf = (state: SimState, others: readonly Job[]): Ends[] => [
-  ...state.corridors, ...others.filter((j) => j.type === 'link'),
-];
+/** A corridor between two buildings, built or not. */
+interface Link extends Ends {
+  readonly channel: ChannelId;
+}
 
-/** Why a corridor does not fit the sides of its two buildings (D33, D35). */
-function sideReason(from: Sited, to: Sited, links: readonly Ends[]): string | undefined {
-  const wrong = wrongEnd(from, to, links);
-  if (!wrong) return undefined;
-  const { site, way } = wrong;
-  const [side] = sidesFacing(site.hex, (site === from ? to : from).hex);
+/** Every line of pieces, once these jobs are done. */
+export const linesOf = (state: SimState, others: readonly Job[] = []): Line[] =>
+  traceLines(piecesOf(state, others), others.length > 0 ? sitesOf(state, others) : state.structures);
+
+/** Every corridor, with those that these jobs will make. */
+function linksOf(state: SimState, others: readonly Job[]): Link[] {
+  const links: Link[] = [...state.corridors, ...others.filter((j) => j.type === 'link')];
+  if (!others.some((j) => j.type === 'lay')) return links;
+  const coming = linesOf(state, others).filter(hasBothEnds)
+    .filter(({ pieces }) => !state.corridors.some((c) => c.pieces.includes(pieces[0]!.id)));
+  return [...links, ...coming.map(({ from, to, channel, pieces }) => ({ from, to, channel, pieces: pieces.map((p) => p.id) }))];
+}
+
+/** Why a side of a building does not take a corridor that goes the given way. */
+function wrongSide(site: Sited, other: Axial, way: PortWay): string {
+  const [side] = sidesFacing(site.hex, other);
   const set = WAY_NAMES[way === 'in' ? 'out' : 'in'];
   return canRotate(site.kind)
     ? `The ${SIDE_NAMES[side!]} side of ${at(site)} is ${set}. Rotate it first`
     : `The ${SIDE_NAMES[side!]} side of ${at(site)} is forced ${set}`;
+}
+
+/** Why a corridor does not fit the sides of its two buildings, which stand side by side (D33, D35). */
+function sideReason(from: Sited, to: Sited, links: readonly Ends[]): string | undefined {
+  const wrong = wrongEnd(from, to, links);
+  return wrong && wrongSide(wrong.site, (wrong.site === from ? to : from).hex, wrong.way);
+}
+
+/** The end of a line where the building does not take it, or undefined if both do. */
+function wrongLineEnd(pieces: readonly Piece[], from: Sited, to: Sited) {
+  const [first, last] = [pieces[0]!, pieces.at(-1)!];
+  if (!fitsFacing(from, first.hex, 'out')) return { site: from, way: 'out', hex: first.hex } as const;
+  return fitsFacing(to, last.hex, 'in') ? undefined : { site: to, way: 'in', hex: last.hex } as const;
+}
+
+/** The same for any corridor. */
+function wrongLinkEnd(state: SimState, link: Ends, siteOf: (id: number) => Sited, links: readonly Ends[]): Sited | undefined {
+  const [from, to] = [siteOf(link.from), siteOf(link.to)];
+  if (!link.pieces?.length) return wrongEnd(from, to, links)?.site;
+  return wrongLineEnd(link.pieces.map((id) => state.pieces.find((p) => p.id === id)!), from, to)?.site;
+}
+
+/** Why two buildings get no corridor on a channel, whatever way it would take. */
+function pairReason(source: Keeps & Sited, target: Keeps & Sited, channel: ChannelId, links: readonly Link[]): string | undefined {
+  if (source.id === target.id) return 'Pick another structure';
+  if (sharedResources(source.kind, target.kind, channel).length === 0) {
+    return `${structureDef(target.kind).label} takes nothing from here`;
+  }
+  const same = links.filter((c) => c.channel === channel);
+  if (same.some((c) => c.from === source.id && c.to === target.id)) return 'Already linked';
+  const isReturn = same.some((c) => c.from === target.id && c.to === source.id);
+  return isReturn && !canReturn(source, target, channel)
+    ? 'Already linked the other way. Corridors run one way' : undefined;
+}
+
+/** Why a building that keeps to one good would never let this corridor run. */
+function goodsReason(from: Keeps, to: Keeps, channel: ChannelId): string | undefined {
+  if (linkGoods(from, to, channel).length > 0) return undefined;
+  const [site, good] = to.stores ? [to, to.stores] : [from, from.stores!];
+  return `This ${nameOf(site)} stores only ${resourceDef(good).label}`;
+}
+
+/** Why a line with a building at both ends does not join them (D42). Then it stays open. */
+function joinReason(state: SimState, line: JoinedLine, others: readonly Job[]): string | undefined {
+  const [from, to] = [siteById(state, line.from, others)!, siteById(state, line.to, others)!];
+  const isOwn = (link: Ends) => link.pieces?.includes(line.pieces[0]!.id) === true;
+  const reason = pairReason(from, to, line.channel, linksOf(state, others).filter((l) => !isOwn(l)));
+  if (reason) return reason;
+  const wrong = wrongLineEnd(line.pieces, from, to);
+  return wrong ? wrongSide(wrong.site, wrong.hex, wrong.way) : outTaken(state, line.from, others, isOwn);
+}
+
+/** Why a line carries nothing, naming the end that is open, or undefined if it joins two buildings. */
+export function lineProblem(state: SimState, line: Line, others: readonly Job[] = []): string | undefined {
+  if (line.isRing) return 'It runs in a circle, so it joins no buildings';
+  const [first, last] = [line.pieces[0]!, line.pieces.at(-1)!];
+  const open = (piece: Piece, way: PortWay) =>
+    `Open at (${piece.hex.q},${piece.hex.r}): nothing fits its ${WAY_NAMES[way]} side, ${SIDE_NAMES[piece[way]]}`;
+  if (line.from === null) return open(first, 'in');
+  return hasBothEnds(line) ? joinReason(state, line, others) : open(last, 'out');
+}
+
+/**
+ * Why a line that the player lays now is refused. One that is only open so far is fine. While it is
+ * not done, it may run up to a building that does not take it, to turn away there later.
+ */
+export function checkLine(state: SimState, line: Line, others: readonly Job[], isDone = true): string | undefined {
+  if (isDone && hasBothEnds(line)) {
+    const [from, to] = [siteById(state, line.from, others)!, siteById(state, line.to, others)!];
+    return joinReason(state, line, others) ?? goodsReason(from, to, line.channel);
+  }
+  if (line.from === null) return undefined;
+  const from = siteById(state, line.from, others)!;
+  const { hex } = line.pieces[0]!;
+  const gives = structureDef(from.kind).slots.some((s) => s.offers && resourceDef(s.resource).channel === line.channel);
+  if (!gives) return `${nameOf(from)} gives nothing of that kind`;
+  const isOwn = (link: Ends) => link.pieces?.includes(line.pieces[0]!.id) === true;
+  return outTaken(state, line.from, others, isOwn) ?? (fitsFacing(from, hex, 'out') ? undefined : wrongSide(from, hex, 'out'));
+}
+
+/** The lines that a building will join once these jobs are done. */
+export function linesAt(state: SimState, id: number, others: readonly Job[]): JoinedLine[] {
+  const hex = siteById(state, id, others)?.hex;
+  if (!hex || !piecesOf(state, others).some((p) => equals(hexBefore(p), hex) || equals(hexAfter(p), hex))) return [];
+  return linesOf(state, others).filter(hasBothEnds)
+    .filter((l) => (l.from === id || l.to === id) && !joinReason(state, l, others));
 }
 
 /**
@@ -135,24 +223,20 @@ function blockedSide(
   const others = orderedJobs(state);
   for (const link of links) {
     if (link.from !== id && link.to !== id) continue;
-    const wrong = wrongEnd(siteOf(link.from), siteOf(link.to), links);
+    const wrong = wrongLinkEnd(state, link, siteOf, links);
     if (!wrong) continue;
-    const [a, b] = [link.from, link.to].map((end) => siteById(state, end, others) ?? siteOf(end));
-    if (wrong.site.id !== id && wrongEnd(a!, b!, links)?.site.id === wrong.site.id) continue;
-    const way = `${at(a!)} → ${at(b!)}`;
+    const siteNow = (end: number) => siteById(state, end, others) ?? siteOf(end);
+    const [a, b] = [siteNow(link.from), siteNow(link.to)];
+    if (wrong.id !== id && wrongLinkEnd(state, link, siteNow, links)?.id === wrong.id) continue;
+    const way = `${at(a)} → ${at(b)}`;
     return `${way} would not fit its sides. ${'type' in link ? 'Cancel that link' : 'Unlink it'} first`;
   }
   return undefined;
 }
 
-/** Why the corridors of a link or a move would not fit the sides of their buildings (D33, D35). */
-export function checkJobSides(state: SimState, job: JobOf<'link' | 'relocate'>, others: readonly Job[]): string | undefined {
-  if (job.type === 'link') {
-    return sideReason(siteById(state, job.from, others)!, siteById(state, job.to, others)!, linksOf(state, others));
-  }
-  const links = others.filter((j) => j.type === 'link');
-  return blockedSide(state, job.structure, (id) => siteById(state, id, [...others, job])!, links);
-}
+/** Why an ordered link would not fit the sides of its buildings (D33, D35). */
+export const checkJobSides = (state: SimState, job: JobOf<'link'>, others: readonly Job[]): string | undefined =>
+  sideReason(siteById(state, job.from, others)!, siteById(state, job.to, others)!, linksOf(state, others));
 
 /** Why a building cannot be turned, or its sides forced, like this (D33, D35). */
 export function checkSides(state: SimState, id: number, change: Partial<Pick<Sited, 'facing' | 'forced'>>): string | undefined {
@@ -165,10 +249,12 @@ export function checkSides(state: SimState, id: number, change: Partial<Pick<Sit
 }
 
 /** Why a building that gives to one other only (D37) gets no further corridor out. */
-export function outTaken(state: SimState, id: number, others: readonly Job[]): string | undefined {
+export function outTaken(
+  state: SimState, id: number, others: readonly Job[], isOwn: (link: Ends) => boolean = () => false,
+): string | undefined {
   const from = siteById(state, id, others);
   if (!from || !structureDef(from.kind).singleOut) return undefined;
-  const taken = linksOf(state, others).find((l) => l.from === id);
+  const taken = linksOf(state, others).find((l) => l.from === id && !isOwn(l));
   return taken && `${at(from)} gives to one building only, now ${at(siteById(state, taken.to, others)!)}`;
 }
 
@@ -198,67 +284,45 @@ const checkStart = (state: SimState, job: Job, others: readonly Job[]): string |
 export function checkOrder(state: SimState, job: Job, others: readonly Job[]): string | undefined {
   const path = checkPath(state, job, others);
   if (path) return path;
-  if (job.type === 'link') {
-    const [from, to] = [siteById(state, job.from, others)!, siteById(state, job.to, others)!];
-    if (linkGoods(from, to, job.channel).length === 0) {
-      const [site, good] = to.stores ? [to, to.stores] : [from, from.stores!];
-      return `This ${nameOf(site)} stores only ${resourceDef(good).label}`;
-    }
-    const taken = outTaken(state, job.from, others);
-    if (taken) return taken;
-    const blocker = firstInTheWay(from.hex, to.hex, sitesOf(state, others));
-    if (blocker) return `${nameOf(blocker)} is in the way`;
-    return groundReason(state, from.hex, to.hex) ?? checkJobSides(state, job, others);
-  }
-  if (job.type !== 'relocate') return undefined;
-  const sites = sitesOf(state, [...others, job]);
-  const hexAt = new Map(sites.map((s) => [s.id, s.hex]));
-  const links = others.filter((j) => j.type === 'link');
-  for (const { from, to } of [...state.corridors, ...links]) {
-    if (from !== job.structure && to !== job.structure) continue;
-    const blocker = firstInTheWay(hexAt.get(from)!, hexAt.get(to)!, sites);
-    if (blocker) return `${nameOf(blocker)} would be in the way of a corridor`;
-    const ground = groundReason(state, hexAt.get(from)!, hexAt.get(to)!);
-    if (ground) return ground;
-  }
-  return checkJobSides(state, job, others);
-}
-
-/** Nothing is placed on a hex that a corridor crosses, ordered ones included (D24). */
-function checkCrossings(state: SimState, hex: Axial, id: number, others: readonly Job[]): string | undefined {
-  const links = [...state.corridors, ...others.filter((j) => j.type === 'link')];
-  if (links.length === 0) return undefined;
-  const blocker = links.find((c) => {
-    if (c.from === id || c.to === id) return false;
-    const [from, to] = [siteById(state, c.from, others), siteById(state, c.to, others)];
-    return from !== undefined && to !== undefined && crosses(from.hex, to.hex, hex);
-  });
-  if (!blocker) return undefined;
-  const name = (end: number) => at(siteById(state, end, others)!);
-  const way = `${name(blocker.from)} → ${name(blocker.to)}`;
-  return 'type' in blocker ? `Cancel the link ${way} first` : `Unlink ${way} first`;
+  if (job.type !== 'link') return undefined;
+  const [from, to] = [siteById(state, job.from, others)!, siteById(state, job.to, others)!];
+  return goodsReason(from, to, job.channel) ?? outTaken(state, job.from, others) ?? checkJobSides(state, job, others);
 }
 
 const willBeClaimed = (state: SimState, hex: Axial, others: readonly Job[]): boolean =>
   isClaimed(state.map, hex) || others.some((j) => j.type === 'claim' && equals(j.hex, hex));
 
-/** Whether nothing stands on a hex, and nothing is planned there. */
-export const hasRoom = (state: SimState, hex: Axial, others: readonly Job[] = openJobs(state)): boolean =>
-  !buildingAt(state, hex) &&
-  !others.some((j) => (j.type === 'build' || j.type === 'relocate') && equals(j.hex, hex));
+/** Why a hex is not free, or undefined if nothing is there and nothing is planned there. A piece takes its hex too (D42). */
+function takenReason(state: SimState, hex: Axial, others: readonly Job[]): string | undefined {
+  if (pieceAt(state, hex)) return 'A corridor lies here. Remove that piece first';
+  const isTaken = buildingAt(state, hex) !== undefined ||
+    others.some((j) => (j.type === 'build' || j.type === 'relocate' || j.type === 'lay') && equals(j.hex, hex));
+  return isTaken ? 'This hex is taken' : undefined;
+}
 
-function checkPlacement(
-  state: SimState, hex: Axial, site: Keeps & { id: number }, others: readonly Job[],
-): string | undefined {
-  const { kind } = site;
+export const hasRoom = (state: SimState, hex: Axial, others: readonly Job[] = openJobs(state)): boolean =>
+  takenReason(state, hex, others) === undefined;
+
+/** Why no piece of a corridor can lie on a hex (D42). */
+function checkPiecePlace(state: SimState, hex: Axial, others: readonly Job[]): string | undefined {
+  if (!inMap(state.map, hex)) return 'Outside the region';
+  // Fog is refused whatever it hides, so that gives nothing away.
+  if (!isSeen(state.map, hex)) return 'Not explored yet';
+  const known = survey(state.map, hex);
+  if (known.kind === 'known' && terrainDef(known.terrain.id).noCorridor) return `Corridors cannot cross ${known.terrain.label}`;
+  if (!willBeClaimed(state, hex, others)) return 'Claim this hex first';
+  return takenReason(state, hex, others);
+}
+
+function checkPlacement(state: SimState, hex: Axial, kind: StructureKind, others: readonly Job[]): string | undefined {
   const terrain = terrainAt(state.map, hex);
   if (!terrain) return 'Outside the region';
   if (!willBeClaimed(state, hex, others)) return 'Claim this hex first';
-  if (!hasRoom(state, hex, others)) return 'This hex is taken';
+  const taken = takenReason(state, hex, others);
+  if (taken) return taken;
   if (!allowsTerrain(kind, terrain.id)) return `Cannot stand on ${terrain.label}`;
   const { beside } = structureDef(kind);
-  if (beside && !touchesTerrain(state.map, hex, beside)) return `Must stand next to ${terrainDef(beside).label}`;
-  return checkCrossings(state, hex, site.id, others);
+  return beside && !touchesTerrain(state.map, hex, beside) ? `Must stand next to ${terrainDef(beside).label}` : undefined;
 }
 
 /** Everything about a move except what it still holds, which can go in time (D14, D32). */
@@ -268,7 +332,7 @@ function checkMove(
   const structure = structureById(state, id);
   if (!structure) return 'That structure is gone';
   if (plannedMove(others, id)) return 'Already being moved';
-  return checkPlacement(state, hex, structure, others);
+  return checkPlacement(state, hex, structure.kind, others);
 }
 
 function missingTech({ techs, expansion }: SimState, tech: TechId | undefined): string | undefined {
@@ -287,7 +351,7 @@ export function packedStructures(state: SimState): ReadonlySet<number> {
   const moving = state.bots.flatMap(({ job }) => (job?.type === 'relocate' ? [job.structure] : []));
   const ready = state.jobs.flatMap((job) => {
     if (job.type !== 'relocate' || job.staged) return [];
-    const canStand = checkPlacement(state, job.hex, structureById(state, job.structure)!, []) === undefined;
+    const canStand = checkPlacement(state, job.hex, structureById(state, job.structure)!.kind, []) === undefined;
     return canStand && !checkPath(state, job, []) ? [job.structure] : [];
   });
   return new Set([...moving, ...ready]);
@@ -370,7 +434,7 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
 
   build: {
     check: (state, job, others) =>
-      missingTech(state, structureDef(job.kind).tech) ?? checkPlacement(state, job.hex, job, others),
+      missingTech(state, structureDef(job.kind).tech) ?? checkPlacement(state, job.hex, job.kind, others),
     site: (_, { hex }) => hex,
     cost: (_, { kind }) => structureDef(kind).cost,
     ticks: (_, { kind }) => structureDef(kind).buildTicks,
@@ -388,8 +452,30 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     site: (_, { hex }) => hex,
     cost: () => FREE,
     ticks: (state, job) => structureDef(structureById(state, job.structure)!.kind).buildTicks,
-    finish: (state, { structure: id, hex }) => ({
-      ...state, structures: state.structures.map((s) => (s.id === id ? { ...s, hex } : s)),
+    // Its corridors stay behind (D42). Only bays that meet as they did stay joined.
+    finish(state, { structure: id, hex }) {
+      const structures = state.structures.map((s) => (s.id === id ? { ...s, hex } : s));
+      const siteOf = (n: number) => structures.find((s) => s.id === n)!;
+      const isApart = ({ from, to }: Ends) => distance(siteOf(from).hex, siteOf(to).hex) !== 1;
+      let { corridors } = state;
+      for (let before; before !== corridors.length; ) {
+        before = corridors.length;
+        corridors = corridors.filter((c, _, all) => c.pieces.length > 0 || (c.from !== id && c.to !== id) ||
+          !(isApart(c) || wrongEnd(siteOf(c.from), siteOf(c.to), all)));
+      }
+      return { ...state, structures, corridors };
+    },
+  },
+
+  lay: {
+    check(state, { hex, in: takes, out }, others) {
+      return takes === out ? 'IN and OUT need two different sides' : checkPiecePlace(state, hex, others);
+    },
+    site: (_, { hex }) => hex,
+    cost: () => FREE,
+    ticks: () => JOB_BASE_TICKS.corridorPerHex,
+    finish: (state, { id, hex, in: takes, out, channel }) => ({
+      ...state, pieces: byId([...state.pieces, { id, hex, in: takes, out, channel, tier: 0 }]),
     }),
   },
 
@@ -397,30 +483,19 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     check(state, { from, to, channel }, others) {
       const [source, target] = [siteById(state, from, others), siteById(state, to, others)];
       if (!source || !target) return 'That structure is gone';
-      if (from === to) return 'Pick another structure';
-      if (sharedResources(source.kind, target.kind, channel).length === 0) {
-        return `${structureDef(target.kind).label} takes nothing from here`;
-      }
-      const links = [...state.corridors, ...others.filter((j) => j.type === 'link')]
-        .filter((c) => c.channel === channel);
-      if (links.some((c) => c.from === from && c.to === to)) return 'Already linked';
-      const isReturn = links.some((c) => c.from === to && c.to === from);
-      return isReturn && !canReturn(source, target, channel)
-        ? 'Already linked the other way. Corridors run one way' : undefined;
+      return pairReason(source, target, channel, linksOf(state, others)) ??
+        (distance(source.hex, target.hex) === 1 ? undefined : 'They do not stand side by side. Lay a corridor between them');
     },
     site: (state, { from }, others) => siteById(state, from, others)!.hex,
     cost: () => FREE,
-    ticks(state, { from, to }, others) {
-      const [a, b] = [siteById(state, from, others)!.hex, siteById(state, to, others)!.hex];
-      return JOB_BASE_TICKS.corridorPerHex * distance(a, b);
-    },
+    ticks: () => JOB_BASE_TICKS.corridorPerHex,
     finish: (state, { id, from, to, channel }) => ({
       ...state,
       structures: state.structures.map((s) =>
         s.cutOff && (s.id === from || s.id === to) ? { ...s, cutOff: false } : s,
       ),
       corridors: byId([
-        ...state.corridors, { id, from, to, channel, tier: 0, flow: 0, status: 'idle' },
+        ...state.corridors, { id, from, to, channel, pieces: [], tier: 0, flow: 0, status: 'idle' },
       ]),
     }),
   },
@@ -435,17 +510,19 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     },
     site: (state, { corridor }) => structureById(state, corridorById(state, corridor).from)!.hex,
     cost: () => FREE,
-    ticks(state, { corridor: id }) {
-      const { from, to } = corridorById(state, id);
-      const length = distance(structureById(state, from)!.hex, structureById(state, to)!.hex);
-      return JOB_BASE_TICKS.corridorPerHex * length;
+    ticks: (state, { corridor }) =>
+      JOB_BASE_TICKS.corridorPerHex * Math.max(1, corridorById(state, corridor).pieces.length),
+    // Every piece of a line that is behind catches up.
+    finish(state, { corridor: id }) {
+      const { pieces } = corridorById(state, id);
+      const tier = corridorById(state, id).tier + 1;
+      return {
+        ...state,
+        pieces: pieces.length === 0 ? state.pieces
+          : state.pieces.map((p) => (pieces.includes(p.id) && p.tier < tier ? { ...p, tier } : p)),
+        corridors: state.corridors.map((c) => (c.id === id ? { ...c, tier } : c)),
+      };
     },
-    finish: (state, { corridor }) => ({
-      ...state,
-      corridors: state.corridors.map((c) =>
-        c.id === corridor ? { ...c, tier: c.tier + 1 } : c,
-      ),
-    }),
   },
 
   retool: {
@@ -563,13 +640,54 @@ export function openBays(state: SimState): SimState {
   return state;
 }
 
-export function finishJob(state: SimState, job: Job): SimState {
-  const done = openBays(ruleFor(job).finish(state, job));
-  if (done.structures === state.structures && done.corridors === state.corridors) return done;
-  // Only a building ordered in an older save can still end up on a corridor.
-  const { state: clear, cut } = resolveCrossings(done);
+/** Turns lines of pieces between two buildings into corridors, and takes away those that are open now (D42). */
+function joinLines(state: SimState): SimState {
+  const old = state.corridors.filter((c) => c.pieces.length > 0);
+  if (state.pieces.length === 0 && old.length === 0) return state;
+  const lines = linesOf(state).filter(hasBothEnds);
+  const corridorOf = new Map(lines.map((line) => [line, old.find((c) =>
+    c.from === line.from && c.to === line.to && c.channel === line.channel && line.pieces.some((p) => c.pieces.includes(p.id)))]));
+  const refresh = (c: Corridor, { pieces }: Line): Corridor => {
+    const tier = Math.min(...pieces.map((p) => p.tier));
+    const isSame = c.tier === tier && c.pieces.length === pieces.length && c.pieces.every((id, i) => id === pieces[i]!.id);
+    return isSame ? c : { ...c, tier, pieces: pieces.map((p) => p.id) };
+  };
+  const siteOf = (id: number) => structureById(state, id)!;
+  // One that runs already goes first, and only has to fit its sides.
+  const kept = lines.flatMap((line) => {
+    const c = corridorOf.get(line);
+    return c && !wrongLineEnd(line.pieces, siteOf(line.from), siteOf(line.to)) ? [refresh(c, line)] : [];
+  });
+  const isSame = kept.length === old.length && kept.every((c) => old.includes(c));
+  let next = isSame ? state
+    : { ...state, corridors: byId([...state.corridors.filter((c) => c.pieces.length === 0), ...kept]) };
+  for (const line of lines) {
+    if (corridorOf.get(line) || joinReason(next, line, [])) continue;
+    const { from, to, channel } = line;
+    const corridor = refresh({ id: next.nextId, from, to, channel, pieces: [], tier: 0, flow: 0, status: 'idle' }, line);
+    next = {
+      ...next,
+      nextId: next.nextId + 1,
+      corridors: [...next.corridors, corridor],
+      structures: next.structures.map((s) => (s.cutOff && (s.id === from || s.id === to) ? { ...s, cutOff: false } : s)),
+    };
+  }
+  return next;
+}
+
+/** Joins everything that fits, after any change to buildings, pieces or corridors. It takes no bot. */
+export function joinUp(state: SimState): SimState {
+  const next = joinLines(openBays(state));
+  const isLost = state.corridors.some((c) => !next.corridors.some((n) => n.id === c.id));
   // A corridor that is gone takes jobs about it along.
-  return cut > 0 ? pruneJobs(clear) : clear;
+  return isLost ? joinUp(pruneJobs(next)) : next;
+}
+
+/** A job that is done, and everything that follows from it. Links that a move has pulled apart are dropped. */
+export function finishJob(state: SimState, job: Job): SimState {
+  const done = ruleFor(job).finish(state, job);
+  if (done.structures === state.structures && done.pieces === state.pieces && done.corridors === state.corridors) return done;
+  return joinUp(job.type === 'relocate' ? pruneJobs(done) : done);
 }
 
 /** Whole units of a cost that storage cannot cover right now. */
@@ -584,22 +702,19 @@ function shortfall(state: SimState, cost: Amounts): Amounts {
 }
 
 /** Structures whose place a job depends on. */
-function placesOf(state: SimState, job: Job, others: readonly Job[]): number[] {
+function placesOf(state: SimState, job: Job): number[] {
   if (job.type === 'link') return [job.from, job.to];
   if (job.type === 'upgrade') {
     const corridor = corridorById(state, job.corridor);
     return corridor ? [corridor.from, corridor.to] : [];
   }
-  if (job.type !== 'relocate') return [];
-  const ends = [...state.corridors, ...others.filter((j) => j.type === 'link')]
-    .filter(({ from, to }) => from === job.structure || to === job.structure);
-  return [job.structure, ...ends.flatMap(({ from, to }) => [from, to])];
+  return job.type === 'relocate' ? [job.structure] : [];
 }
 
 /** Whether one of two jobs moves a structure that the other one counts on. */
-function collide(state: SimState, a: Job, b: Job, others: readonly Job[]): boolean {
+function collide(state: SimState, a: Job, b: Job): boolean {
   const moves = (x: Job, y: Job) =>
-    x.type === 'relocate' && placesOf(state, y, others).includes(x.structure);
+    x.type === 'relocate' && placesOf(state, y).includes(x.structure);
   return moves(a, b) || moves(b, a);
 }
 
@@ -616,7 +731,7 @@ function heldUp(state: SimState, job: Job): 'other-bot' | 'earlier-job' | undefi
   const ordered = orderedJobs(state);
   if (!ordered.some((j) => j.type === 'relocate')) return undefined;
   const isActive = (j: Job) => state.bots.some((b) => b.job === j);
-  const before = ordered.slice(0, ordered.indexOf(job)).find((j) => collide(state, j, job, ordered));
+  const before = ordered.slice(0, ordered.indexOf(job)).find((j) => collide(state, j, job));
   return before && (isActive(before) ? 'other-bot' : 'earlier-job');
 }
 
@@ -660,7 +775,7 @@ export function moveToFront(state: SimState, job: Job): Job[] {
   const group = state.jobs.filter((j) => j.staged === job.staged);
   const front = [job];
   for (const j of group.slice(0, group.indexOf(job)).reverse()) {
-    if (front.some((f) => collide(state, j, f, group))) front.unshift(j);
+    if (front.some((f) => collide(state, j, f))) front.unshift(j);
   }
   const rest = group.filter((j) => !front.includes(j));
   const others = state.jobs.filter((j) => j.staged !== job.staged);
@@ -676,7 +791,7 @@ function withdraw(state: SimState, jobs: readonly Job[]): SimState {
   const ordered = orderedJobs(state);
   ordered.forEach((job, i) => {
     const counted = (j: Job) =>
-      j.type === 'relocate' && gone.has(j) && placesOf(state, job, ordered).includes(j.structure);
+      j.type === 'relocate' && gone.has(j) && placesOf(state, job).includes(j.structure);
     if (ordered.slice(0, i).some(counted)) gone.add(job);
   });
   return refund(

@@ -11,7 +11,8 @@ export type JobOrder = (
   | { readonly type: 'scout' | 'signal' | 'claim'; readonly hex: Axial }
   | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind; readonly facing?: number }
   | { readonly type: 'relocate'; readonly structure: number; readonly hex: Axial }
-  /** Without a channel, the first one that both ends share. */
+  | { readonly type: 'lay'; readonly hex: Axial; readonly in: number; readonly out: number; readonly channel: ChannelId }
+  /** For two buildings side by side. Without a channel, the first one that both ends share. */
   | { readonly type: 'link'; readonly from: number; readonly to: number; readonly channel?: ChannelId }
   | { readonly type: 'upgrade'; readonly corridor: number }
   | { readonly type: 'retool' }

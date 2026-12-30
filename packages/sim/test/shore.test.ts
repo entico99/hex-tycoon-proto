@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  claimHex, createInitialState, depositAt, groundInTheWay, hexesOf, hexKey, isClaimed, isKnownLand,
+  claimHex, createInitialState, depositAt, hexesOf, hexKey, isClaimed, isKnownLand,
   isSeen, neighbors, ORIGIN, reveal, survey, terrainAt, terrainByCode,
 } from '../src/index.ts';
 import type { Axial } from '../src/index.ts';
-import { base, island, play, reasonFor, run, settle } from './helpers.ts';
+import { island, play, reasonFor, run, settle } from './helpers.ts';
 
 const claim = (q: number, r = 0) => ({ type: 'claim', hex: { q, r } }) as const;
 const scout = (q: number, r = 0) => ({ type: 'scout', hex: { q, r } }) as const;
@@ -54,10 +54,9 @@ test('a claim of water that counts on ordered land goes when that land is cancel
 
 test('a corridor out to sea is refused without saying what the fog hides', () => {
   const s = settle(play(island({ 2: 'w', 3: 'w' }), claim(2)));
-  const sites = base(['smelter', { q: 1, r: 0 }], ['yard', { q: 5, r: 0 }]).structures.map((x, i) => ({ ...x, id: 90 + i }));
-  const far = { ...s, structures: [...s.structures, ...sites] };
-  expect(groundInTheWay(far.map, { q: 2, r: 0 }, { q: 5, r: 0 })).toMatchObject({ ground: 'fog', hex: { q: 3, r: 0 } });
-  expect(reasonFor(far, { type: 'link', from: 90, to: 91 })).toBe('Corridors cannot cross Water (2,0)');
+  const lay = (q: number) => ({ type: 'lay', hex: { q, r: 0 }, in: 3, out: 0, channel: 'solids' }) as const;
+  expect(reasonFor(s, lay(2))).toBe('Corridors cannot cross Water');
+  expect(reasonFor(s, lay(3))).toBe('Not explored yet');
 });
 
 test('no water cuts land off, in any region', () => {

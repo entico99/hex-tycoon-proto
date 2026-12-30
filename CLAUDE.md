@@ -1,6 +1,6 @@
 # Hex Tycoon (working codename)
 
-Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), and free links (D41). The next piece of work starts when Marcin says so.
+Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), and corridor pieces and the ring of the Focus (D42, D43). The next piece of work starts when Marcin says so.
 
 Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and the Parking Lot. `docs/SPEC_V1.md` holds the design and its open decisions (TBD).
 
@@ -26,13 +26,14 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 ## Rules for changes
 
 - `tick(state, dt, seed)` is pure. `dt` is whole milliseconds. Randomness comes only from `rngForTick`.
-- Bot work is a `Job`: one entry per type in `RULES` in `jobs.ts`, with its ticks in `fleet.ts`. Only removing, unlinking and links between buildings side by side (`openBays`) are instant.
-- Corridors have no price: links, upgrades and moves are free, and nothing comes back for them (D41).
+- Bot work is a `Job`: one entry per type in `RULES` in `jobs.ts`, with its ticks in `fleet.ts`. Only removing, unlinking and links between buildings side by side (`openBays`) are instant, and turning, bending and lifting corridor pieces.
+- A corridor longer than a touch is a line of `pieces`, one per hex (D42). Corridors follow from where pieces lie: only `joinUp` makes or drops them, after every command and finished job. Ask `linesOf` for lines and `lineProblem` for why one carries nothing.
+- Corridors have no price: pieces, links, upgrades and moves are free, and nothing comes back for them (D41).
 - A job is paid in full when it is ordered, or refused. Only a staged job, the plan, is unpaid (D18). No job ever waits for its price.
 - Player actions are `Command`s, run by the pure `applyCommand`. The UI asks it, through a dry run, what is allowed; it never repeats a rule.
 - Where a bot may walk comes only from `paths.ts`, by the `JOB_TRAVEL` of its job. Only exploring trips lift fog on the way (D39).
 - Amounts are whole micro-units (`UNIT`) and rates are milli-units per second. Keep sim math in integers.
-- Power is never a resource: `sharePower` shares it out within a tick, and grids follow from the base core and where pylons stand (D25, D30). Supply, demand and shortages come only from `powerReports` (D38).
+- Power is never a resource: `sharePower` shares it out within a tick, and grids follow from the base core and where pylons and Focuses stand (D25, D30, D43). Building never needs power. Supply, demand and shortages come only from `powerReports` (D38).
 - What fits in storage comes only from `roomFor`, and which side a corridor uses from `portsOf`. Neither is saved. Saved are only `facing` and the sides the player `forced`.
 - Whether a corridor fits the sides comes only from `wrongEnd` in `ports.ts`. What a new building connects to comes only from `autoConnect`, for the ghost and for the order.
 - What a player may know about a hex comes only from `survey`. Never show the type or the technology of an unreadable deposit (D16).

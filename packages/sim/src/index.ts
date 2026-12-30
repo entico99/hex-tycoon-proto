@@ -12,7 +12,7 @@ export * from './structures.ts';
 export * from './corridors.ts';
 export * from './stacks.ts';
 export * from './accepts.ts';
-export * from './crossings.ts';
+export * from './lines.ts';
 export * from './state.ts';
 export * from './ports.ts';
 export * from './world.ts';

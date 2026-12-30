@@ -1,5 +1,6 @@
 import { DIRECTIONS, type Axial } from './hex.ts';
-import type { SimState } from './state.ts';
+import { oppositeSide } from './lines.ts';
+import type { Corridor, SimState } from './state.ts';
 import { structureDef, type PortWay, type StructureKind } from './structures.ts';
 
 /** Which way each side is set, in DIRECTIONS order. Null is a side that takes either. */
@@ -20,6 +21,8 @@ export interface Sited {
 export interface Ends {
   readonly from: number;
   readonly to: number;
+  /** Its pieces. None if the two buildings stand side by side. */
+  readonly pieces?: readonly number[];
 }
 
 export const AUTO_SIDES: Sides = DIRECTIONS.map(() => null);
@@ -57,7 +60,7 @@ const allows = (fixed: Sides, side: number, way: PortWay): boolean =>
   fixed[side] === null || fixed[side] === way;
 
 /** Whether a corridor fits a building by the side that faces its other end. */
-const fitsFacing = (site: Sited, other: Axial, way: PortWay): boolean =>
+export const fitsFacing = (site: Sited, other: Axial, way: PortWay): boolean =>
   sidesFacing(site.hex, other).some((i) => allows(fixedSides(site), i, way));
 
 /**
@@ -69,7 +72,7 @@ export function fitsSide(site: Sited, other: Pick<Sited, 'id' | 'hex'>, way: Por
   if (fitsFacing(site, other.hex, way)) return true;
   if (!canRotate(site.kind)) return false;
   const back = way === 'in' ? { from: site.id, to: other.id } : { from: other.id, to: site.id };
-  if (!links.some((l) => l.from === back.from && l.to === back.to)) return false;
+  if (!links.some((l) => l.from === back.from && l.to === back.to && !l.pieces?.length)) return false;
   const fixed = fixedSides(site);
   return sidesFacing(site.hex, other.hex).some((i) => [1, 5].some((by) => allows(fixed, (i + by) % 6, way)));
 }
@@ -105,9 +108,10 @@ export interface Ports {
 /**
  * Finds the side for each corridor of a building. What comes in goes first and turns the side it
  * arrives at to IN. What goes out takes the nearest side that is not IN. Only sides on Auto are
- * turned: fixed and forced ones stay. While something goes out, one side is kept for it.
+ * turned: fixed and forced ones stay. While something goes out, one side is kept for it. A line of
+ * pieces always uses the side that its last piece lies at.
  */
-export function portsOf({ structures, corridors }: Pick<SimState, 'structures' | 'corridors'>, id: number): Ports {
+export function portsOf({ structures, corridors, pieces }: Pick<SimState, 'structures' | 'corridors' | 'pieces'>, id: number): Ports {
   const sites = new Map(structures.map((s) => [s.id, s]));
   const site = sites.get(id)!;
   const fixed = fixedSides(site);
@@ -140,12 +144,29 @@ export function portsOf({ structures, corridors }: Pick<SimState, 'structures' |
     byCorridor.set(corridor, side);
   };
 
+  /** The side where a line of pieces ends. */
+  const pieceSide = ({ pieces: [...ids] }: Corridor, way: PortWay): number | undefined => {
+    const end = way === 'in' ? ids.at(-1) : ids[0];
+    const piece = pieces.find((p) => p.id === end);
+    return piece && oppositeSide(way === 'in' ? piece.out : piece.in);
+  };
+
   for (const c of corridors.filter((x) => x.to === id)) {
+    const end = pieceSide(c, 'in');
+    if (end !== undefined) {
+      use(c.id, end, 'in');
+      continue;
+    }
     const isOpen = fixed.filter((_, i) => isIn(i)).length < mostIn;
     const order = ranked(c.from, 'in');
     use(c.id, order.find((i) => allows(fixed, i, 'in') && (isOpen || isIn(i))) ?? order[0]!, 'in');
   }
   for (const c of outgoing) {
+    const end = pieceSide(c, 'out');
+    if (end !== undefined) {
+      use(c.id, end, 'out');
+      continue;
+    }
     const order = ranked(c.to, 'out');
     use(c.id, order.find((i) => allows(fixed, i, 'out') && !isIn(i)) ?? order[0]!, 'out');
   }

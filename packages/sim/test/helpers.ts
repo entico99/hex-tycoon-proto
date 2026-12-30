@@ -3,7 +3,7 @@ import {
   applyCommand, claimHex, createInitialState, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal,
   tick, UNIT,
 } from '../src/index.ts';
-import type { Amounts, Axial, Command, GameMap, ResourceId, SimState, StructureKind } from '../src/index.ts';
+import type { Amounts, Axial, ChannelId, Command, GameMap, ResourceId, SimState, StructureKind } from '../src/index.ts';
 
 export const SEED = 7;
 
@@ -64,6 +64,10 @@ export const turned = (state: SimState, id: number, facing: number): SimState =>
 export const units = (state: SimState, id: number, resource: ResourceId): number =>
   (state.structures.find((s) => s.id === id)?.stock[resource] ?? 0) / UNIT;
 
+/** Orders a line of pieces from a building to the building or piece at `end`, or an open one. */
+export const via = (from: number, hexes: readonly Axial[], end: Axial | null, channel: ChannelId = 'solids'): Command =>
+  ({ type: 'line', from, hexes, end, channel });
+
 /** Links without any check, so that logistics tests can start from any state. */
 export function link(state: SimState, from: number, to: number, tier = 0): SimState {
   return {
@@ -71,7 +75,7 @@ export function link(state: SimState, from: number, to: number, tier = 0): SimSt
     nextId: state.nextId + 1,
     corridors: [
       ...state.corridors,
-      { id: state.nextId, from, to, channel: 'solids', tier, flow: 0, status: 'idle' },
+      { id: state.nextId, from, to, channel: 'solids', pieces: [], tier, flow: 0, status: 'idle' },
     ],
   };
 }

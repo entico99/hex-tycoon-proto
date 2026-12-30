@@ -3,11 +3,11 @@ import {
   createInitialState, deserialize, FIXED_STEP_MS, mix32, serialize, buildingAt, tick, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
-import { play, run } from './helpers.ts';
+import { play, run, via } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 4085456732;
+const GOLDEN = 337792577;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {
@@ -17,31 +17,31 @@ function scenario(seed: number): SimState {
   let s = play(
     {
       ...start,
-      expansion: { claims: 0, bankedEu: 200 * UNIT },
+      expansion: { claims: 0, bankedEu: 400 * UNIT },
       structures: start.structures.map((x) => ({ ...x, stock: { ...x.stock, ...stock } })),
     },
     { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 } },
-    { type: 'build', kind: 'yard', hex: { q: 0, r: 1 } },
-    { type: 'build', kind: 'smelter', hex: { q: -1, r: 0 } },
-    { type: 'build', kind: 'processor', hex: { q: -1, r: 1 } },
+    { type: 'build', kind: 'yard', hex: { q: -1, r: 1 } },
+    { type: 'build', kind: 'smelter', hex: { q: 0, r: 0 } },
+    { type: 'build', kind: 'processor', hex: { q: -1, r: 0 } },
   );
   s = run(s, 400, seed);
   const id = (q: number, r: number) => buildingAt(s, { q, r })!.id;
+  const depot = { q: 1, r: -1 };
   return play(
     s,
-    { type: 'build', kind: 'yard', hex: { q: 0, r: 0 } },
-    { type: 'link', from: id(1, 0), to: s.nextId },
-    { type: 'link', from: s.nextId, to: id(-1, 0) },
-    { type: 'link', from: id(-1, 0), to: id(0, 1) },
-    { type: 'link', from: id(-1, 0), to: id(-1, 1) },
-    { type: 'build', kind: 'depot', hex: { q: 1, r: -1 } },
-    { type: 'link', from: yard, to: s.nextId + 5 },
-    { type: 'link', from: id(0, 1), to: s.nextId + 5 },
+    { type: 'link', from: id(1, 0), to: id(0, 0) },
+    { type: 'link', from: id(0, 0), to: id(-1, 1) },
+    { type: 'link', from: id(0, 0), to: id(-1, 0) },
+    { type: 'build', kind: 'depot', hex: depot },
+    { type: 'link', from: yard, to: s.nextId + 3 },
     { type: 'scout', hex: { q: 3, r: 0 } },
     { type: 'scout', hex: { q: -2, r: -1 } },
+    { type: 'claim', hex: { q: 1, r: 1 } },
     { type: 'claim', hex: { q: 2, r: 0 } },
     { type: 'claim', hex: { q: 2, r: -1 } },
-    { type: 'relocate', structure: yard, hex: { q: 2, r: 0 } },
+    via(id(-1, 1), [{ q: 0, r: 1 }, { q: 1, r: 1 }, { q: 2, r: 0 }, { q: 2, r: -1 }], depot),
+    { type: 'relocate', structure: yard, hex: { q: 1, r: -2 } },
     { type: 'retool' },
   );
 }
@@ -63,11 +63,12 @@ test('10,000 ticks give byte-identical output for the same seed', () => {
   expect(serialize(a, SEED)).toBe(serialize(b, SEED));
   expect(a.tick).toBe(TICKS + 400);
   expect(a.elapsedMs).toBe(a.tick * FIXED_STEP_MS);
-  expect(a.structures.filter((x) => x.kind === 'yard').map((x) => x.stores)).toEqual(['scrap', 'metal', 'scrap']);
+  expect(a.structures.filter((x) => x.kind === 'yard').map((x) => x.stores)).toEqual(['scrap', 'metal']);
   expect(a.corridors.filter((c) => c.to === a.structures.at(-1)!.id)).toHaveLength(2);
+  expect(a.corridors.find((c) => c.pieces.length === 4)).toBeDefined();
   expect(a.jobs).toEqual([]);
   expect(a.tooling).toBe(1);
-  expect(a.expansion.claims).toBe(2);
+  expect(a.expansion.claims).toBe(3);
   expect(a.expansion.bankedEu).toBeGreaterThan(0);
 });
 
