@@ -74,6 +74,7 @@ After the follow-ups:
 - [x] Longer corridors as pieces on the hex grid, one IN and one OUT each (D42)
 - [x] Building without power is always allowed, and a Crystal Focus has a ring of its own (D43)
 - [x] Construction takes goods from allowed, reachable buildings, gathering by hand, and a start without a yard (D45)
+- [x] No free buildings: the Salvage Extractor and the Basic Waste Processor have a price (D46)
 
 Next, once Marcin says so: the research tree.
 

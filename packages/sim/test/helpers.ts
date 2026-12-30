@@ -100,7 +100,7 @@ export function settle(state: SimState, seed: number = SEED): SimState {
 
 /** The opening on an island: rings of terrain around the start by distance, and ash beyond. */
 export function island(rings: Readonly<Record<number, string>>): SimState {
-  const s = base(['yard', { q: 0, r: -1 }, { scrap: 200 }]);
+  const s = base(['yard', { q: 0, r: -1 }, { scrap: 200, metal: 20 }]);
   let map: GameMap = {
     ...s.map,
     chunks: s.map.chunks.map((c) => ({

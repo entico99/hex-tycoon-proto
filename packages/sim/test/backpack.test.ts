@@ -55,7 +55,7 @@ test('a job above the limit takes several trips, and is never impossible', () =>
 
 test('a load can mix goods, and nothing is counted twice', () => {
   const job = {
-    ...openJobs(play(base(['yard', YARD]), build('processor', EAST)))[0]!, paid: { scrap: 15 * UNIT, metal: 10 * UNIT },
+    ...openJobs(play(base(['yard', YARD, { metal: 5 }]), build('processor', EAST)))[0]!, paid: { scrap: 15 * UNIT, metal: 10 * UNIT },
     sources: [{ from: 1, resource: 'scrap', amount: 15 * UNIT }, { from: 1, resource: 'metal', amount: 10 * UNIT }],
   } as Job;
   expect(loadOf(job)).toEqual({ goods: { scrap: 15 * UNIT, metal: 5 * UNIT }, trip: 1, trips: 2 });
@@ -68,7 +68,7 @@ test('a load can mix goods, and nothing is counted twice', () => {
 });
 
 test('jobs without materials go straight to the site', () => {
-  const s = play(ownAll(base(['yard', YARD])), build('processor', FAR), { type: 'scout', hex: EAST });
+  const s = play(ownAll(base(['yard', YARD])), { type: 'lay', hex: FAR, in: 3, out: 0, channel: 'solids' }, { type: 'scout', hex: EAST });
   expect(stages(s).every(({ stage }) => stage === 'working')).toBe(true);
   // A claim is paid in EU, which nobody has to carry.
   const claim = play(base(['yard', YARD]), { type: 'claim', hex: { q: 2, r: 0 } });

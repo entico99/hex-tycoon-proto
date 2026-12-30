@@ -20,10 +20,16 @@ const build = (kind: StructureKind, hex: Axial, facing = 0): Command =>
 const at = (s: SimState, hex: Axial) => buildingAt(s, hex)!;
 const core = (s: SimState) => powerReports(s.structures).find((r) => r.grid.hasCore)!;
 
+/** The opening with what the starter loop costs. */
+const funded = (seed: number): SimState => {
+  const s = opened(seed);
+  return { ...s, structures: s.structures.map((x) => ({ ...x, stock: { ...x.stock, scrap: 90 * UNIT, metal: 5 * UNIT } })) };
+};
+
 /** Two Extractors, a Grinder, a Waste Processor and an Exploration Depot. */
 const starter = (seed: number): SimState => {
   const s = play(
-    opened(seed),
+    funded(seed),
     build('extractor', FIELD_1), build('smelter', HOME, 5), build('extractor', FIELD_2), build('processor', FREE), build('depot', OUTSIDE),
   );
   const site = (hex: Axial) => s.jobs.flatMap((j) => (j.type === 'build' && equals(j.hex, hex) ? [j.id] : []))[0]!;
@@ -62,14 +68,14 @@ test.each([
   expect(load(true).structures.slice(0, -1).map((x) => x.speed)).toEqual(kinds.map(() => more));
 });
 
-test('the starter loop fits every region, costs exactly the Grinder and the depot, and leaves one place in the ring', () => {
+test('the starter loop fits every region, costs 90 Scrap and 5 Components, and leaves one place in the ring', () => {
   for (let seed = 0; seed < 200; seed++) {
-    const start = opened(seed);
+    const start = funded(seed);
     const land = hexesOf(start.map).filter((h) => isClaimed(start.map, h));
     expect(land).toHaveLength(9);
     for (const h of land) expect(terrainAt(start.map, h)!.noBuilding, `seed ${seed}`).toBeFalsy();
     const ordered = starter(seed);
-    expect(funds(start).scrap! - funds(ordered).scrap!, `seed ${seed}`).toBe(50 * UNIT);
+    expect([funds(ordered).scrap, funds(ordered).metal], `seed ${seed}`).toEqual([0, 0]);
     const taken = [...ordered.structures, ...ordered.jobs.filter((j) => j.type === 'build')].map((x) => x.hex);
     const waits = [...taken, ...ordered.jobs.flatMap((j) => (j.type === 'lay' ? [j.hex] : []))];
     const inRing = land.filter((h) => distance(CORE.hex, h) <= CORE.range && !waits.some((t) => equals(t, h)));
@@ -99,7 +105,8 @@ test('from nothing: buildings out of reach stand still, and the first fields bri
   s = run(banked(s, 0), 10 * SECOND);
   expect(structureById(s, 2)).toMatchObject({ status: 'off-grid', speed: 0 });
   expect(funds(s).scrap).toBe(0);
-  // Extractors and links are free, so nothing has to be unlinked first.
+  // Scrap gathered by hand pays for a new Extractor, so nothing has to be unlinked first.
+  s = settle(play(s, { type: 'gather', hex: FIELD_3 }));
   s = play(s, { type: 'build', kind: 'extractor', hex: FIELD_3 });
   s = play(s, { type: 'link', from: s.nextId - 1, to: 1 });
   s = run(settle(s), 60 * SECOND);

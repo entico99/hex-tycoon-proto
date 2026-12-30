@@ -96,7 +96,7 @@ test('better tools cut the ticks of work and walking, never below one', () => {
   expect(toolTicks(10, 100, 2)).toBe(1); // 10 ticks become 1
   expect(toolTicks(1, 50, 2)).toBe(1);
   const times = [0, 1, 2].map((t) => ticksFor(at(t), build('extractor', SCRAP)));
-  expect(times).toEqual([26, 13, 3]);
+  expect(times).toEqual([36, 18, 5]);
 });
 
 test('tools need materials, and the last tier needs a technology', () => {

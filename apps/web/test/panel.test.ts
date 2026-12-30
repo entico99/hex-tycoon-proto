@@ -27,11 +27,11 @@ test('own land offers every structure, with its price and time, or what is missi
   expect(panel.title).toBe('Scrap Field (1,0)');
   expect(panel.actions).toMatchObject([
     { label: 'Gather 20 Scrap by hand', enabled: true, detail: '20.0 s' },
-    { label: 'Salvage Extractor', enabled: true, detail: 'Free, 2.0 s' },
+    { label: 'Salvage Extractor', enabled: true, detail: '20 Scrap, 2.0 s' },
     { label: 'Grinder', enabled: true, detail: '30 Scrap, 4.0 s, 2 trips' },
     { label: 'Storage Yard', enabled: true, detail: '20 Scrap, 3.0 s' },
     { label: 'Supply Depot', enabled: false, detail: 'Costs 25 Components. Missing: 25 Components' },
-    { label: 'Basic Waste Processor', enabled: true, detail: 'Free, 3.0 s' },
+    { label: 'Basic Waste Processor', enabled: false, detail: 'Costs 5 Components. Missing: 5 Components' },
     { label: 'Exploration Depot', enabled: true, detail: '20 Scrap, 4.0 s' },
     { label: 'Crystal Focus', enabled: false },
     { label: 'Power Pylon', enabled: false },
@@ -89,7 +89,7 @@ test('the job list shows work, tools and the plan', () => {
   state = result.ok ? result.state : expect.unreachable();
   const { lines, actions } = describePanel(state, { ...NO_FOCUS, jobs: true }).view!;
   expect(lines).toEqual([
-    'Tools: Salvaged tools', 'Now: Build Salvage Extractor (1,0): 0% done, bot on its way, about 2.5 s left',
+    'Tools: Salvaged tools', 'Now: Build Salvage Extractor (1,0): fetching 20 Scrap at Storage Yard (0,-1), about 3.5 s left',
     'Waiting: 0. Planned: 1.', 'The plan cannot start yet. Costs 75 EU. Missing: 75 EU.',
     '1. Claim (2,0): planned, not started. Start the plan under Jobs',
   ]);

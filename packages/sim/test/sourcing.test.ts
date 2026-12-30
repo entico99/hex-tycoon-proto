@@ -17,6 +17,7 @@ const NEAR = { q: -1, r: 1 };
 
 const build = (kind: StructureKind, hex: Axial, staged = false) => ({ type: 'build', kind, hex, staged }) as const;
 const pickup = (kind: StructureKind, mode: PickupMode) => ({ type: 'pickup', kind, mode }) as const;
+const lay = (hex: Axial) => ({ type: 'lay', hex, in: 3, out: 0, channel: 'solids' }) as const;
 const gather = (hex: Axial) => ({ type: 'gather', hex }) as const;
 const from = (id: number | null, amount: number, resource = 'scrap') => ({ from: id, resource, amount: amount * UNIT });
 const cancel = (s: SimState) => play(s, { type: 'cancel', job: openJobs(s)[0]!.id });
@@ -83,8 +84,8 @@ test('a type that is switched off is never used, and the refusal says so', () =>
   const none = play(off, pickup('extractor', 'block'));
   expect(reasonFor(none, build('yard', HOME))).toBe(
     'Costs 20 Scrap. Missing: 20 Scrap. Not used: 100 Scrap in Storage Yard (build pickup is off), 12 Scrap in Salvage Extractor (build pickup is off)');
-  // Something free needs no source.
-  expect(applyCommand(none, build('processor', HOME)).ok).toBe(true);
+  // A corridor piece is free and needs no source.
+  expect(applyCommand(none, lay(HOME)).ok).toBe(true);
   expect(play(none, pickup('yard', 'allow'), build('yard', HOME)).jobs[0]!.sources).toEqual([from(1, 20)]);
 });
 
@@ -191,7 +192,7 @@ test('goods come back to storage that keeps them, not into a yard for something 
 });
 
 test('without room anywhere the robot keeps its goods, works on, and puts them down once there is room', () => {
-  const s = base(['yard', YARD, { scrap: 200 }]);
+  const s = base(['yard', YARD, { scrap: 200, metal: 5 }]);
   const holding = { ...s, bots: [{ ...bot(s), cargo: { scrap: 20 * UNIT } }] };
   const busy = settle(play(holding, build('processor', WEST)));
   expect([buildingAt(busy, WEST)?.kind, bot(busy).cargo]).toEqual(['processor', { scrap: 20 * UNIT }]);
@@ -226,8 +227,8 @@ test('without others it says "Source unavailable", blocks nothing, loses nothing
   expect(missingGoods(job!)).toEqual({ scrap: 20 * UNIT });
   expect(funds(gone).scrap).toBe(20 * UNIT);
   expect(deserialize(serialize(gone, SEED)).state).toEqual(gone);
-  const later = settle(play(gone, build('processor', HOME)));
-  expect([buildingAt(later, HOME)?.kind, buildingAt(later, WEST)]).toEqual(['processor', undefined]);
+  const later = settle(play(gone, lay(HOME)));
+  expect([later.pieces.length, buildingAt(later, WEST)]).toEqual([1, undefined]);
   // A cancel gives nothing back twice.
   expect(funds(cancel(later)).scrap).toBe(20 * UNIT);
   const done = settle(play(later, pickup('yard', 'allow')));
@@ -283,10 +284,10 @@ test('from nothing at all, not even a yard: gather, build the first yard from th
   expect(waitOf(waiting, waiting.jobs[0]!)).toEqual({ type: 'blocked', reason: 'The backpack is full and no storage has room' });
   const both = settle(play(waiting, build('yard', YARD)), 1);
   expect(both.structures.map((x) => [x.kind, x.stock.scrap])).toEqual([['yard', 20 * UNIT]]);
-  const loop = run(settle(play(both, build('extractor', FIELD), build('extractor', { q: 1, r: -1 })), 1), 50, 1);
-  expect(loop.structures).toHaveLength(3);
+  const loop = run(settle(play(both, build('extractor', { q: 1, r: -1 })), 1), 50, 1);
+  expect(loop.structures).toHaveLength(2);
   const linked = play(loop, { type: 'link', from: buildingAt(loop, { q: 1, r: -1 })!.id, to: buildingAt(loop, YARD)!.id });
-  expect(funds(run(linked, 200, 1)).scrap).toBeGreaterThan(40 * UNIT);
+  expect(funds(run(linked, 300, 1)).scrap).toBeGreaterThan(40 * UNIT);
 });
 
 test('without any storage a cancel keeps everything in the backpack', () => {

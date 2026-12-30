@@ -23,13 +23,16 @@ test('the whole loop from the first 60 Scrap: extract, grind, convert, spend to 
     build('extractor', SCRAP), // 2
     { type: 'build', kind: 'smelter', hex: HOME, facing: 0 }, // 3
     { type: 'link', from: 2, to: 3 },
-    build('depot', { q: -1, r: 1 }), // 5
-    { type: 'link', from: 3, to: 5 },
   );
+  // The last 10 Scrap are too little for a depot. The robot gathers the rest by hand.
+  expect(reasonFor(s, build('depot', { q: -1, r: 1 }))).toBe('Costs 20 Scrap. Missing: 10 Scrap');
+  s = settle(play(s, { type: 'gather', hex: { q: 0, r: 1 } }));
+  s = settle(play(s, build('depot', { q: -1, r: 1 })));
+  s = play(s, { type: 'link', from: 3, to: buildingAt(s, { q: -1, r: 1 })!.id });
+  expect(reasonFor(s, claim(NEXT_DOOR))).toMatch(/^Costs 75 EU\. Missing: \d+ EU$/);
   s = run(s, 200);
   expect(s.corridors).toHaveLength(2);
   expect(s.jobs).toEqual([]);
-  expect(reasonFor(s, claim(NEXT_DOOR))).toMatch(/^Costs 75 EU\. Missing: \d+ EU$/);
   for (let i = 0; i < 1000 && !applyCommand(s, claim(NEXT_DOOR)).ok; i++) s = run(s, 1);
   s = settle(play(s, claim(NEXT_DOOR)));
   expect(isClaimed(s.map, NEXT_DOOR)).toBe(true);

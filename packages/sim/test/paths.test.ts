@@ -3,13 +3,15 @@ import {
   applyCommand, buildingAt, claimHex, equals, funds, hexesOf, isClaimed, JOB_TRAVEL, neighbors,
   newStructure, NO_CLAIMED_PATH, openJobs, packedStructures, terrainAt, ticksLeft, UNIT, waitOf, goalOf, SOURCE_UNAVAILABLE,
 } from '../src/index.ts';
-import type { Axial, SimState, StructureKind } from '../src/index.ts';
+import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
 import { base, island, link, play, reasonFor, run, settle, opened } from './helpers.ts';
 
 const YARD = { q: 0, r: -1 };
 const build = (kind: StructureKind, hex: Axial, staged = false) => ({ type: 'build', kind, hex, staged }) as const;
 const claim = (q: number, r = 0) => ({ type: 'claim', hex: { q, r } }) as const;
 const scout = (q: number, r = 0) => ({ type: 'scout', hex: { q, r } }) as const;
+
+const lay = (hex: Axial) => ({ type: 'lay', hex, in: 3, out: 0, channel: 'solids' }) as const;
 
 const own = (state: SimState, ...hexes: Axial[]): SimState => ({
   ...state, map: hexes.reduce((map, hex) => claimHex(map, hex, []), state.map),
@@ -77,18 +79,18 @@ test('no order is taken, and nothing paid, where only water joins the land to st
   expect(isClaimed(settle(play(s, claim(5))).map, { q: 5, r: 0 })).toBe(true);
 });
 
-/** The same order, on land that water parts from storage. A yard is paid for, and a processor is free. */
-function stuck(kind: StructureKind = 'yard'): SimState {
+/** The same order, on land that water parts from storage. A yard has its price set aside, and a piece is free. */
+function stuck(order: Command = build('yard', BEHIND)): SimState {
   const s = across();
   const dry = s.map.chunks.map((c) => ({ ...c, terrain: c.terrain.replaceAll('w', 'a') }));
-  const ordered = play({ ...s, map: { ...s.map, chunks: dry } }, build(kind, BEHIND));
+  const ordered = play({ ...s, map: { ...s.map, chunks: dry } }, order);
   return { ...ordered, map: s.map };
 }
 
 test.each([
-  ['processor', 'No claimed path'], ['yard', 'Source unavailable'],
-] as const)('a %s in the queue that cannot be reached says so, holds up nothing, and can be cancelled', (kind, reason) => {
-  const s = stuck(kind);
+  ['piece', lay(BEHIND), 'No claimed path'], ['yard', build('yard', BEHIND), 'Source unavailable'],
+] as const)('a %s in the queue that cannot be reached says so, holds up nothing, and can be cancelled', (_, order, reason) => {
+  const s = stuck(order);
   const blocked = { type: 'blocked', reason };
   expect(waitOf(s, s.jobs[0]!)).toEqual(blocked);
   const later = settle(play(s, build('processor', { q: 1, r: 0 })));
@@ -152,12 +154,12 @@ test('after scouting or a claim, the bot goes back to its land the short way and
   // Out in the open.
   const scouted = settle(play(island({}), scout(3)));
   expect(scouted.bots[0]!.hex).toEqual({ q: 3, r: 0 });
-  const back = walk(play(scouted, build('processor', { q: -1, r: 0 })));
+  const back = walk(play(scouted, lay({ q: -1, r: 0 })));
   expect(back.hexes.map((hex) => isDry(back.state, hex))).toEqual([false, false, true, true, true]);
   expect(back.state.map).toEqual(scouted.map);
   // On a water tile, and on land behind water.
   const wet = settle(play(island({ 2: 'w' }), claim(2)));
-  const ashore = walk(play(wet, build('processor', { q: -1, r: 0 })));
+  const ashore = walk(play(wet, lay({ q: -1, r: 0 })));
   expect(ashore.hexes.map((hex) => isDry(wet, hex))).toEqual([false, true, true, true]);
   const over = settle(play(wet, claim(3)));
   expect(over.bots[0]!.hex).toEqual(BEHIND);
@@ -192,6 +194,7 @@ test('in any region, a bot on its land never leaves it to haul or build', () => 
 });
 
 test('a fresh base still builds and expands from nothing', () => {
-  const s = settle(play(base(['yard', YARD]), build('extractor', { q: 1, r: -1 }), { type: 'link', from: 2, to: 1 }));
+  const gathered = settle(play(base(['yard', YARD]), { type: 'gather', hex: { q: 1, r: -1 } }));
+  const s = settle(play(gathered, build('extractor', { q: 1, r: -1 }), { type: 'link', from: gathered.nextId, to: 1 }));
   expect(s.corridors).toHaveLength(1);
 });

@@ -36,7 +36,7 @@ export type PortWay = 'in' | 'out';
 export interface StructureDef {
   readonly id: string;
   readonly label: string;
-  /** Whole units, paid from storage when it is ordered. */
+  /** Whole units, set aside at their sources when it is ordered (D45). No building is free (D46). */
   readonly cost: Amounts;
   /** Job ticks to build it, before tools. */
   readonly buildTicks: number;
@@ -94,7 +94,7 @@ export const STRUCTURES = [
   {
     id: 'extractor',
     label: 'Salvage Extractor',
-    cost: {}, // free, and the core powers the first fields, so a game can restart from nothing (D40)
+    cost: { scrap: 20 }, // one trip of gathering by hand, so a base can always start again (D46)
     buildTicks: 20,
     terrain: ['scrap'],
     slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
@@ -150,10 +150,10 @@ export const STRUCTURES = [
     storageSlots: HUB_SLOTS,
   },
   {
-    // Free, and it must stay slow (D10). Without power waste still clears by absorption (D11).
+    // It must stay slow (D10). Without it, or without power, waste still clears by absorption (D11).
     id: 'processor',
     label: 'Basic Waste Processor',
-    cost: {},
+    cost: { metal: 5 },
     buildTicks: 30,
     slots: [
       {
