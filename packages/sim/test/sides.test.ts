@@ -47,8 +47,8 @@ test('turning a building is free and at once, and names the corridor that stops 
   expect(reasonFor(s, rotate(1, 1))).toBe('Turning it makes no difference');
   play(play(s, { type: 'unlink', corridor: s.corridors[0]!.id }), rotate(2, 1));
   // An ordered corridor counts too.
-  const ordered = play(base(['yard', EAST, { scrap: 50 }], ['smelter', HOME]), { type: 'link', from: 1, to: 2 });
-  expect(reasonFor(ordered, rotate(2, 1))).toBe('Storage Yard (1,0) → Grinder (0,0) would not fit its sides. Cancel that link first');
+  const ordered = play(ownAll(base(['yard', { q: 2, r: 0 }, { scrap: 50 }], ['smelter', HOME])), { type: 'link', from: 1, to: 2 });
+  expect(reasonFor(ordered, rotate(2, 1))).toBe('Storage Yard (2,0) → Grinder (0,0) would not fit its sides. Cancel that link first');
 });
 
 test('a move is refused if a corridor would end up on a wrong side, by name', () => {
@@ -102,9 +102,11 @@ test('a forced side never flips: it refuses the wrong way, and the others turn a
 });
 
 test('a side cannot be forced against a corridor that is there or ordered', () => {
-  const s = play(base(['yard', HOME, { scrap: 50 }], ['extractor', EAST], ['smelter', WEST]), { type: 'link', from: 2, to: 1 });
-  expect(reasonFor(s, side(1, 0, 'out'))).toBe('Salvage Extractor (1,0) → Storage Yard (0,0) would not fit its sides. Cancel that link first');
-  const built = settle(s);
+  const start = ownAll(base(['yard', HOME, { scrap: 50 }], ['extractor', EAST], ['smelter', WEST]));
+  const apart = { ...start, structures: start.structures.map((x) => (x.id === 2 ? { ...x, hex: { q: 2, r: 0 } } : x)) };
+  expect(reasonFor(play(apart, { type: 'link', from: 2, to: 1 }), side(1, 0, 'out')))
+    .toBe('Salvage Extractor (2,0) → Storage Yard (0,0) would not fit its sides. Cancel that link first');
+  const built = play(start, { type: 'link', from: 2, to: 1 });
   expect(reasonFor(built, side(1, 0, 'out'))).toBe('Salvage Extractor (1,0) → Storage Yard (0,0) would not fit its sides. Unlink it first');
   play(built, side(1, 0, 'in'), side(1, 0, null), side(1, 3, 'out'));
   expect(reasonFor(built, side(1, 0, null))).toBe('It is set to that already');
@@ -146,7 +148,7 @@ const crowd = () => base(
   ['extractor', WEST], ['processor', SOUTH_WEST], ['depot', SOUTH_EAST],
 );
 
-test('all six rotations of a Grinder: the order is exactly the preview, in corridors and in price', () => {
+test('all six rotations of a Grinder: the order is exactly the preview, and only the Grinder costs something', () => {
   for (let facing = 0; facing < 6; facing++) {
     const s = crowd();
     const { preview, links, skipped } = connections(s, 'smelter', HOME, facing);
@@ -155,8 +157,8 @@ test('all six rotations of a Grinder: the order is exactly the preview, in corri
     const pairs = (x: SimState) => x.jobs.flatMap((j) => (j.type === 'link' ? [[j.from, j.to, j.channel]] : []));
     expect(pairs(ordered)).toEqual(pairs(preview!));
     expect(pairs(ordered)).toHaveLength(links.length);
-    // The Grinder and 1 Scrap for each corridor. Skipped neighbours cost nothing.
-    expect(funds(s).scrap! - funds(ordered).scrap!).toBe((30 + links.length) * UNIT);
+    // Only the Grinder has a price.
+    expect(funds(s).scrap! - funds(ordered).scrap!).toBe(30 * UNIT);
     const done = settle(ordered);
     expect(done.corridors).toHaveLength(links.length);
     expect(fits(done)).toBe(true);
@@ -211,12 +213,15 @@ test('a forced side is respected', () => {
   });
 });
 
-test('all or nothing: a price that is too high builds nothing, and without corridors it may still fit', () => {
+test('a price that is too high builds nothing, and corridors add nothing to it', () => {
   const s = base(['yard', EAST, { scrap: 30 }]);
-  expect(applyCommand(s, place('smelter', HOME))).toEqual({ ok: false, short: true, reason: 'Costs 31 Scrap. Missing: 1 Scrap' });
-  const plain = play(s, place('smelter', HOME, 0, false));
-  expect(plain.jobs).toHaveLength(1);
-  expect(funds(plain).scrap).toBe(0);
+  for (const connect of [true, false]) {
+    expect(applyCommand(base(['yard', EAST, { scrap: 29 }]), place('smelter', HOME, 0, connect)))
+      .toEqual({ ok: false, short: true, reason: 'Costs 30 Scrap. Missing: 1 Scrap' });
+    const ordered = play(s, place('smelter', HOME, 0, connect));
+    expect(ordered.jobs).toHaveLength(connect ? 2 : 1);
+    expect(funds(ordered).scrap).toBe(0);
+  }
   // As a plan it is free.
   expect(play(s, { ...place('smelter', HOME), staged: true }).jobs.map((j) => [j.type, j.staged])).toEqual([['build', true], ['link', true]]);
 });

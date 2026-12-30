@@ -7,7 +7,8 @@ import { isStorage } from './ports.ts';
 import { ECOLOGY, type EcologyField } from './ecology.ts';
 import { FLEET, JOB_TICK_MS, TOOL_TIERS } from './fleet.ts';
 import { distance, type Axial } from './hex.ts';
-import { pruneJobs } from './jobs.ts';
+import { credit } from './economy.ts';
+import { openBays, pruneJobs } from './jobs.ts';
 import { isResourceId, sumAmounts, type Amounts } from './resources.ts';
 import type {
   CorridorStatus, GameMap, JobType, SimState, StructureStatus,
@@ -18,7 +19,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 15;
+export const SAVE_VERSION = 16;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -363,6 +364,35 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     if (!isObject(state) || !isListOf(state['structures'], isObject)) throw new SaveError(DAMAGED);
     return { ...save, state: { ...state, structures: state['structures'].map((s) => ({ ...s, wants: s['speed'] })) } };
   },
+  // Corridors cost nothing any more (D41). What was paid for them, and for ordered links, upgrades and
+  // moves, is noted as `owed`. `deserialize` puts it into storage once the save is checked.
+  15: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (
+      !isObject(state) || !isListOf(state['corridors'], isObject) || !isListOf(state['bots'], isObject) ||
+      !isListOf(state['jobs'], isObject)
+    ) {
+      throw new SaveError(DAMAGED);
+    }
+    const owed: Amounts[] = [];
+    const take = (paid: unknown) => {
+      if (!isAmounts(paid)) throw new SaveError(DAMAGED);
+      owed.push(paid as Amounts);
+    };
+    const freed = (job: unknown) => {
+      if (!isObject(job) || !['link', 'upgrade', 'relocate'].includes(String(job['type']))) return job;
+      take(job['paid']);
+      return { ...job, paid: {}, carried: 0, delivered: 0 };
+    };
+    const corridors = state['corridors'].map(({ paid, ...corridor }) => {
+      take(paid);
+      return corridor;
+    });
+    const bots = state['bots'].map((b) => ({ ...b, job: freed(b['job']) }));
+    const jobs = state['jobs'].map(freed);
+    return { ...save, owed: sumAmounts(...owed), state: { ...state, corridors, bots, jobs } };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -429,8 +459,11 @@ export function deserialize(json: string): SaveFile {
   }
   assertSave(save);
   const version = raw['version'] as number;
-  // Before version 13 a pump could be ordered anywhere. What was paid for such an order comes back.
+  const { format, seed: world } = save;
   let { state: loaded } = save;
+  // Before version 16 corridors had a price. All of it comes back here, once: the next save is a new one (D41).
+  if (version < 16) loaded = credit(loaded, (save['owed'] ?? {}) as Amounts);
+  // Before version 13 a pump could be ordered anywhere. What was paid for such an order comes back.
   if (version < 13) loaded = pruneJobs(loaded);
   // Before version 8 a corridor could run through a building (D24).
   if (version < 8) {
@@ -439,7 +472,7 @@ export function deserialize(json: string): SaveFile {
   }
   // Before version 14 buildings had no fixed sides (D33). This runs once: the next save is a new one.
   if (version < 14) loaded = resolveSides(loaded);
-  return { ...save, state: loaded };
+  return { format, version: SAVE_VERSION, seed: world, state: openBays(loaded) };
 }
 
 /** The last two arguments exist so tests can exercise migrations before one ships. */
@@ -545,7 +578,7 @@ function isState(state: unknown): state is SimState {
       const { from, to, channel, tier } = c;
       return (
         structureIds.has(from) && structureIds.has(to) && isChannel(channel) &&
-        isCount(tier) && tier < CORRIDOR_TIERS.length && isAmounts(c['paid']) &&
+        isCount(tier) && tier < CORRIDOR_TIERS.length &&
         isCount(c['flow']) && isKey(CORRIDOR_STATUS, c['status'])
       );
     }) &&

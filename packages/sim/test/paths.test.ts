@@ -134,14 +134,16 @@ test('goods come from storage that a claimed path joins to the site, not from ne
   expect(funds(play(gone, { type: 'cancel', job: gone.jobs[0]!.id })).scrap).toBe(300 * UNIT);
 });
 
-test('a link or an upgrade needs a claimed path to its start', () => {
+test('a longer link or an upgrade needs a claimed path, and buildings side by side need none', () => {
   const s = own(across(), { q: 4, r: -1 });
   const far = {
     ...s, nextId: 4,
-    structures: [...s.structures, newStructure(2, 'extractor', BEHIND), newStructure(3, 'smelter', { q: 4, r: 0 })],
+    structures: [...s.structures, newStructure(2, 'extractor', BEHIND), newStructure(3, 'yard', { q: 4, r: 0 })],
   };
-  expect(reasonFor(far, { type: 'link', from: 2, to: 3 })).toBe(NO_CLAIMED_PATH);
-  expect(reasonFor(link(far, 2, 3), { type: 'upgrade', corridor: 4 })).toBe(NO_CLAIMED_PATH);
+  expect(play(far, { type: 'link', from: 2, to: 3 }).corridors).toHaveLength(1);
+  const apart = { ...far, structures: far.structures.map((x) => (x.id === 3 ? { ...x, hex: { q: 5, r: 0 } } : x)) };
+  expect(reasonFor(apart, { type: 'link', from: 2, to: 3 })).toBe(NO_CLAIMED_PATH);
+  expect(reasonFor(link(apart, 2, 3), { type: 'upgrade', corridor: 4 })).toBe(NO_CLAIMED_PATH);
 });
 
 test('after scouting or a claim, the bot goes back to its land the short way and stays on it', () => {

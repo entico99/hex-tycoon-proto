@@ -76,7 +76,7 @@ export interface Structure {
  */
 export type CorridorStatus = 'idle' | 'flowing' | 'limited' | 'blocked' | 'filtered';
 
-/** One-way link between two structures. Never holds cargo: flow is a rate (D7). */
+/** One-way link between two structures. Never holds cargo: flow is a rate (D7). It costs nothing (D41). */
 export interface Corridor {
   readonly id: number;
   readonly from: number;
@@ -84,8 +84,6 @@ export interface Corridor {
   readonly channel: ChannelId;
   /** Index in CORRIDOR_TIERS. */
   readonly tier: number;
-  /** Micro-units it was bought for, upgrades included. Returned when it is unlinked. */
-  readonly paid: Amounts;
   /** Telemetry from the last tick: milli-units per second. Nothing in the sim reads it. */
   readonly flow: number;
   readonly status: CorridorStatus;

@@ -209,12 +209,13 @@ test('a new game is asked about first', () => {
   expect([...asked.intents.values()]).toEqual([{ type: 'restart' }]);
 });
 
-test('the hint for a new corridor says when it is free', () => {
+test('the hints for a new corridor and for a move name no price', () => {
   const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], []);
   const hint = (from: number) =>
     describePanel(state, { ...NO_FOCUS, mode: { type: 'link', from } }).view!.lines[1];
-  expect(hint(2)).toBe('Costs 1 Scrap per hex of length. It is free while no other one brings Scrap to storage.');
-  expect(hint(3)).toBe('Costs 1 Scrap per hex of length.');
+  expect(hint(2)).toBe('Buildings side by side link at once. The robot builds longer corridors.');
+  expect(describePanel(state, { ...NO_FOCUS, mode: { type: 'relocate', structure: 3 } }).view!.lines[1])
+    .toBe('It stops working until it stands again. Its corridors come along.');
 });
 
 test('a building with waste shows what is left, for how long, and how to stop the supply', () => {
@@ -225,7 +226,7 @@ test('a building with waste shows what is left, for how long, and how to stop th
     nextId: 4,
     structures: [...start.structures, newStructure(2, 'smelter', hex, { slag: 9 })],
     corridors: [
-      { id: 3, from: 1, to: 2, channel: 'solids', tier: 0, flow: 0, status: 'idle', paid: {} },
+      { id: 3, from: 1, to: 2, channel: 'solids', tier: 0, flow: 0, status: 'idle' },
     ],
   };
   const { lines, actions } = describePanel(state, at(-1, 0)).view!;
@@ -314,7 +315,7 @@ const factory = (
     ...start, nextId: 100,
     structures: [...start.structures, ...list.map(([kind, q, r, units], i) => newStructure(i + 2, kind, { q, r }, units))],
     corridors: links.map(([from, to], i) => (
-      { id: 50 + i, from, to, channel: 'solids', tier: 0, paid: {}, flow: 0, status: 'idle' } as const
+      { id: 50 + i, from, to, channel: 'solids', tier: 0, flow: 0, status: 'idle' } as const
     )),
   };
 };
@@ -343,20 +344,19 @@ test('a yard shows the one good it stores, and can change once it is empty', () 
   expect(press(metal, at(0, 0), 'Clear the choice')).toEqual(state);
 });
 
-test('an upgrade shows its price, then its progress, and can be cancelled with a refund', () => {
+test('an upgrade shows only its time, then its progress, and can be cancelled', () => {
   const start = factory([['smelter', 0, 0]], [[1, 2]]);
   const name = '→ Grinder (0,0)';
   const button = (s: SimState) => describePanel(s, at(0, -1)).view!.actions.find((a) => a.label === `Belt ${name}`)!;
   const lines = (s: SimState, q = 0, r = -1) => describePanel(s, at(q, r)).view!.lines;
   const cancel = `Cancel: Belt Storage Yard (0,-1) ${name}`;
-  // Nothing is ordered that cannot be paid for.
-  expect(button(start)).toMatchObject({ enabled: false, detail: 'Costs 1 Components. Missing: 1 Components' });
+  expect(button(start)).toMatchObject({ enabled: true, detail: '0.2 s' });
 
   const rich: SimState = {
     ...start, structures: start.structures.map((x) => (x.id === 1 ? { ...x, stock: { ...x.stock, metal: UNIT } } : x)),
   };
   let state = press(rich, at(0, -1), `Belt ${name}`);
-  expect(state.structures[0]!.stock.metal).toBe(0);
+  expect(state.structures).toEqual(rich.structures);
   expect(button(state)).toMatchObject({ enabled: false, detail: 'Upgrade ordered: ready, waiting for the bot' });
   for (const [q, r] of [[0, -1], [0, 0]] as const) {
     expect(lines(state, q, r)).toContain('Upgrade to Belt: ready, waiting for the bot');
@@ -364,12 +364,11 @@ test('an upgrade shows its price, then its progress, and can be cancelled with a
   }
   state = tick(state, 100, SEED);
   expect(state.jobs).toEqual([]);
-  expect(button(state).detail).toMatch(/^Upgrade ordered: fetching 1 Components, about \d\.\d s left$/);
+  expect(button(state).detail).toMatch(/^Upgrade ordered: 0% done, bot on its way, about \d\.\d s left$/);
   // The corridor works on in the meantime.
   expect(state.corridors[0]!.flow).toBeGreaterThan(0);
-  const refunded = press(state, at(0, -1), cancel);
-  expect(refunded.structures[0]!.stock.metal).toBe(UNIT);
-  expect(refunded.bots[0]!.job).toBeNull();
+  const cancelled = press(state, at(0, -1), cancel);
+  expect(cancelled.bots[0]!.job).toBeNull();
   const seen = new Set<string>();
   while (state.bots[0]!.job) {
     seen.add(button(state).detail!);
@@ -505,7 +504,7 @@ test('the stock bar shows spendable goods and the EU bank in whole units', () =>
 test('a corridor over water from an older save warns that it cannot be linked again', () => {
   const state = factory([['smelter', -1, 1], ['yard', -3, 1], ['yard', -1, 0]], [[2, 3], [2, 4]]);
   const unlink = describePanel(state, at(-1, 1)).view!.actions.filter((a) => a.label.startsWith('Unlink')).map((a) => a.detail);
-  expect(unlink).toEqual(['Full refund. It crosses Water, so it cannot be linked again', 'Full refund']);
+  expect(unlink).toEqual(['Stops this flow. It crosses Water, so it cannot be linked again', 'Stops this flow']);
 });
 
 test('a supply depot shows its slots as cells, its sides, and one link button per channel', () => {
@@ -546,7 +545,7 @@ test('a link mode for one channel offers only buildings that take it, and orders
 
 test('beside a supply depot, the corridor for waste is told apart from the one for goods', () => {
   const start = createInitialState(SEED);
-  const corridor = { from: 50, to: 51, tier: 0, paid: {}, flow: 0, status: 'idle' } as const;
+  const corridor = { from: 50, to: 51, tier: 0, flow: 0, status: 'idle' } as const;
   const state: SimState = {
     ...start, nextId: 60,
     structures: [...start.structures, newStructure(50, 'smelter', { q: -1, r: 0 }), newStructure(51, 'hub', { q: 0, r: 0 })],
@@ -579,14 +578,14 @@ const open = (state: SimState, focus: Focus, label: string): Focus => {
   return intent.type === 'mode' ? { ...focus, mode: intent.mode } : expect.unreachable();
 };
 
-test('placing shows the ghost, its corridors and one price, and nothing is paid before Build', () => {
+test('placing shows the ghost, its corridors and only its own price, and nothing is paid before Build', () => {
   const start = createInitialState(SEED);
   let focus = open(start, at(0, 0), 'Grinder');
   const view = describePanel(start, focus).view!;
   expect(view.title).toBe('Place Grinder');
   expect(view.lines[0]).toMatch(/^← Storage Yard .*: Scrap$/);
   expect(view.actions.map((a) => [a.label, a.detail])).toEqual([
-    ['Build', '31 Scrap in total'], ['Rotate', 'Turns by one side'], ['Auto-connect: on', 'Tap to switch off'],
+    ['Build', '30 Scrap'], ['Rotate', 'Turns by one side'], ['Auto-connect: on', 'Tap to switch off'],
   ]);
   const ghost = shownState(start, focus);
   expect(ghost.jobs.map((j) => [j.type, j.staged])).toEqual([['build', true], ['link', true]]);
@@ -597,13 +596,13 @@ test('placing shows the ghost, its corridors and one price, and nothing is paid 
   for (let i = 0; i < 3; i++) focus = open(start, focus, 'Rotate');
   const turned = describePanel(start, focus).view!;
   expect(turned.lines[0]).toMatch(/^Not connected: Storage Yard .* side of Grinder \(0,0\) is OUT\. Rotate it first\.$/);
-  expect(turned.actions[0]!.detail).toBe('30 Scrap in total');
+  expect(turned.actions[0]!.detail).toBe('30 Scrap');
   expect(shownState(start, focus).jobs).toHaveLength(1);
 
   // Without corridors the way it stands does not matter.
   for (let i = 0; i < 3; i++) focus = open(start, focus, 'Rotate');
   focus = open(start, focus, 'Auto-connect');
-  expect(describePanel(start, focus).view!.actions[0]!.detail).toBe('30 Scrap in total');
+  expect(describePanel(start, focus).view!.actions[0]!.detail).toBe('30 Scrap');
   expect(press(start, focus, 'Build').jobs).toHaveLength(1);
 });
 
@@ -619,7 +618,7 @@ test('a ghost on a hex where it cannot stand says why and cannot be ordered', ()
 test('Rotate turns a building as its corridors allow, and names the one that stops it', () => {
   const linked = factory([['yard', 0, 0, { scrap: 50 }], ['smelter', -1, 0]], []);
   const [yard, smelter] = [buildingAt(linked, { q: 0, r: 0 })!.id, buildingAt(linked, { q: -1, r: 0 })!.id];
-  const corridor = { id: 90, from: yard, to: smelter, tier: 0, paid: {}, flow: 0, status: 'idle', channel: 'solids' } as const;
+  const corridor = { id: 90, from: yard, to: smelter, tier: 0, flow: 0, status: 'idle', channel: 'solids' } as const;
   const state: SimState = { ...linked, nextId: 100, corridors: [corridor] };
   const rotate = (s: SimState) => describePanel(s, at(-1, 0)).view!.actions.find((a) => a.label === 'Rotate')!;
   expect(describePanel(state, at(-1, 0)).view!.lines).toContain('Takes in: East, North-east, North-west.');
@@ -634,7 +633,7 @@ test('Rotate turns a building as its corridors allow, and names the one that sto
 test('each side of storage steps through Auto, IN and OUT, and passes over what a corridor rules out', () => {
   const linked = factory([['yard', 0, 0], ['extractor', 1, 0]], []);
   const [yard, extractor] = [buildingAt(linked, { q: 0, r: 0 })!.id, buildingAt(linked, { q: 1, r: 0 })!.id];
-  const corridor = { id: 90, from: extractor, to: yard, tier: 0, paid: {}, flow: 0, status: 'idle', channel: 'solids' } as const;
+  const corridor = { id: 90, from: extractor, to: yard, tier: 0, flow: 0, status: 'idle', channel: 'solids' } as const;
   let state: SimState = { ...linked, nextId: 100, corridors: [corridor] };
   const focus = open(state, at(0, 0), 'Set sides');
   expect(describePanel(state, focus).view!.title).toBe('Sides of Storage Yard');

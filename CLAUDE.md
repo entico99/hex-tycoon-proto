@@ -1,6 +1,6 @@
 # Hex Tycoon (working codename)
 
-Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37). The next piece of work starts when Marcin says so.
+Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), and free links (D41). The next piece of work starts when Marcin says so.
 
 Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and the Parking Lot. `docs/SPEC_V1.md` holds the design and its open decisions (TBD).
 
@@ -26,7 +26,8 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 ## Rules for changes
 
 - `tick(state, dt, seed)` is pure. `dt` is whole milliseconds. Randomness comes only from `rngForTick`.
-- Bot work is a `Job`: one entry per type in `RULES` in `jobs.ts`, with its ticks in `fleet.ts`. Only removing and unlinking are instant.
+- Bot work is a `Job`: one entry per type in `RULES` in `jobs.ts`, with its ticks in `fleet.ts`. Only removing, unlinking and links between buildings side by side (`openBays`) are instant.
+- Corridors have no price: links, upgrades and moves are free, and nothing comes back for them (D41).
 - A job is paid in full when it is ordered, or refused. Only a staged job, the plan, is unpaid (D18). No job ever waits for its price.
 - Player actions are `Command`s, run by the pure `applyCommand`. The UI asks it, through a dry run, what is allowed; it never repeats a rule.
 - Where a bot may walk comes only from `paths.ts`, by the `JOB_TRAVEL` of its job. Only exploring trips lift fog on the way (D39).

@@ -1,4 +1,3 @@
-import { credit } from './economy.ts';
 import { crosses, distance, wayBetween, type Axial } from './hex.ts';
 import type { Corridor, GameMap, SimState } from './state.ts';
 import { terrainDef } from './terrain.ts';
@@ -40,17 +39,14 @@ export function groundInTheWay(map: GameMap, from: Axial, to: Axial): GroundBloc
   return undefined;
 }
 
-/** Takes a corridor away with a full refund, and marks both of its ends. */
+/** Takes a corridor away, and marks both of its ends. It cost nothing, so nothing comes back (D41). */
 export function cut(state: SimState, corridor: Corridor): SimState {
   const ends = [corridor.from, corridor.to];
-  return credit(
-    {
-      ...state,
-      corridors: state.corridors.filter((c) => c !== corridor),
-      structures: state.structures.map((s) => (ends.includes(s.id) ? { ...s, cutOff: true } : s)),
-    },
-    corridor.paid,
-  );
+  return {
+    ...state,
+    corridors: state.corridors.filter((c) => c !== corridor),
+    structures: state.structures.map((s) => (ends.includes(s.id) ? { ...s, cutOff: true } : s)),
+  };
 }
 
 /**
