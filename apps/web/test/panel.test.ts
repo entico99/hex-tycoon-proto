@@ -220,7 +220,7 @@ test('the hints for a new corridor and for a move name no price', () => {
   const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], []);
   const hint = (from: number) =>
     describePanel(state, { ...NO_FOCUS, mode: { type: 'link', from } }).view!.lines[1];
-  expect(hint(2)).toMatch(/^Buildings side by side link at once\. For a longer way, click free hexes one by one/);
+  expect(hint(2)).toMatch(/^Buildings side by side link at once\. For a longer way, drag from the building to the other one, or click free hexes one by one/);
   expect(describePanel(state, { ...NO_FOCUS, mode: { type: 'relocate', structure: 3 } }).view!.lines[1])
     .toBe('It stops working until it stands again. Links that do not fit its new place come apart.');
 });
@@ -541,7 +541,7 @@ test('a longer corridor is drawn tap by tap, shows as a ghost, and ends at a bui
     { type: 'lay', hex: { q: 0, r: 1 }, staged: true }, { type: 'lay', hex: { q: 0, r: 0 }, staged: true },
   ]);
   const { view } = describePanel(state, focus);
-  expect(view!.lines[1]).toBe('2 pieces so far. Click a building to finish, or the last piece to take it back.');
+  expect(view!.lines[1]).toBe('2 pieces so far. Drag on from the last piece, or click a building to finish. A click on the last piece takes it back.');
   expect(view!.actions.map((a) => a.label)).toEqual(['Build as it is', 'Undo the last piece']);
   // The last piece again takes it back, and the start clears all.
   expect(tap(0, 0)).toMatchObject({ mode: { hexes: [{ q: 0, r: 1 }] } });
@@ -656,7 +656,7 @@ test('a supply depot offers a corridor for waste only while it holds some', () =
   const holding = (units: { slag?: number; scrap?: number }): SimState =>
     ({ ...start, nextId: 60, structures: [...start.structures, newStructure(50, 'hub', { q: 0, r: 0 }, units)] });
   expect(button(holding({ scrap: 10 }))).toMatchObject({ enabled: false, detail: 'Holds no Waste' });
-  expect(button(holding({ slag: 1 }))).toMatchObject({ enabled: true, detail: 'New corridor' });
+  expect(button(holding({ slag: 1 }))).toMatchObject({ enabled: true, detail: 'Or drag from the building' });
   // A Grinder makes waste, so it can be linked before there is any.
   const grinder = { ...start, nextId: 60, structures: [...start.structures, newStructure(50, 'smelter', { q: 0, r: 0 })] };
   expect(button(grinder)).toMatchObject({ enabled: true });
@@ -748,7 +748,7 @@ test('an Extractor that gives somewhere offers no second link, and says where it
   const state = factory([['extractor', 1, 0], ['yard', 0, 0]], [[2, 3]]);
   const link = (s: SimState) => describePanel(s, at(1, 0)).view!.actions.find((a) => a.label === 'Link to…');
   expect(link(state)).toMatchObject({ enabled: false, detail: 'Salvage Extractor (1,0) gives to one building only, now Storage Yard (0,0)' });
-  expect(link({ ...state, corridors: [] })).toMatchObject({ enabled: true, detail: 'New corridor' });
+  expect(link({ ...state, corridors: [] })).toMatchObject({ enabled: true, detail: 'Or drag from the building' });
   // One that is only planned can be opened outside planning too.
   const start = opened(SEED);
   const planned = applyCommand(start, { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 }, staged: true });

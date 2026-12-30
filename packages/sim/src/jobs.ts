@@ -344,7 +344,7 @@ export const hasRoom = (state: SimState, hex: Axial, others: readonly Job[] = op
   takenReason(state, hex, others) === undefined;
 
 /** Why no piece of a corridor can lie on a hex (D42). */
-function checkPiecePlace(state: SimState, hex: Axial, others: readonly Job[]): string | undefined {
+export function checkPiecePlace(state: SimState, hex: Axial, others: readonly Job[]): string | undefined {
   if (!inMap(state.map, hex)) return 'Outside the region';
   // Fog is refused whatever it hides, so that gives nothing away.
   if (!isSeen(state.map, hex)) return 'Not explored yet';

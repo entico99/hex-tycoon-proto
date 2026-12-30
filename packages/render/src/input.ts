@@ -8,16 +8,23 @@ export interface CameraInput {
   onHover(point: Point | null): void;
   /** Right click. */
   onCancel(): void;
+  /** A drag with the left button of a mouse begins here. True takes it, so that it does not pan. */
+  onGrab(point: Point): boolean;
+  /** Where the mouse is during a drag that was taken. */
+  onDrag(point: Point): void;
+  /** The end of that drag. It is not done if the browser broke it off. */
+  onDrop(isDone: boolean): void;
 }
 
 /** A press that moves less than this many pixels is a tap, not a drag. */
 const TAP_SLOP = 8;
 
-/** The left or middle button or one finger pans, two fingers pan and pinch, the wheel zooms, a short press taps. */
+/** A drag of the left button may be taken for something else. Otherwise the left or middle button or one finger pans, two fingers pan and pinch, the wheel zooms, a short press taps. */
 export function attachCameraInput(element: HTMLElement, input: CameraInput): () => void {
   const pointers = new Map<number, Point>();
   /** Where a press began, while it can still become a tap. */
   let tap: Point | undefined;
+  let isGrabbed = false;
   const controller = new AbortController();
   const { signal } = controller;
 
@@ -46,13 +53,20 @@ export function attachCameraInput(element: HTMLElement, input: CameraInput): () 
       if (e.pointerType !== 'touch') input.onHover(local(e));
       return;
     }
+    if (isGrabbed) return input.onDrag(local(e));
     const before = gesture();
     pointers.set(e.pointerId, local(e));
     const after = gesture();
     if (!before || !after) return;
     if (tap) {
       if (Math.hypot(after.x - tap.x, after.y - tap.y) < TAP_SLOP) return;
-      // Now it is a drag. Catch up with the distance it already covered.
+      // Now it is a drag.
+      if (e.pointerType !== 'touch' && input.onGrab(tap)) {
+        isGrabbed = true;
+        tap = undefined;
+        return input.onDrag(after);
+      }
+      // Catch up with the distance it already covered.
       input.onHover(null);
       input.onPan(after.x - tap.x, after.y - tap.y);
       tap = undefined;
@@ -65,6 +79,9 @@ export function attachCameraInput(element: HTMLElement, input: CameraInput): () 
   const release = (e: PointerEvent) => {
     pointers.delete(e.pointerId);
     tap = undefined;
+    if (!isGrabbed) return;
+    isGrabbed = false;
+    input.onDrop(e.type === 'pointerup');
   };
   element.addEventListener('pointerup', (e) => {
     const point = pointers.has(e.pointerId) ? tap : undefined;
