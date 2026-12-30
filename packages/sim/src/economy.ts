@@ -1,9 +1,13 @@
-import { entries, sumAmounts, type Amounts } from './resources.ts';
+import { entries, sumAmounts, type Amounts, type ResourceId } from './resources.ts';
 import type { SimState, Structure } from './state.ts';
 import { roomFor } from './stacks.ts';
-import { structureDef } from './structures.ts';
+import { STRUCTURES, structureDef } from './structures.ts';
 
 export const isBank = (s: Structure): boolean => structureDef(s.kind).bank === true;
+
+/** Whether any kind of storage keeps a good. */
+const isStorable = (good: ResourceId): boolean =>
+  STRUCTURES.some(({ id }) => structureDef(id).bank && structureDef(id).slots.some((s) => s.resource === good));
 
 /** Micro-units held in all storage and in backpacks, free to spend. Machines hold a little more (D45). */
 export const funds = (state: SimState): Amounts =>
@@ -16,7 +20,7 @@ export const isMoving = ({ bots, jobs }: SimState, id: number): boolean =>
 /**
  * Puts each good in the oldest yard that stores it, else in a yard that is still free or a hub with
  * room for all of it, else in the oldest yard. It may go over capacity or mix goods there, so a refund is never lost.
- * Without any storage it stays in the backpack.
+ * Without any storage it stays in the backpack. Goods that no storage ever takes, like Water, are gone.
  */
 export function credit(state: SimState, amounts: Amounts): SimState {
   for (const [id, amount] of entries(amounts)) {
@@ -27,6 +31,7 @@ export function credit(state: SimState, amounts: Amounts): SimState {
     const bank =
       banks.find((s) => s.stores === id) ?? banks.find(isFree) ?? banks.find((s) => !isHub(s)) ?? banks[0];
     if (amount === 0) continue;
+    if (!bank && !isStorable(id)) continue;
     if (!bank) {
       state = { ...state, bots: state.bots.map((b, i) => (i === 0 ? { ...b, cargo: sumAmounts(b.cargo, { [id]: amount }) } : b)) };
       continue;

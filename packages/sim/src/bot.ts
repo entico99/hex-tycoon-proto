@@ -1,7 +1,7 @@
-import { goalOf, handleLoad, stageOf } from './backpack.ts';
+import { goalOf, handleLoad, hasNoRoom, packBeside, stageOf } from './backpack.ts';
 import { JOB_TICK_MS, JOB_TRAVEL, MAX_WALK_TICKS, toolTicks } from './fleet.ts';
 import { distance, equals, type Axial } from './hex.ts';
-import { checkPath, finishJob, gatherYield, jobSite, requeueJob, startNextJob } from './jobs.ts';
+import { checkPath, finishJob, handYield, jobSite, requeueJob, startNextJob } from './jobs.ts';
 import { claimedRoute, straightRoute, type Route } from './paths.ts';
 import type { Rng } from './prng.ts';
 import { entries, sumAmounts } from './resources.ts';
@@ -44,11 +44,12 @@ export function ticksLeft(state: SimState, bot: Bot): number {
   let ticks = bot.next ? botStepTicks(state, bot) - bot.stepTicks : 0;
   let at = bot.next ?? bot.hex;
   let { job } = bot;
-  for (; ; job = handleLoad(job)) {
-    const goal = goalOf(state, job);
+  const beside = packBeside(state, bot);
+  for (; ; job = handleLoad(job, beside)) {
+    const goal = goalOf(state, job, beside);
     ticks += walkTicks(state, bot, at, goal, routeFor(state, job, goal));
     at = goal;
-    if (stageOf(job) === 'working') return ticks + job.remainingTicks;
+    if (stageOf(job, beside) === 'working') return ticks + job.remainingTicks;
   }
 }
 
@@ -94,12 +95,13 @@ function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState 
       state = update(started.state, { job: next, maxStepTicks: paceFor(state, bot.hex, next) });
       continue;
     }
-    // Goods that it still needs are gone, and there are no others for it.
-    if (stageOf(job) === 'working' && entries(missingGoods(job)).length > 0) {
+    const beside = packBeside(state, bot);
+    // Goods that it still needs are gone, and there are no others for it. Or a refund filled the backpack.
+    if (hasNoRoom(job, beside) || (stageOf(job, beside) === 'working' && entries(missingGoods(job)).length > 0)) {
       state = requeueJob(state, job);
       continue;
     }
-    const goal = goalOf(state, job);
+    const goal = goalOf(state, job, beside);
     if (!equals(bot.hex, goal)) {
       // The last storage on this side of the water can go while a job is under way.
       if (checkPath(state, job, [])) {
@@ -110,15 +112,15 @@ function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState 
       state = update(state, { next: steps[rng.nextUint32() % steps.length]! });
       continue;
     }
-    if (stageOf(job) !== 'working') {
-      state = update(state, { job: handleLoad(job) });
+    if (stageOf(job, beside) !== 'working') {
+      state = update(state, { job: handleLoad(job, beside) });
       continue;
     }
     if (job.remainingTicks > ticks) {
       return update(state, { job: { ...job, remainingTicks: job.remainingTicks - ticks } });
     }
     ticks -= job.remainingTicks;
-    state = finishJob(update(state, { job: null, cargo: sumAmounts(bot.cargo, gatherYield(state, job)) }), job);
+    state = finishJob(update(state, { job: null, cargo: sumAmounts(bot.cargo, handYield(state, job)) }), job);
   }
   return state;
 }

@@ -1,4 +1,5 @@
-import { BLOCKERS, blockersOf, CHANNELS, createInitialState, newStructure, tick, type SimState, type StructureKind, type Amounts } from '@hex/sim';
+import { readdirSync, readFileSync } from 'node:fs';
+import { BLOCKERS, blockersOf, CHANNELS, createInitialState, deserialize, newStructure, tick, type SimState, type StructureKind, type Amounts } from '@hex/sim';
 import { isShown } from '@hex/render';
 import { expect, test } from 'vitest';
 import { keyAction } from '../src/keys.ts';
@@ -19,7 +20,7 @@ function base(list: [StructureKind, number, number, Amounts?][], links: [number,
 const lines = (state: SimState, id: Parameters<typeof describeLens>[1]) => describeLens(state, id)!.lines;
 /** The number behind each mark in the legend. */
 const counts = (state: SimState) => lines(state, 'blockers').map((l) => Number(l.split(': ')[1]));
-/** Far from the core: a Focus gives 2.0 to whatever stands around it. */
+/** A Focus gives 2.0 to whatever stands around it. */
 const [FAR, BESIDE] = [[8, 0], [8, 1]] as const;
 
 test('every channel has a lens, and each lens is there once', () => {
@@ -56,11 +57,11 @@ test('a waste jam in a shortage shows both', () => {
 });
 
 test('the power lens lists grids, the shortest first, and what is out of reach', () => {
-  const state = base([['focus', ...FAR], ['pump', ...BESIDE], ['pump', 9, 0], ['pump', 7, 1], ['extractor', 1, 0], ['pump', -9, 0]]);
+  const state = base([['focus', ...FAR], ['pump', ...BESIDE], ['pump', 9, 0], ['pump', 7, 1], ['focus', 0, 0], ['extractor', 1, 0], ['pump', -9, 0]]);
   expect(lines(state, 'power')).toEqual([
     '2 grids together: 4.0 made, 4.0 needed per s',
     '⚡ Grid at (8,0): 2.0 made, 3.0 needed, 66% speed, 3 users',
-    'Grid of the base core: 2.0 made, 1.0 needed, 1 user',
+    'Grid at (0,0): 2.0 made, 1.0 needed, 1 user',
     'P Out of reach: 1 building',
   ]);
 });
@@ -76,4 +77,22 @@ test('the throughput lens adds up what is made, used and brought to depots', () 
     `Brought to Exploration Depots: ${(state.corridors[1]!.flow / 1000).toFixed(1)} per s`,
     expect.stringMatching(/^Corridors: \d of 2 at their limit, 0 blocked$/),
   ]));
+});
+
+test('before the first Crystal Focus the power lens says so, and counts what waits for one', () => {
+  expect(lines(createInitialState(SEED), 'power')).toEqual(['Nothing makes power yet. A Crystal Focus does']);
+  expect(lines(base([['extractor', 1, 0]]), 'power')).toEqual(['Nothing makes power yet. A Crystal Focus does', 'P Out of reach: 1 building']);
+});
+
+test('every lens works on every older save, from the first moment on', () => {
+  const fixtures = new URL('../../../packages/sim/test/fixtures/', import.meta.url);
+  const files = readdirSync(fixtures).filter((f) => /^save-v\d+\.json$/.test(f));
+  expect(files.length).toBeGreaterThan(10);
+  for (const file of files) {
+    let { state, seed } = deserialize(readFileSync(new URL(file, fixtures), 'utf8'));
+    for (let i = 0; i < 20; i++) {
+      for (const { id } of LENSES) expect(describeLens(state, id)!.lines.join(), `${file} ${id}`).not.toMatch(/NaN|undefined/);
+      state = tick(state, 100, seed);
+    }
+  }
 });

@@ -3,7 +3,7 @@ import {
   applyCommand, buildingAt, funds, newBot, openJobs, structureById, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, play, reasonFor, run, settle, turned, units, via } from './helpers.ts';
+import { banked, base, link, lit, play, reasonFor, run, settle, turned, units, via } from './helpers.ts';
 
 // Free links, and bays that join by themselves (D41)
 
@@ -29,7 +29,7 @@ test('links, longer corridors, upgrades and moves work with nothing in storage, 
     s = settle(play(s, { type: 'upgrade', corridor: s.corridors[0]!.id }));
     expect(s.corridors[0]!.tier).toBe(tier);
   }
-  s = settle(play(s, { type: 'relocate', structure: 5, hex: BESIDE }));
+  s = settle(play(s, { type: 'unlink', corridor: s.corridors[0]!.id }, { type: 'relocate', structure: 5, hex: BESIDE }));
   expect(structureById(s, 5)!.hex).toEqual(BESIDE);
   for (const x of s.structures) expect(x.paid).toEqual({});
 });
@@ -51,7 +51,7 @@ test('removing a building gives back its price and its goods, whatever corridors
 });
 
 test('buildings side by side link at once and without the robot, and only those link', () => {
-  const s = alone(base(['yard', YARD], ['extractor', BESIDE], ['yard', WEST], ['smelter', NEAR]));
+  const s = alone(lit(base(['yard', YARD], ['extractor', BESIDE], ['yard', WEST], ['smelter', NEAR])));
   const near = play(s, order(2, 1));
   expect(ends(near)).toEqual([[2, 1]]);
   expect(openJobs(near)).toEqual([]);

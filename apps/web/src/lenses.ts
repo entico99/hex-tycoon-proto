@@ -36,11 +36,13 @@ function describeGrids({ structures }: SimState): string[] {
   const cutOff = structures.filter((s) => s.status === 'off-grid').length;
   const sum = (of: 'supply' | 'demand') => rate(grids.reduce((n, r) => n + r[of], 0));
   return [
+    // Before the first Crystal Focus there is no grid at all (D48).
+    ...(grids.length === 0 ? ['Nothing makes power yet. A Crystal Focus does'] : []),
     ...(grids.length > 1 ? [`${grids.length} grids together: ${sum('supply')} made, ${sum('demand')} needed per s`] : []),
     ...grids.slice(0, GRIDS_SHOWN).map((r) => {
-      const { hasCore, nodes, members } = r.grid;
+      const { nodes, members } = r.grid;
       const users = members.filter((s) => structureDef(s.kind).power?.uses).length;
-      const name = hasCore ? 'Grid of the base core' : `Grid at (${nodes[0]!.hex.q},${nodes[0]!.hex.r})`;
+      const name = `Grid at (${nodes[0]!.hex.q},${nodes[0]!.hex.r})`;
       return `${isShort(r) ? `${BLOCKER_MARKS.deficit} ` : ''}${name}: ${rate(r.supply)} made, ${rate(r.demand)} needed` +
         `${isShort(r) ? `, ${Math.floor(r.efficiency / 10)}% speed` : ''}, ${count(users, 'user')}`;
     }),

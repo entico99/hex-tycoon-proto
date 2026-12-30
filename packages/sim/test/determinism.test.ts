@@ -2,16 +2,16 @@ import { expect, test } from 'vitest';
 import { deserialize, FIXED_STEP_MS, mix32, serialize, buildingAt, tick, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
-import { play, run, via, opened } from './helpers.ts';
+import { lit, play, run, via, opened } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 1481451362;
+const GOLDEN = 1075467407;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {
   const yard = 1;
-  const start = opened(seed);
+  const start = lit(opened(seed), { q: 2, r: -2 });
   const stock = { scrap: 200 * UNIT, metal: 45 * UNIT };
   let s = play(
     {

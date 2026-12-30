@@ -3,7 +3,7 @@ import {
   CORRIDOR_TIERS, evenSplit, structureDef, UNIT, WASTE_ABSORPTION,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
-import { base, link, play, run, settle, units } from './helpers.ts';
+import { base as unlit, litBase as base, link, play, run, settle, units } from './helpers.ts';
 
 const A = { q: 0, r: 0 };
 const B = { q: 1, r: 0 };
@@ -130,7 +130,7 @@ test('merge: sources share scarce room equally, whatever their order', () => {
 });
 
 test('cargo is conserved: nothing appears or vanishes on the way', () => {
-  let s = base(['yard', A, { scrap: 150, metal: 70 }], ['yard', B], ['yard', C], ['yard', D]);
+  let s = unlit(['yard', A, { scrap: 150, metal: 70 }], ['yard', B], ['yard', C], ['yard', D]);
   s = link(link(link(link(s, 1, 2), 1, 3, 1), 2, 4), 3, 4);
   for (const ticks of [1, 7, 500]) {
     const after = run(s, ticks);

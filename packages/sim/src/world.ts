@@ -36,12 +36,12 @@ interface Opening {
 const START = {
   claimRadius: 1,
   sight: 2,
-  /** Room for storage just outside the ring of the core, so that power users and a first Focus fit inside. */
+  /** Room for storage beside the ring in the middle, so that power users and a first Focus fit inside. */
   storageLand: [{ q: -1, r: -1 }, { q: 1, r: -2 }],
   scrapFields: [{ q: 1, r: 0 }, { q: 0, r: 1 }, { q: 1, r: -1 }],
-  /** Within sight, and beside land that the core powers, so that a first pump has a place. */
+  /** Within sight, and beside the first land, so that a first pump has a place. */
   water: [{ q: -2, r: 1 }, { q: -2, r: 2 }],
-  /** Nothing: the robot gathers the Scrap for the first yard by hand (D45). */
+  /** Nothing: the robot gathers its first Scrap by hand (D45), and there is no power before the first Focus (D48). */
   structures: [],
 } as const satisfies {
   claimRadius: number;

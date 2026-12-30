@@ -1,5 +1,5 @@
 import {
-  absorptionAt, addJob, applyCommand, autoConnect, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
+  absorptionAt, addJob, applyCommand, autoConnect, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, BACKPACK_SLOTS, HAND_GRIND, isHaulGround, ORIGIN, packBeside, slotsTaken, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
   amountOf, homeFor, leftOutNote, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
   isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
@@ -114,6 +114,8 @@ function powerItem(state: SimState): StockItem[] {
   const members = reports.filter((r) => r.grid.members.length > 0);
   const offGrid = state.structures.filter((s) => s.status === 'off-grid').length;
   if (members.length + offGrid === 0) return [];
+  // Before the first Crystal Focus there is no grid at all (D48).
+  if (reports.length === 0) return [{ label: '⚠ Power', value: `none, ${offGrid} out of reach`, warns: true, wide: true }];
   const inUse = members.length > 0 ? members : reports;
   const spare = (r: GridReport) => r.supply - r.demand;
   const { supply, demand, efficiency } = inUse.reduce((worst, r) =>
@@ -312,7 +314,7 @@ export const structureName = (state: SimState, id: number): string => {
 
 const JOB_LABEL: Readonly<Record<Job['type'], string>> = {
   scout: 'Scout', signal: 'Re-scan', claim: 'Claim', build: 'Build', relocate: 'Move',
-  gather: 'Gather by hand', link: 'Link', lay: 'Lay corridor piece', upgrade: 'Upgrade', retool: 'Better tools',
+  gather: 'Gather by hand', grind: 'Grind by hand', link: 'Link', lay: 'Lay corridor piece', upgrade: 'Upgrade', retool: 'Better tools',
 };
 
 export function jobLabel(state: SimState, job: Job): string {
@@ -414,8 +416,8 @@ function describeHub({ kind, stock }: Structure): string[] {
   ];
 }
 
-/** The slots of a hub, for the panel to draw. */
-const hubCells = ({ kind, stock }: Structure): PanelCell[] =>
+/** The slots of storage, for the panel to draw. */
+const slotCells = ({ kind, stock }: Structure): PanelCell[] =>
   stacksOf(kind, stock).map(({ resource, amount, size }) =>
     resource === null
       ? { label: 'Empty', value: '', fill: 0 }
@@ -472,11 +474,12 @@ function progress(state: SimState, job: Job): string | undefined {
   const bot = state.bots.find((b) => b.job === job);
   if (!bot) return undefined;
   const left = `about ${seconds(ticksLeft(state, bot))} left`;
-  const load = loadOf(job);
+  const beside = packBeside(state, bot);
+  const load = loadOf(job, beside);
   if (load) {
     const goods = entries(load.goods).map(([id, n]) => `${Math.ceil(n / UNIT)} ${resourceDef(id).label}`).join(', ');
     const trip = load.trips > 1 ? `, trip ${load.trip} of ${load.trips}` : '';
-    const isBringing = stageOf(job) === 'bringing';
+    const isBringing = stageOf(job, beside) === 'bringing';
     const from = isBringing || job.sources[0]?.from == null ? '' : ` at ${structureName(state, job.sources[0].from)}`;
     return `${isBringing ? 'bringing' : 'fetching'} ${goods}${from}${trip}, ${left}`;
   }
@@ -491,23 +494,36 @@ function describeLost(job: Job): string {
   return lost ? `Needs ${lost} that it can fetch` : 'No claimed path leads there';
 }
 
-/** The first step of a game without any storage, or undefined once there is some (D45). */
+const canPay = (state: SimState, cost: Amounts): boolean =>
+  entries(cost).every(([id, n]) => (funds(state)[id] ?? 0) >= n * UNIT);
+
+/** The next step of a game without any power, or else without storage. Undefined once there are both (D45, D48). */
 export function openingHint(state: SimState): string | undefined {
-  if (state.structures.some((s) => structureDef(s.kind).bank)) return undefined;
-  if (openJobs(state).some((j) => j.type === 'build' && !j.staged && structureDef(j.kind).bank)) return undefined;
-  const yard = structureDef('yard');
-  const canPay = entries(yard.cost).every(([id, n]) => (funds(state)[id] ?? 0) >= n * UNIT);
-  return canPay ? `The robot carries enough for a ${yard.label}. Build one on your land.`
-    : `No storage yet. Pick one of your Scrap Fields and gather ${price(yard.cost)} by hand, then build a ${yard.label}.`;
+  const has = (is: (def: ReturnType<typeof structureDef>) => boolean) => state.structures.some((s) => is(structureDef(s.kind))) ||
+    openJobs(state).some((j) => j.type === 'build' && !j.staged && is(structureDef(j.kind)));
+  const [focus, yard] = [structureDef('focus'), structureDef('yard')];
+  if (!has((d) => d.power?.makes !== undefined)) {
+    if (canPay(state, focus.cost)) return `There are enough goods for a ${focus.label}. Build one: it makes the first power.`;
+    if (canPay(state, HAND_GRIND.takes)) return `Nothing runs without power. Grind Scrap by hand until you have ${price(focus.cost)}, then build a ${focus.label}.`;
+    return `Nothing runs without power. Gather Scrap on a Scrap Field, grind ${price(focus.cost)} from it by hand, and build a ${focus.label}.`;
+  }
+  if (has((d) => d.bank === true)) return undefined;
+  return canPay(state, yard.cost) ? `The robot carries enough for a ${yard.label}. Build one to keep more goods.`
+    : `No storage yet. Gather ${price(yard.cost)} by hand on a Scrap Field, then build a ${yard.label}.`;
 }
+
+/** Grinding by hand works anywhere on the player's land (D48). */
+const offerGrind = (actions: Actions, hex: Axial) =>
+  actions.order(`Grind ${price(HAND_GRIND.makes)} by hand`, { type: 'grind', hex });
 
 /** What a bot does with goods that belong to no job, or undefined if it has none. */
 function describeCargo(state: SimState, bot: SimState['bots'][number]): string | undefined {
   const goods = entries(bot.cargo).map(([id, n]) => `${amountOf(n)} ${resourceDef(id).label}`).join(', ');
   if (!goods) return undefined;
+  const slots = `${slotsTaken(packBeside(state, bot))} of ${BACKPACK_SLOTS} slots`;
   const home = bot.job ? undefined : homeFor(state, bot);
-  return home ? `Now: bringing ${goods} to ${structureName(state, home.id)}`
-    : `In the backpack: ${goods}. ${bot.job ? 'The next order can use it.' : 'No storage has room for it, but an order can use it.'}`;
+  return home ? `Now: bringing ${goods} to ${structureName(state, home.id)}, ${slots}`
+    : `In the backpack, ${slots}: ${goods}. ${bot.job ? 'The next order can use it.' : 'No storage has room for it, but an order can use it.'}`;
 }
 
 export function jobStatus(state: SimState, job: Job): string {
@@ -570,6 +586,8 @@ function describeJobs(state: SimState, actions: Actions, planning: boolean): str
   const retool = openJobs(state).find((j) => j.type === 'retool');
   if (next && retool && (!retool.staged || planning)) actions.add(next.label, { type: 'retool' }, false, `Ordered: ${jobStatus(state, retool)}`);
   else if (next) actions.order(next.label, { type: 'retool' });
+  const here = state.bots[0]!.hex;
+  offerGrind(actions, isHaulGround(state.map, here) ? here : ORIGIN);
   state.jobs.slice(0, JOBS_SHOWN).forEach((job, i) => {
     const label = jobLabel(state, job);
     lines.push(`${i + 1}. ${label}: ${jobStatus(state, job)}`);
@@ -613,12 +631,14 @@ function describeRecipe(kind: StructureKind): string[] {
   });
 }
 
+const NO_POWER_HERE = `A ${structureDef('focus').label} makes power for ${structureDef('focus').power!.range} hexes around it. A ${structureDef('pylon').label} carries it on.`;
+
 /** The grid of a pylon, or of a building that makes or uses power. */
 function describePower(state: SimState, structure: Structure): string[] {
   const { power } = structureDef(structure.kind);
   if (!power || structure.status === 'packed') return [];
   const report = powerReports(state.structures).find((r) => reaches(r.grid.nodes, structure.hex));
-  if (!report) return [`The base core powers ${CORE.range} hex around it. Power Pylons and Crystal Focuses reach further.`];
+  if (!report) return [NO_POWER_HERE];
   const { grid, supply, demand, canUse, efficiency } = report;
   const range = powerRange(structure);
   // Buildings that carry power on, by kind. They are the nodes, and only some of them are members too.
@@ -630,7 +650,7 @@ function describePower(state: SimState, structure: Structure): string[] {
   return [
     ...(range > 0 ? [
       `Serves every building within ${range} hexes, on land you have explored. Rings that can meet join by wire.`,
-      `Its grid: ${[...(grid.hasCore ? ['base core'] : []), ...carriers, count(others, 'other building')].join(', ')}.`,
+      `Its grid: ${[...carriers, count(others, 'other building')].join(', ')}.`,
     ] : []),
     `Grid power per s: supply ${rate(supply)}, demand ${rate(demand)}${canUse > demand ? `, up to ${rate(canUse)} if everything runs` : ''}.`,
     ...(!isShort(report) ? []
@@ -653,12 +673,6 @@ function describeThrottle({ kind, speed, wants, venting }: Structure): string[] 
     ...(wants < 1000 ? [`With enough power it would run at ${percent(wants)}, because ${venting ? 'its waste is jammed' : 'goods or room are short'} too.`] : []),
   ];
 }
-
-/** Tells the player about the core, on the hex it lies under. */
-const describeCore = (hex: Axial): string[] =>
-  equals(hex, CORE.hex)
-    ? [`The base core lies here: up to ${rate(CORE.makes)} Power per s for buildings within ${CORE.range} hex.`]
-    : [];
 
 /** What to tell the player when a technology was found, or undefined if none was. */
 export function discoveryNote(before: SimState, after: SimState): string | undefined {
@@ -745,7 +759,8 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   offerPickup(state, kind, actions, 'Allow build pickup');
   const held = blockedMove(state, structure);
   const relocate: Intent = { type: 'mode', mode: { type: 'relocate', structure: id } };
-  actions.add(`Move ${def.label}`, relocate, !held, held ?? 'Its corridors stay where they are');
+  actions.add(`Move ${def.label}`, relocate, !held, held ?? (state.corridors.some((c) => c.from === id || c.to === id)
+    ? 'Only to where its corridors still fit. Unlink it to go further' : 'Takes its goods along'));
   actions.command(`Remove ${def.label}`, { type: 'remove', structure: id }, 'Full refund');
   return lines;
 }
@@ -1058,7 +1073,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     }[type];
     const pick = type === 'claim' ? 'Click a hex with a number: its price in Exploration Units (EU).' : 'Click a highlighted hex.';
     const hints = {
-      relocate: 'It stops working until it stands again. Links that do not fit its new place come apart.',
+      relocate: 'It stops working until it stands again. A place where a corridor would break is refused: unlink it first.',
       claim: `You have ${bankedEu(state)} EU. Amber takes at least half of it, red is more than that.`,
       stamp: 'Click where the middle should go. Corridors are included, at the basic tier.',
     };
@@ -1133,13 +1148,13 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     const piece = pieceAt(state, hex);
     const lines = building ? describeStructure(state, building, actions, planning)
       : piece ? describePiece(state, piece, actions, planning) : [];
-    lines.push(...describeCore(hex));
     lines.push(...cancel());
     const planned = plannedAt(state, hex);
     if (planned) {
       offerLinks(state, planned.id, planned.kind, {}, actions, planning, 'From the planned building');
     }
-    if (!building) offerGather();
+    offerGather();
+    if (!building) offerGrind(actions, hex);
     if (hasRoom(state, hex, planning ? openJobs(state) : orderedJobs(state))) offerBuildings();
     const blueprint = captureBlueprint(state, hex, BLUEPRINT_RADIUS);
     if (blueprint.structures.length + blueprint.pieces.length > 0) {
@@ -1151,9 +1166,9 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     }
     if (!building) scout();
     const hint = openingHint(state);
-    if (hint) lines.push(hint);
+    if (hint && !building && !piece) lines.push(hint);
     return panel(building ? structureDef(building.kind).label : piece ? `Corridor ${at}` : where, building || piece || jobs.length > 0 ? lines : ['Your land', ...note, ...lines, describeEcology(state, hex)],
-      building && structureDef(building.kind).storageSlots ? hubCells(building) : []);
+      building && isStorage(building.kind) ? slotCells(building) : []);
   }
   // Land that is about to be claimed can already be planned on.
   if (jobs.some((j) => j.type === 'claim')) {

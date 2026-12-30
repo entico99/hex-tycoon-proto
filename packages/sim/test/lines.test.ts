@@ -215,23 +215,24 @@ test('13. a line back to its start and a ring carry nothing, and nothing hangs',
   expect(run(s, 50).corridors).toEqual([]);
 });
 
-test('14. a building that moves leaves its line behind, open, and no goods are lost', () => {
+test('14. a building at the end of a line cannot move, and one that is removed leaves the line open', () => {
   const s = run(settle(play(field(['yard', h(-4, 0), { scrap: 200 }], ['yard', h(0, 0)]), lay(1, row(h(-3, 0), 3), h(0, 0)))), 20);
-  const moved = settle(play(s, { type: 'relocate', structure: 2, hex: h(0, 2) }));
+  expect(reasonFor(s, { type: 'relocate', structure: 2, hex: h(0, 2) })).toBe('It would break Storage Yard (-4,0) → Storage Yard (0,0). Unlink it first');
+  const moved = play(s, { type: 'remove', structure: 2 });
   expect(moved.pieces).toEqual(s.pieces);
   expect(moved.corridors).toEqual([]);
   expect(problems(moved)).toEqual(['Open at (-1,0): nothing fits its OUT side, East']);
   expect(total(moved)).toBe(200 * UNIT);
   // It joins again when a building stands there.
-  expect(ends(settle(play(moved, { type: 'relocate', structure: 2, hex: h(0, 0) })))).toEqual([[1, 2]]);
+  expect(ends(settle(play(moved, { type: 'build', kind: 'yard', hex: h(0, 0) })))).toEqual([[1, moved.nextId]]);
 });
 
-test('a move pulls bays apart, and keeps those that still meet', () => {
+test('a move may keep bays that still meet, and may not pull them apart', () => {
   const start = play(field(['yard', h(0, 0), { scrap: 50 }], ['yard', h(1, 0)], ['yard', h(0, 1)]),
     { type: 'link', from: 1, to: 2 }, { type: 'link', from: 1, to: 3 });
   // (1,-1) still touches the first yard. (2,0) does not.
   expect(ends(settle(play(start, { type: 'relocate', structure: 2, hex: h(1, -1) })))).toEqual([[1, 2], [1, 3]]);
-  expect(ends(settle(play(start, { type: 'relocate', structure: 2, hex: h(2, 0) })))).toEqual([[1, 3]]);
+  expect(reasonFor(start, { type: 'relocate', structure: 2, hex: h(2, 0) })).toBe('It would break Storage Yard (0,0) → Storage Yard (1,0). Unlink it first');
 });
 
 test('15. a plan, its start, a cancel and a copied block treat pieces like buildings', () => {

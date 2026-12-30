@@ -5,7 +5,7 @@ import {
   structureDef, tick, ticksLeft, TOOL_TIERS, toolTicks, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, Job, SimState, StructureKind } from '../src/index.ts';
-import { base, link, networked, ownAll, play, reasonFor, run, SEED, settle, turned, units, opened } from './helpers.ts';
+import { base, link, lit, networked, ownAll, play, reasonFor, run, SEED, settle, turned, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -232,12 +232,19 @@ test('a plan of several hundred jobs stays fast', () => {
 
 // Moving a building
 
-test('moving keeps goods and costs nothing, and bays that no longer meet come apart', () => {
+test('moving keeps goods and costs nothing, and a move that would break a corridor is refused (Q2-B)', () => {
   const start = play(rich(), build('yard', FREE), { type: 'link', from: 2, to: 1 });
   let s = settle(start);
   const moving = structureById(s, 2)!;
   const held = funds(s).scrap!;
   const order = { type: 'relocate', structure: 2, hex: NEAR } as const;
+  const refusal = 'It would break Storage Yard (-1,0) → Storage Yard (0,-1). Unlink it first';
+  expect(reasonFor(s, order)).toBe(refusal);
+  expect(reasonFor(s, { ...order, staged: true })).toBe(refusal);
+  // One that is only ordered counts too.
+  const ordered = play(rich(), build('yard', FREE), { type: 'link', from: 2, to: 1 });
+  expect(reasonFor(ordered, { type: 'relocate', structure: 1, hex: { q: 1, r: -2 } })).toBe('It would break Storage Yard (-1,0) → Storage Yard (0,-1). Cancel that link first');
+  s = play(s, { type: 'unlink', corridor: s.corridors[0]!.id });
   expect(quoteJob(s, openJobs(play(s, order))[0]!, []).pays).toEqual({});
   s = settle(play(s, order));
   expect(structureById(s, 2)).toMatchObject({ hex: NEAR, paid: moving.paid });
@@ -248,9 +255,7 @@ test('moving keeps goods and costs nothing, and bays that no longer meet come ap
 });
 
 test('a building about to be moved stops work and deliveries, a planned move changes nothing', () => {
-  const s = link(base(
-    ['yard', YARD, { scrap: 100 }], ['smelter', FREE, { scrap: 10 }],
-  ), 1, 2);
+  const s = lit(base(['yard', YARD, { scrap: 100 }], ['smelter', FREE, { scrap: 10 }]));
   const far = { ...s, bots: [{ ...s.bots[0]!, hex: { q: 12, r: 12 } }] };
   const order = { type: 'relocate', structure: 2, hex: NEAR } as const;
   const packed = run(play(far, order), 20);
@@ -263,19 +268,11 @@ test('a building about to be moved stops work and deliveries, a planned move cha
   // Waste made since then has to clear before the plan can start, like any other move (D14).
   expect(units(planned, 2, 'slag')).toBeGreaterThan(0);
   expect(reasonFor(planned, { type: 'release' })).toBe('Must be empty of Waste first');
-  const cleared = run(play(planned, { type: 'unlink', corridor: planned.corridors[0]!.id }), 1500);
+  const cleared = run(planned, 1500);
   expect(structureById(settle(play(cleared, { type: 'release' })), 2)!.hex).toEqual(NEAR);
 });
 
-test('unlinking while a building is on the move leaves the move as it is', () => {
-  let s = settle(play(rich(), build('yard', FREE), { type: 'link', from: 2, to: 1 }));
-  s = run(play(s, { type: 'relocate', structure: 2, hex: NEAR }), 1);
-  expect(s.bots[0]!.job).toMatchObject({ type: 'relocate', paid: {} });
-  s = settle(play(s, { type: 'unlink', corridor: s.corridors[0]!.id }));
-  expect(funds(s).scrap).toBe(180 * UNIT);
-  expect(structureById(s, 2)!.hex).toEqual(NEAR);
-  expect(s.corridors).toEqual([]);
-});
+
 
 // Fleet rules (stubs)
 
@@ -309,7 +306,7 @@ test('fleet: two bots never pull at the same corridor and building', () => {
 });
 
 test('a yard that waits for land to be moved to keeps working', () => {
-  const start = { ...link(base(['yard', YARD, { scrap: 10 }], ['extractor', { q: 1, r: 0 }]), 2, 1), jobs: [] };
+  const start = { ...link(lit(base(['yard', YARD, { scrap: 10 }], ['extractor', { q: 1, r: 0 }])), 2, 1), jobs: [] };
   const far = { ...start, bots: [{ ...start.bots[0]!, hex: { q: 12, r: 12 } }] };
   const s = run(play(
     far, { type: 'claim', hex: { q: 2, r: 0 } }, { type: 'relocate', structure: 1, hex: { q: 2, r: 0 } },

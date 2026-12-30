@@ -1,16 +1,8 @@
 import { distance, type Axial } from './hex.ts';
 import type { Structure } from './state.ts';
 import { structureDef } from './structures.ts';
-import { ORIGIN } from './world.ts';
 
-/**
- * The core of the crash site, built into the first land (P6, D30). It is part of the ground: it takes
- * no hex, never moves and never runs out. It always reaches the first Scrap Fields, so a base can
- * restart from nothing (D40).
- */
-export const CORE = { hex: ORIGIN, range: 1, makes: 2000 } as const;
-
-/** What hands on power to every hex within its range: the core, a pylon or a Crystal Focus. */
+/** What hands on power to every hex within its range: a pylon or a Crystal Focus. */
 export interface PowerNode {
   readonly hex: Axial;
   readonly range: number;
@@ -19,8 +11,6 @@ export interface PowerNode {
 /** Structures that share one supply. Power is made and used in the same tick, never stored (D25). */
 export interface PowerGrid {
   readonly nodes: readonly PowerNode[];
-  /** Whether the core is one of the nodes. */
-  readonly hasCore: boolean;
   /** Everything in the ring of any of these nodes that makes or uses power, in id order. */
   readonly members: readonly Structure[];
 }
@@ -36,11 +26,9 @@ export const isWired = (a: PowerNode, b: PowerNode): boolean =>
 export const reaches = (nodes: readonly PowerNode[], hex: Axial): boolean =>
   nodes.some((n) => distance(n.hex, hex) <= n.range);
 
-/** The grids follow from the core and what stands where, so nothing about them has to be saved. */
+/** The grids follow from what stands where, so nothing about them has to be saved. */
 export function powerGrids(structures: readonly Structure[]): PowerGrid[] {
-  let open: PowerNode[] = [
-    CORE, ...structures.filter((s) => powerRange(s) > 0).map((s) => ({ hex: s.hex, range: powerRange(s) })),
-  ];
+  let open: PowerNode[] = structures.filter((s) => powerRange(s) > 0).map((s) => ({ hex: s.hex, range: powerRange(s) }));
   const users = structures.filter(({ kind }) => {
     const { makes = 0, uses = 0 } = structureDef(kind).power ?? {};
     return makes + uses > 0;
@@ -53,7 +41,7 @@ export function powerGrids(structures: readonly Structure[]): PowerGrid[] {
       nodes.push(...open.filter((n) => !nodes.includes(n) && isWired(node, n)));
     }
     open = open.filter((n) => !nodes.includes(n));
-    grids.push({ nodes, hasCore: nodes.includes(CORE), members: users.filter((s) => reaches(nodes, s.hex)) });
+    grids.push({ nodes, members: users.filter((s) => reaches(nodes, s.hex)) });
   }
   return grids;
 }
@@ -71,8 +59,8 @@ export interface PowerReport {
   readonly efficiency: number;
 }
 
-export function reportPower({ hasCore, members }: PowerGrid): PowerReport {
-  let [used, supply, demand, canUse] = [0, hasCore ? CORE.makes : 0, 0, 0];
+export function reportPower({ members }: PowerGrid): PowerReport {
+  let [used, supply, demand, canUse] = [0, 0, 0, 0];
   for (const { kind, speed, wants } of members) {
     const { makes = 0, uses = 0 } = structureDef(kind).power!;
     used += Math.floor((uses * speed) / 1000);
@@ -108,11 +96,10 @@ export const isShort = ({ efficiency }: PowerReport): boolean => efficiency < 10
 export function sharePower(
   structures: readonly Structure[],
   work: ReadonlyMap<number, number>,
-  dt: number,
 ): ReadonlyMap<number, number> {
   const shared = new Map<number, number>();
-  for (const { hasCore, members } of powerGrids(structures)) {
-    let [supply, demand] = [hasCore ? CORE.makes * dt : 0, 0];
+  for (const { members } of powerGrids(structures)) {
+    let [supply, demand] = [0, 0];
     for (const { id, kind } of members) {
       const { makes = 0, uses = 0 } = structureDef(kind).power!;
       supply += makes * work.get(id)!;
