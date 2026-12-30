@@ -51,6 +51,10 @@ export interface StructureDef {
   readonly sides?: readonly PortWay[];
   /** Makes something from nothing. The first corridor from one to storage is free (D28). */
   readonly restarts?: boolean;
+  /** Auto-connect gives it one corridor out at most (D36). The player may link more. */
+  readonly autoSingleOut?: boolean;
+  /** Ids of the only buildings that auto-connect lets give to this one (D36). Left out if any may. */
+  readonly autoFrom?: readonly string[];
   /** What it holds can be spent on building. */
   readonly bank?: boolean;
   /** Corridors fill it with one good only: the first to arrive, or the player's choice (D23). */
@@ -85,6 +89,7 @@ export const STRUCTURES = [
     slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { scrap: 2000 } },
     restarts: true,
+    autoSingleOut: true,
   },
   {
     id: 'smelter',
@@ -152,6 +157,7 @@ export const STRUCTURES = [
       resource, capacity: 1000, accepts: true, offers: false,
     })),
     convertsToEu: true,
+    autoFrom: ['smelter'],
   },
   {
     // Bundles starlight: no fuel, no waste and no corridors (D30).

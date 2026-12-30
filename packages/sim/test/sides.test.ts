@@ -169,11 +169,10 @@ test('it connects what fits and says why the rest stays open', () => {
   const s = crowd();
   // In from the east and north, out to the west and south.
   const { links, skipped } = connections(s, 'smelter', HOME, 0);
-  expect(links.map((l) => [l.order.from, l.order.to, l.goods])).toEqual([[1, 7, ['scrap']], [3, 7, ['scrap']], [7, 5, ['slag']]]);
+  expect(links.map((l) => [l.order.from, l.order.to, l.goods])).toEqual([[1, 7, ['scrap']], [3, 7, ['scrap']], [7, 5, ['slag']], [7, 6, ['metal']]]);
   expect(skipped).toEqual([
     { neighbor: 2, reason: 'This Storage Yard is for Components' },
     { neighbor: 4, reason: 'The West side of Grinder (0,0) is OUT. Rotate it first' },
-    { neighbor: 6, reason: 'Goods there turn into EU for good. Link it yourself' },
   ]);
 });
 
@@ -250,4 +249,41 @@ test('the first suggestion is the rotation with the most corridors', () => {
   const best = bestRotation(s, build);
   const counts = [0, 1, 2, 3, 4, 5].map((facing) => autoConnect(s, { ...build, facing }).links.length);
   expect(counts[best]).toBe(Math.max(...counts));
+});
+
+test('an Extractor gets one corridor out by itself, to a building that uses Scrap before storage', () => {
+  // The yard comes first around the hex, but the Grinder uses the goods.
+  const s = base(['yard', { q: 1, r: -1 }, { scrap: 9 }], ['hub', { q: 0, r: 1 }], ['smelter', HOME]);
+  const { links, skipped } = connections(s, 'extractor', EAST);
+  const reason = 'One corridor out of a Salvage Extractor is the default. Link more yourself';
+  expect(links.map((l) => l.order.to)).toEqual([3]);
+  expect(skipped).toEqual([{ neighbor: 1, reason }, { neighbor: 2, reason }]);
+  // If the Grinder has its OUT side there, storage gets it instead.
+  expect(connections(turned(s, 3, 3), 'extractor', EAST).links.map((l) => l.order.to)).toEqual([1]);
+});
+
+test('a building placed beside an Extractor leaves it alone once it gives somewhere, but the player may link more', () => {
+  const s = base(['extractor', EAST], ['yard', { q: 1, r: -1 }, { scrap: 50 }]);
+  expect(connections(s, 'smelter', HOME, 0).links.map((l) => l.order.from)).toEqual([1, 2]);
+  const ordered = play(s, { type: 'link', from: 1, to: 2 });
+  for (const busy of [ordered, settle(ordered)]) {
+    expect(connections(busy, 'smelter', HOME, 0)).toMatchObject({
+      links: [{ order: { from: 2 } }],
+      skipped: [{ neighbor: 1, reason: 'One corridor out of a Salvage Extractor is the default. Link more yourself' }],
+    });
+  }
+  const done = settle(play(settle(ordered), place('smelter', HOME, 0)));
+  play(done, { type: 'link', from: 1, to: buildingAt(done, HOME)!.id });
+});
+
+test('an Exploration Depot takes Components from a Grinder beside it, whichever is built last, and nothing else', () => {
+  const s = turned(base(['smelter', EAST], ['yard', WEST, { scrap: 100 }], ['hub', NORTH_WEST, { metal: 20 }], ['extractor', SOUTH_EAST]), 1, 0);
+  const { links, skipped } = connections(s, 'depot', HOME);
+  expect(links.map((l) => [l.order.from, l.goods])).toEqual([[1, ['metal']]]);
+  const reason = 'Goods there turn into EU for good. Link it yourself';
+  expect(skipped).toEqual([3, 2, 4].map((neighbor) => ({ neighbor, reason })));
+  // The Grinder has to give out on that side.
+  expect(connections(turned(s, 1, 3), 'depot', HOME).links).toEqual([]);
+  const grinder = connections(base(['depot', WEST]), 'smelter', HOME, 0);
+  expect(grinder.links.map((l) => [l.order.to, l.goods])).toEqual([[1, ['metal']]]);
 });

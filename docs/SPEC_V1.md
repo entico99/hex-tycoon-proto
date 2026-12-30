@@ -309,7 +309,9 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 - Picking a building shows it as a ghost, with its corridors to the six hexes around it. A suggested rotation gives it the most corridors. The player can turn it, move it, or switch auto-connect off.
 - The panel lists each corridor, one price for everything, and each neighbour that gets none with the reason. Nothing is paid before "Build", which orders all of it or nothing. A skipped neighbour costs nothing.
 - One corridor for each neighbour. It passes the same checks as one that the player orders: sides, forced sides, one good per yard, water, unexplored land and buildings in the way.
-- Never by itself, though the player may link it: storage to storage, anything into an Exploration Depot, because that is for good, and waste into storage. Waste goes only to buildings that clear it.
+- Never by itself, though the player may link it: storage to storage, and waste into storage. Waste goes only to buildings that clear it.
+- An Exploration Depot takes only from a Grinder by itself, because goods there turn into EU for good. Storage and Extractors do not feed it unless the player links them (Marcin, 2026-12-30).
+- A Salvage Extractor gets one corridor out at most, to a building that uses Scrap before storage. One that already gives somewhere is left alone. The player may link more by hand (Marcin, 2026-12-30).
 - It happens only when a building is placed. Moving, turning or unlinking never adds a corridor.
 
 ## Rules and numbers
