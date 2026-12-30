@@ -180,7 +180,7 @@ const HANDLERS: Handlers = {
     const jobs = staged ? openJobs(result.state) : orderedJobs(result.state);
     const line = linesOf(result.state, jobs).find((l) => l.pieces.some((p) => p.id === (hexes.length > 0 ? firstId : from)))!;
     const last = line.pieces.at(-1)!;
-    const reason = checkLine(result.state, line, jobs);
+    const reason = checkLine(result.state, line, jobs, end !== null);
     if (reason) return refuse(reason);
     return end && line.to === null && equals(hexAfter(last), end) ? refuse('Nothing there takes these goods in on that side') : result;
   },

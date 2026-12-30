@@ -10,7 +10,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './autosave.ts';
 import { startLoop } from './loop.ts';
 import {
-  asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, seeksPower, shownState, stockItems, tapCommand, type Focus, type Mode, type Panel,
+  asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, seeksPower, shownState, stockItems, tapMode, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
@@ -86,7 +86,7 @@ const hud = createHud(hudRoot, {
     if (intent.type === 'mode') focus = { ...focus, mode: intent.mode };
     else if (intent.type === 'ask-restart') focus = { ...focus, restart: true };
     else if (intent.type === 'restart') restart();
-    else if (run(intent) && intent.type === 'place') focus = { ...focus, mode: null };
+    else if (run(intent) && (intent.type === 'place' || intent.type === 'line' || intent.type === 'lay')) focus = { ...focus, mode: null };
     refresh();
     if (isEntering) showFocus();
   },
@@ -113,13 +113,17 @@ function run(command: Command): boolean {
 }
 
 function onTap(hex: Axial) {
-  if (focus.mode?.type === 'place') focus = { ...focus, hex, mode: { ...focus.mode, hex } };
-  else if (focus.mode?.type === 'sides') focus = { ...NO_FOCUS, hex };
+  if (focus.mode?.type === 'sides') focus = { ...NO_FOCUS, hex };
   else if (focus.mode) {
-    const command = tapCommand(state, focus.mode, hex);
-    const done = !command || run(command);
-    // Claiming goes on until it is switched off. After a refusal every mode stays on.
-    if (done && focus.mode.type !== 'claim') focus = { ...focus, mode: null };
+    const tap = tapMode(state, focus.mode, hex, planning);
+    // A ghost takes the focus along. A corridor is drawn over several taps.
+    if (tap.type === 'mode') focus = { ...focus, hex: tap.mode.type === 'link' ? focus.hex : hex, mode: tap.mode };
+    else if (tap.type === 'refused') hud.notify(tap.reason);
+    else {
+      const done = tap.type === 'none' || run(tap.command);
+      // Claiming goes on until it is switched off. After a refusal every mode stays on.
+      if (done && focus.mode.type !== 'claim') focus = { ...focus, mode: null };
+    }
   } else {
     focus = { ...NO_FOCUS, hex };
   }
@@ -129,13 +133,16 @@ function onTap(hex: Axial) {
 
 /** Moves the map so that the panel does not cover the hex. A ghost shows with its neighbours. */
 function showFocus() {
-  const around = focus.mode?.type === 'place' ? 1 : 0;
-  if (panel.view && focus.hex) renderer.bringIntoView(focus.hex, hud.freeArea(), around);
+  const { mode } = focus;
+  const hex = mode?.type === 'link' ? (mode.hexes?.at(-1) ?? focus.hex) : focus.hex;
+  const around = mode?.type === 'place' || mode?.type === 'piece' || mode?.type === 'link' ? 1 : 0;
+  if (panel.view && hex) renderer.bringIntoView(hex, hud.freeArea(), around);
 }
 
 /** Whether the building a mode started from is still there. */
 function isAlive(mode: Mode): boolean {
-  if (mode.type === 'stamp' || mode.type === 'claim' || mode.type === 'place') return true;
+  if (mode.type === 'stamp' || mode.type === 'claim' || mode.type === 'place' || mode.type === 'piece') return true;
+  if (mode.type === 'link' && state.pieces.some((p) => p.id === mode.from)) return true;
   return siteById(state, mode.type === 'link' ? mode.from : mode.structure, openJobs(state)) !== undefined;
 }
 

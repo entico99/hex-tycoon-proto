@@ -3,7 +3,7 @@ import {
   BACKPACK_UNITS, buildingAt, deserialize, equals, funds, loadOf, openJobs, serialize, stageOf, TOOL_TIERS, tripsFor, UNIT, yardFor,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { base, link, networked, ownAll, play, run, SEED, settle } from './helpers.ts';
+import { base, networked, ownAll, play, run, SEED, settle } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };

@@ -12,11 +12,11 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D41 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D43 followed on 2026-12-30. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
-- The player places nodes and links them with corridors. Each corridor has a capacity. There is no hex-by-hex conduit laying.
+- The player places nodes and links them with corridors. Each corridor has a capacity. A corridor that is longer than a touch is laid as pieces on the hex grid (D42).
 - Corridors have upgrade tiers, for example haul, then belt, then trunk. Tiers are data.
 - Flows can merge and split. A corridor joins exactly two nodes, so merging and splitting happen at nodes. D6 says how a split is shared out.
 - Why: easy to use by touch, and cheap to simulate and draw on phones. Tiers and merge/split keep the optimization depth.
@@ -56,7 +56,7 @@ Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The pr
 
 ### D7. Distance: flow rate only
 
-- A corridor moves up to its capacity per second. Length affects only how long the robot builds it (D41), not delay.
+- A corridor moves up to its capacity per second. Length affects only how long the robot builds it (D42), not delay.
 - No per-item transit entities or arrays, ever. If a delay turns out to be needed, it is at most one number per corridor (a lag or fill level).
 
 ### D8. Ecology resolution: per hex
@@ -97,7 +97,7 @@ Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The pr
 - The player can unlink incoming corridors from the same panel, so that no new waste is made.
 - Moving a building follows the same rule. The move cannot be ordered while the building holds waste.
 - Once a move can start, the building stops working and takes no more deliveries, so it cannot fill up with waste again. While the move still waits for land, the building works on. A move that is only planned changes nothing, and a plan cannot start it while the building holds waste.
-- A moved building keeps its goods and its corridors. Moving is free (D41).
+- A moved building keeps its goods. Links that do not fit its new place come apart (D42). Moving is free (D41).
 - Removing and unlinking are instant and need no bot, so a stuck factory can always be freed.
 - A misplaced building can be undone for a full refund as long as it has made or received no waste.
 - Why: waste stays a real constraint, and rebuilding does not dodge the stall (D2).
@@ -194,6 +194,8 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 
 ### D24. No corridor runs through a building
 
+D42 replaces how a corridor lies: one longer than a touch is a line of pieces, and each piece takes its hex. So the rule below now simply reads: a hex holds one building or one piece. The rest is kept for older saves.
+
 - A corridor is a straight line. It crosses the hexes whose inside it runs through. A line that only follows an edge crosses neither hex.
 - Nothing can be built on, or moved onto, a hex that a corridor crosses until the player unlinks that corridor. The button names the corridor. This holds for every building, also one that could pass the goods on.
 - An earlier version joined such a building to the corridor. Marcin took that back on 2026-12-29. Corridors that it had already joined stay as they are.
@@ -203,7 +205,8 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 ### D25. Power: local pylons with a ring
 
 - A Power Pylon serves every building within 2 hexes. The map shows the ring.
-- Pylons whose rings can meet, up to 4 hexes apart, join by overhead wire without an order or a price. Wires are drawn, and an early tangle is accepted. They cross anything.
+- A Crystal Focus has a ring of 2 hexes too (D43).
+- Pylons and Focuses whose rings can meet, up to 4 hexes apart, join by overhead wire without an order or a price. Wires are drawn, and an early tangle is accepted. They cross anything.
 - Joined pylons form one grid. No hex is ever in two grids.
 - Power is made and used in the same tick. It is never stored, carried by a corridor or turned into EU.
 - In a shortage every user in the grid slows by the same share (D38). Nothing breaks. With more power than needed, every maker gives the same share.
@@ -238,7 +241,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 ### D30. Crystal power
 
 - The core of the crash site lies under the middle of the first land. It powers every building within 1 hex, with 2 Power per second (P6, D40). It takes no hex, never moves with the robot and never runs out.
-- The core is a node of the power grid like a pylon (D25): more users share its power, and a pylon up to 3 hexes away joins it by wire.
+- The core is a node of the power grid like a pylon (D25): more users share its power, and a pylon or a Crystal Focus up to 3 hexes away joins it by wire (D43).
 - The Crystal Focus, which bundles starlight, replaces the Scrap Burner. It needs no fuel and no corridors, makes no waste and leaves ecology alone, at half the output.
 - The Power Network is the first discovery. It comes by itself with the fifth claimed hex (a placeholder) and unlocks the Crystal Focus and the Power Pylon. Until then their buttons say how many claims are missing.
 - Water Pump, Recycler and Wetland need no discovery, because they can run from the core.
@@ -272,8 +275,8 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 - A Grinder and a Recycler have three IN sides next to each other and three OUT sides across from them. Every corridor obeys them, also one that the player links by hand.
 - A corridor uses the side that faces the other building. A line that runs right between two sides may use either.
 - Two corridors between the same two buildings, one each way, are the exception: the one back may use the side right next to the first one. So one depot can still serve a Grinder's whole loop (D32).
-- Turning a building is free and happens at once. Turning or moving is refused if a corridor would end on a wrong side. The refusal names that corridor.
-- "Link to…" marks only buildings that a right side faces. A refusal names the side and says to rotate.
+- Turning a building is free and happens at once. Turning is refused if a corridor would end on a wrong side. The refusal names that corridor. A move is not refused: links that do not fit the new place come apart (D42).
+- "Link to…" marks only what a right side faces. A refusal names the side and says to rotate.
 - Extractors and Pumps only give, and Waste Processors and Wetlands only take. All their sides are alike, so they do not turn. Neither does storage (D35).
 - A copied block keeps how its buildings are turned, but not the forced sides of storage.
 - In an older save, each Grinder and Recycler turns to where most of its corridors fit. The rest are cut, and the building says so.
@@ -286,10 +289,9 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 - The rest of the water, 8% of a region (a placeholder), fills the lowest basins of the Basalt Rock. It is walked and priced like that rock.
 - **Only the shoreline is open (Marcin, 2026-12-29).** Water shows only next to land the player has explored, and can be claimed only next to land the player has claimed. Water next to other water does not count. What lies further out stays in the fog, and a bot is not sent there. Later research may open it (Parking Lot).
 - Claiming water one tile wide shows the land behind it, and that land can be claimed. Where a wider lake would cut land off for good, the region is made with less water, so every hex of land stays within reach of claims.
-- Corridors are physical, so a new one cannot cross water (Marcin, 2026-12-29). The order is refused and names the water tile. The same goes for a move that would drag a corridor over water, whether the corridor stands or is only ordered.
-- A corridor may run along the shore, on the edge between water and land. Between two water tiles it counts as crossing.
-- A corridor cannot cross unexplored land either, whatever lies there. Otherwise it could run over water nobody knew of, or a refusal could give water away. The button says which hex to explore first.
-- Corridors in older saves that cross water stay. They work, can be upgraded and can be unlinked, but not linked again. The Unlink button says so.
+- Corridors are physical, so none crosses water (Marcin, 2026-12-29). No piece can lie on it (D42).
+- No piece can lie on unexplored land either, whatever is there. The refusal does not give water away.
+- A corridor in an older save that crosses water is laid round it when the save loads, or cut if there is no way (D42).
 - The robot crosses water only to scout, re-scan or claim, and to come back from that, at the pace of rock. It never hauls or builds across water, claimed or not (D39).
 - Bridges and floating corridors are a later unlock (Parking Lot).
 - An older save gets water only where the player has not looked yet. Pumps that already stand run on where they are. A pump that was ordered or planned in a place without water is dropped, and its price comes back.
@@ -307,7 +309,7 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 
 - Picking a building shows it as a ghost, with its corridors to the six hexes around it. A suggested rotation gives it the most corridors. The player can turn it, move it, or switch auto-connect off.
 - The panel lists each corridor, the price of the building, and each neighbour that gets none with the reason. Nothing is paid before "Build", which orders all of it or nothing. The corridors open when the building stands (D41).
-- One corridor for each neighbour. It passes the same checks as one that the player orders: sides, forced sides, one good per yard, water, unexplored land and buildings in the way.
+- One corridor for each neighbour. It passes the same checks as one that the player orders: sides, forced sides and one good per yard. A line of pieces that already ends at the hex, on a side that fits, joins too (D42).
 - Never by itself, though the player may link it: storage to storage, and waste into storage. Waste goes only to buildings that clear it.
 - An Exploration Depot takes only from a Grinder by itself, because goods there turn into EU for good. Storage and Extractors do not feed it unless the player links them (Marcin, 2026-12-30).
 - A Salvage Extractor gets one corridor out at most, to a building that uses Scrap before storage. One that already gives somewhere is left alone (D37).
@@ -351,12 +353,12 @@ Marcin decided the numbers on 2026-12-30. They are for a base of 2 to 3 Extracto
 | Makes, per second | | Uses, per second | |
 |---|---|---|---|
 | Base core, ring of 1 hex | 2.0 | Salvage Extractor | 1.0 |
-| Crystal Focus, in the ring of the core or a pylon | 2.0 | Grinder | 1.5 |
+| Crystal Focus, with a ring of 2 hexes of its own (D43) | 2.0 | Grinder | 1.5 |
 | | | Basic Waste Processor | 0.5 |
 | | | Storage Yard, Supply Depot, Exploration Depot | 0 |
 
 - On the core alone, 2 Extractors, Grinder and Processor run at 50% (2.0 of 4.0), and with a third Extractor at 40%. The first Focus raises that to 100% and 80%.
-- Range is local: a user that no ring reaches stands still, with "No power reaches it". Pylons join as before (D25). There is no wiring along hex edges.
+- Range is local: a user that no ring reaches stands still, with "No power reaches it". Pylons and Focuses join by wire (D25, D43). There is no wiring along hex edges.
 - The tighter limit names the state of a building. A Grinder held at 20% by its waste stays "Waste is full" in a shortage, and also carries the mark of the shortage. A jam lowers the demand, because demand counts only what could work (D38).
 - A new region has 9 claimed hexes: the ring of the core, plus two dry hexes just outside it for storage. A third Scrap Field lies in the ring, and one more hex there stays free for the first Focus.
 - Placing a building that uses power shows all rings, and what the grid would have and need.
@@ -370,10 +372,36 @@ Marcin decided this on 2026-12-30. It takes the price off every corridor, and re
 - IN and OUT bays are a part of every building. Linking, upgrading a corridor and moving a building cost nothing, at any length. Nothing comes back for a corridor either, so Unlink only stops a flow.
 - **Two buildings side by side** link at once and without the robot, as soon as both stand. A link to a building that is still on order opens in the tick that it is finished. One that counts on an earlier move waits for that.
 - A link still exists only where auto-connect or the player makes it. Two buildings never start trading by themselves, and an unlinked pair stays unlinked.
-- **Longer corridors** are a job for the robot, and so are upgrades and moves. They follow the rules for claimed land (D39). Buildings side by side need no way for the robot.
+- **Longer corridors** are pieces that the robot lays (D42). Laying, upgrades and moves follow the rules for claimed land (D39). Buildings side by side need no way for the robot.
 - Everything else about corridors stays: sides and rotation (D33), Auto, Force IN and Force OUT (D35), one good per yard (D23), empty-only moves of a depot (D32), one way, one OUT per Extractor (D37), nothing built on a corridor (D24), and water and unexplored land (D34).
 - In an older save, what was paid for corridors, and for ordered links, upgrades and moves, goes back to storage once, when it is loaded. Those jobs stay in the queue.
-- Next, in a change of its own: longer corridors become pieces on the hex grid, placed like buildings, with one IN and one OUT each. Pieces with more connectors come from research later (Parking Lot).
+
+### D42. Longer corridors are pieces on the hex grid
+
+Marcin decided this on 2026-12-30: "longer corridors are placed on hex grid like buildings", with one IN and one OUT at first. It replaces the straight lines of D1 and D24.
+
+- A **piece** takes one hex. It has one IN side, one OUT side and one channel. OUT can lie at any of the five other sides: straight, or a wide or sharp bend to the left or right. Nothing else can stand on its hex, and no two pieces share one.
+- Pieces hand on to each other where OUT meets IN on the same channel. A **line** that starts at the OUT side of a building and ends at the IN side of another is a corridor, and goods flow. It joins by itself, without an order, as soon as the last part stands. Each end uses exactly the side that its piece touches.
+- A line that is open carries nothing and holds nothing. The map rings its open ends, and the panel names the hex and the side. A line never splits or merges.
+- A line has the tier of its slowest piece. An upgrade lifts every piece of the line that is behind, in one job.
+- A piece is free. The robot lays it, over claimed land (D39), on claimed land that is not water. So each piece is a job, at the ticks of one hex.
+- **Laying:** "Link to…" marks the hexes around the building. Tap a building side by side to link at once, or tap free hexes one by one, then a building to finish. Tapping a piece that is drawn takes it back, with all after it. A line can also stay open and go on later. A single piece is in the build list.
+- Turning a piece, changing its shape or its cargo, and taking pieces away are free and happen at once. "Unlink" on a line takes its pieces away.
+- Moving a building leaves pieces where they lie. Links and lines that do not fit its new place come apart, and lines there can join it.
+- A copied block takes its pieces along.
+- **Older saves:** each long corridor becomes a line of pieces on the shortest free way over claimed land, the oldest first. It keeps its tier. Where there is no way it is cut, and both buildings say so. A long link that was only ordered is dropped with the same warning.
+- Later, from research (Parking Lot): pieces with 2 IN and 1 OUT, 1 IN and 2 OUT, 3 IN and 1 OUT, and bridges.
+- `lines.ts` holds the shapes and follows lines. Corridors are worked out from where pieces lie (`joinUp` in `jobs.ts`), after every command and finished job.
+
+### D43. Building needs no power, and a Crystal Focus needs no ring
+
+Marcin decided this on 2026-12-30. It changes D30 and D40.
+
+- Power is only for running. Anything can be built where no ring reaches. It stands idle until power gets there, and the build button and the ghost say so.
+- A Crystal Focus makes power, so it needs none in reach, neither to build nor to run. It has a ring of its own of 2 hexes, and serves every building there.
+- The ring covers only hexes that are explored. More of it shows as the fog lifts. Nothing can stand in the fog, so this is only about what the map shows.
+- Its ring joins those of the core, pylons and other Focuses by wire where they can meet, as D25 says for pylons.
+- It still comes with the Power Network and costs the same.
 
 ## Rules and numbers
 
@@ -410,7 +438,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 
 | Job | Base ticks | Job type |
 |---|---|---|
-| Link or upgrade a corridor. A new link between buildings side by side takes no time | 4 per hex of length | 50% |
+| Lay a piece, or upgrade a corridor. A link between buildings side by side takes no time | 4 per piece | 50% |
 | Move a building | Its build time | 50% |
 | Build | Extractor 20, Grinder 40, yard 30, processor 30, depot 40, focus 40, pylon 20, pump 30, recycler 40, wetland 40 | 100% |
 | Scout | 5 | 100% |
@@ -448,9 +476,7 @@ None at the moment.
 
 Marcin's direction from 2026-12-29. None of it is built, and none of it changes a Phase 1 rule. Where it differs from D1, D5 or D7, those stay in force until Marcin replaces them.
 
-- **Hex belts and ports**
-  - Belts that occupy tiles: straight pieces and bends only, one way in and one way out.
-  - Buildings connect explicitly to buildings, through ports on six sides with several inputs and outputs.
+- **Hex belts and ports**: pieces with one way in and one way out are built (D42).
   - Routing parts from research: mergers, splitters, sorters, later logic gates.
   - Easy rotation, and blueprints to copy and paste.
 - **Grinders with several inputs**: ore plus coal or another fuel.
@@ -483,4 +509,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from the core and where the pylons stand. A Phase 0 save keeps its clock and gets a new region from its seed.

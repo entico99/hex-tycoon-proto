@@ -186,9 +186,12 @@ export function lineProblem(state: SimState, line: Line, others: readonly Job[] 
   return hasBothEnds(line) ? joinReason(state, line, others) : open(last, 'out');
 }
 
-/** Why a line that the player lays now is refused. One that is only open so far is fine. */
-export function checkLine(state: SimState, line: Line, others: readonly Job[]): string | undefined {
-  if (hasBothEnds(line)) {
+/**
+ * Why a line that the player lays now is refused. One that is only open so far is fine. While it is
+ * not done, it may run up to a building that does not take it, to turn away there later.
+ */
+export function checkLine(state: SimState, line: Line, others: readonly Job[], isDone = true): string | undefined {
+  if (isDone && hasBothEnds(line)) {
     const [from, to] = [siteById(state, line.from, others)!, siteById(state, line.to, others)!];
     return joinReason(state, line, others) ?? goodsReason(from, to, line.channel);
   }
@@ -197,7 +200,8 @@ export function checkLine(state: SimState, line: Line, others: readonly Job[]): 
   const { hex } = line.pieces[0]!;
   const gives = structureDef(from.kind).slots.some((s) => s.offers && resourceDef(s.resource).channel === line.channel);
   if (!gives) return `${nameOf(from)} gives nothing of that kind`;
-  return outTaken(state, line.from, others) ?? (fitsFacing(from, hex, 'out') ? undefined : wrongSide(from, hex, 'out'));
+  const isOwn = (link: Ends) => link.pieces?.includes(line.pieces[0]!.id) === true;
+  return outTaken(state, line.from, others, isOwn) ?? (fitsFacing(from, hex, 'out') ? undefined : wrongSide(from, hex, 'out'));
 }
 
 /** The lines that a building will join once these jobs are done. */

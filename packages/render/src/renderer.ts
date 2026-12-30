@@ -1,9 +1,9 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORE, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
-  isClaimed, isShort, neighbors, powerReports, resourceDef, structureDef, survey,
+  isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, powerReports, resourceDef, structureDef, survey,
   canRotate, fixedSides, hasPorts, jobSite, openJobs, portsOf, siteById,
   type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
-  type PortWay, type PowerNode, type Sides, type Structure, type StructureStatus,
+  type Bend, type PortWay, type PowerNode, type Sides, type Structure, type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
 import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
@@ -134,7 +134,6 @@ const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
 };
 
 /** Marks a structure that no grid reaches. It has a place of its own, so a jam shows beside it. */
-const NO_GRID: ReadonlySet<StructureStatus> = new Set(['off-grid', 'not-connected']);
 const NO_GRID_BADGE = 'P';
 
 /** A bolt, in units of its height. It stands for a shortage only, never for a jam (D38). */
@@ -207,14 +206,16 @@ const buildCells = (state: SimState): Cell[] => {
 };
 
 /** Everything drawn that is not the map. Stock levels are not drawn, so they are left out. */
-const picture = ({ structures, corridors, bots, jobs, ecology }: SimState, lens: Lens): string =>
+const picture = ({ structures, corridors, pieces, bots, jobs, ecology }: SimState, lens: Lens): string =>
   JSON.stringify([
     [...shortShares(structures)],
     lens === 'ecology' ? ecology.map((levels) => levels.map(ecologyPoints)) : null,
     structures.map((s) => [s.id, s.hex, s.status, s.venting, s.stores, s.cutOff, s.speed > 0, s.facing, s.forced]),
-    corridors.map((c) => [c.id, c.from, c.to, c.tier, c.status, shownFlow(c.flow)]),
+    corridors.map((c) => [c.id, c.from, c.to, c.tier, c.status, shownFlow(c.flow), c.pieces]),
+    pieces,
     bots.map((b) => [b.hex, b.next, b.stepTicks, b.job?.id, b.job?.carried]),
-    jobs.map((j) => [j.id, j.staged, j.type === 'build' ? [j.kind, j.hex, j.facing] : 0]),
+    jobs.map((j) => [j.id, j.staged, 
+      j.type === 'build' ? [j.kind, j.hex, j.facing] : j.type === 'lay' ? [j.hex, j.in, j.out, j.channel] : 0]),
   ]);
 
 /** Where the bot is, partway along its step. */
@@ -438,20 +439,20 @@ export function createRenderer(
     ctx.fill();
   }
 
-  /** What the core and pylons reach: all of them on the power lens or for a new building, else only the selected one. */
-  function drawRings({ structures }: SimState, px: number) {
+  /** What the core, pylons and Crystal Focuses reach: all of them on the power lens or for a new building, else only the selected one. */
+  function drawRings({ structures, map }: SimState, px: number) {
     for (const report of powerReports(structures)) {
       const nodes = report.grid.nodes
         .filter((n) => lens === 'power' || selection.rings || (selection.hex && equals(n.hex, selection.hex)));
-      if (nodes.length > 0) drawRing(nodes, isShort(report) ? theme.powerShort : theme.power, px);
+      if (nodes.length > 0) drawRing(nodes, isShort(report) ? theme.powerShort : theme.power, px, (hex) => isSeen(map, hex));
     }
   }
 
-  function drawRing(nodes: readonly PowerNode[], color: string, px: number) {
+  function drawRing(nodes: readonly PowerNode[], color: string, px: number, isKnown: (hex: Axial) => boolean) {
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
     ctx.lineWidth = 2 * px;
-    const ring = powerRing(nodes);
+    const ring = powerRing(nodes, isKnown);
     ctx.globalAlpha = 0.12;
     for (const { hex } of ring) {
       tracePolygon(hexToWorld(hex), HEX_CORNERS);
@@ -507,7 +508,7 @@ export function createRenderer(
    * other. Those with opposite ways use different sides of a building, which keeps them apart.
    */
   function sideStep(current: SimState, { id, from, to }: Corridor, a: Point, b: Point): Point {
-    const { corridors } = current;
+    const corridors = current.corridors.filter((c) => c.pieces.length === 0);
     if (!corridors.some((c) => c.id < id && c.from === from && c.to === to)) return { x: 0, y: 0 };
     const back = corridors.find((c) => c.from === to && c.to === from);
     const angle = Math.atan2(b.y - a.y, b.x - a.x);
@@ -551,48 +552,98 @@ export function createRenderer(
     ctx.closePath();
   }
 
-  /** One line with fixed arrows. Cargo itself is never drawn. */
-  function drawCorridors(current: SimState, px: number) {
-    const { structures, corridors } = current;
-    const hexes = new Map(structures.map((s) => [s.id, s.hex]));
-    for (const corridor of corridors) {
-      const { from, to, channel, tier, status } = corridor;
+  /** A path in the look of a corridor: its tier is the width, its channel the dash, its status the colour. */
+  function strokeCorridor(trace: () => void, channel: ChannelId, tier: number, color: string, px: number): number {
+    const width = (2 + 2 * tier) * px;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const [stroke, extra] of [[theme.background, 3 * px], [color, 0]] as const) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width + extra;
+      const dash = extra === 0 ? (CHANNEL_DASH[channel] ?? []) : [];
+      ctx.setLineDash(dash.map((part) => part * width));
+      ctx.beginPath();
+      trace();
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    return width;
+  }
+
+  function drawDart(at: Point, angle: number, size: number, color: string, px: number) {
+    ctx.save();
+    ctx.translate(at.x, at.y);
+    ctx.rotate(angle);
+    traceDart(size);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = theme.background;
+    ctx.lineWidth = px;
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** The way through a piece, from the side it takes from to the side it gives to, and its middle. */
+  function pieceWay(hex: Axial, bend: Bend) {
+    const center = hexToWorld(hex);
+    const [a, b] = [bend.in, bend.out].map((side) => {
+      const edge = edgeMiddle(side);
+      return { x: center.x + edge.x, y: center.y + edge.y };
+    }) as [Point, Point];
+    return {
+      a, b,
+      middle: { x: (a.x + b.x + 2 * center.x) / 4, y: (a.y + b.y + 2 * center.y) / 4 },
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+      trace() {
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(center.x, center.y, b.x, b.y);
+      },
+    };
+  }
+
+  /** Pieces of longer corridors (D42). A ring marks each end that leads nowhere, so a gap is easy to find. */
+  function drawPieces(current: SimState, px: number) {
+    const corridorOf = new Map(current.corridors.flatMap((c) => c.pieces.map((id) => [id, c] as const)));
+    for (const line of linesOf(current)) {
+      const { pieces, channel } = line;
       ctx.globalAlpha = lens === null || lens === channel ? 1 : FADED;
-      const [fromHex, toHex] = [hexes.get(from)!, hexes.get(to)!];
-      const { a, b } = corridorEnds(current, corridor);
-      const angle = Math.atan2(b.y - a.y, b.x - a.x);
-      const color = theme.corridor[status];
-      const width = (2 + 2 * tier) * px;
-      ctx.lineCap = 'round';
-      for (const [stroke, extra] of [[theme.background, 3 * px], [color, 0]] as const) {
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = width + extra;
-        const dash = extra === 0 ? (CHANNEL_DASH[channel] ?? []) : [];
-        ctx.setLineDash(dash.map((part) => part * width));
+      const color = theme.corridor[corridorOf.get(pieces[0]!.id)?.status ?? 'idle'];
+      const ways = pieces.map((p) => pieceWay(p.hex, p));
+      ways.forEach((way, i) => {
+        const width = strokeCorridor(way.trace, channel, pieces[i]!.tier, color, px);
+        drawDart(way.middle, way.angle, Math.min(width + 5 * px, HEX_SIZE * 0.3), color, px);
+      });
+      if (line.isRing || corridorOf.has(pieces[0]!.id) || !lineProblem(current, line)) continue;
+      const open = [...(line.from === null ? [ways[0]!.a] : []), ...(line.to === null ? [ways.at(-1)!.b] : [])];
+      // With a building at both ends, one of them does not fit.
+      for (const { x, y } of open.length > 0 ? open : [ways[0]!.a, ways.at(-1)!.b]) {
         ctx.beginPath();
+        ctx.arc(x, y, HEX_SIZE * 0.14, 0, 2 * Math.PI);
+        ctx.fillStyle = theme.background;
+        ctx.strokeStyle = theme.warning;
+        ctx.lineWidth = Math.max(2, 2 * px);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Links between buildings side by side. Cargo itself is never drawn. */
+  function drawCorridors(current: SimState, px: number) {
+    for (const corridor of current.corridors) {
+      if (corridor.pieces.length > 0) continue;
+      const { channel, tier, status } = corridor;
+      ctx.globalAlpha = lens === null || lens === channel ? 1 : FADED;
+      const { a, b } = corridorEnds(current, corridor);
+      const color = theme.corridor[status];
+      const width = strokeCorridor(() => {
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
-
-      ctx.setLineDash([]);
-
-      const steps = distance(fromHex, toHex);
+      }, channel, tier, color, px);
       // Between two sides next to each other there is little room.
       const size = Math.min(width + 5 * px, HEX_SIZE * 0.3, Math.hypot(b.x - a.x, b.y - a.y) * 0.25);
-      ctx.fillStyle = color;
-      ctx.strokeStyle = theme.background;
-      ctx.lineWidth = px;
-      for (let i = 0; i < steps; i++) {
-        const share = (i + 0.5) / steps;
-        ctx.save();
-        ctx.translate(a.x + (b.x - a.x) * share, a.y + (b.y - a.y) * share);
-        ctx.rotate(angle);
-        traceDart(size);
-        ctx.stroke();
-        ctx.fill();
-        ctx.restore();
-      }
+      drawDart(middleOf({ a, b }), Math.atan2(b.y - a.y, b.x - a.x), size, color, px);
     }
     ctx.globalAlpha = 1;
   }
@@ -602,14 +653,21 @@ export function createRenderer(
     for (const corridor of current.corridors) {
       const { from, to, channel, tier, status, flow } = corridor;
       if (status === 'idle' || (lens !== null && lens !== channel)) continue;
+      const rate = `${flowPrefix(channel)}${shownFlow(flow)}/${CORRIDOR_TIERS[tier]!.capacity / 1000}`;
+      if (corridor.pieces.length > 0) {
+        const id = corridor.pieces[Math.floor(corridor.pieces.length / 2)];
+        const piece = current.pieces.find((p) => p.id === id)!;
+        const at = pieceWay(piece.hex, piece).middle;
+        text(rate, at.x, at.y - 13, 8, theme.corridor[status]);
+        continue;
+      }
       const ends = portEnds(current, corridor);
       const middle = middleOf(ends);
       const side = sideStep(current, corridor, ends.a, ends.b);
-      const back = current.corridors.find((c) => c.from === to && c.to === from);
+      const back = current.corridors.find((c) => c.from === to && c.to === from && c.pieces.length === 0);
       // A corridor that runs the other way is close by: each label stays on the far side of its own.
       const away = back ? middle.y - middleOf(portEnds(current, back)).y : 0;
       const labelStep = side.y ? side.y * 2.2 : away > 1 ? 11 : -13;
-      const rate = `${flowPrefix(channel)}${shownFlow(flow)}/${CORRIDOR_TIERS[tier]!.capacity / 1000}`;
       text(rate, middle.x + side.x * 2, middle.y + labelStep, 8, theme.corridor[status]);
     }
   }
@@ -702,7 +760,7 @@ export function createRenderer(
       if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8);
       const share = shares.get(id);
       if (share !== undefined) drawShortage(share, center, detail);
-      if (NO_GRID.has(status)) drawBadge(NO_GRID_BADGE, theme.structure, center, -1, detail);
+      if (status === 'off-grid') drawBadge(NO_GRID_BADGE, theme.structure, center, -1, detail);
       const badge = venting ? BADGES['waste-full'] : cutOff ? CUT_BADGE : BADGES[status];
       if (badge) drawBadge(badge, venting || cutOff ? theme.warning : theme.structure, center, 1, detail);
     }
@@ -752,6 +810,17 @@ export function createRenderer(
         continue;
       }
       const center = hexToWorld(jobSite(current, job, jobs));
+      if (job.type === 'lay') {
+        const way = pieceWay(job.hex, job);
+        ctx.lineWidth = 3 * px;
+        ctx.beginPath();
+        way.trace();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        drawDart(way.middle, way.angle, Math.min(7 * px, HEX_SIZE * 0.3), String(ctx.strokeStyle), px);
+        ctx.setLineDash([3, 3]);
+        continue;
+      }
       const kind =
         job.type === 'build' ? job.kind
         : job.type === 'relocate' ? siteById(current, job.structure, jobs)!.kind
@@ -841,6 +910,7 @@ export function createRenderer(
       drawFrontier(frontier, badgeStyle(camera.zoom, DETAIL_ZOOM, selection.claiming), px);
     }
     drawSelection(px);
+    drawPieces(state, px);
     drawCorridors(state, px);
     drawWires(state, px);
     drawCore(px);

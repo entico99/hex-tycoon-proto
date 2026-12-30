@@ -71,14 +71,16 @@ After the follow-ups:
 - [x] Hauling and building only over claimed land, with "No claimed path" where there is none (D39)
 - [x] Power for Extractors, Grinder and Waste Processor, and a starting area of 9 hexes that fits the first loop (D40)
 - [x] Free links, and bays of buildings side by side that join without the robot (D41)
+- [x] Longer corridors as pieces on the hex grid, one IN and one OUT each (D42)
+- [x] Building without power is always allowed, and a Crystal Focus has a ring of its own (D43)
 
-Next: longer corridors as pieces on the hex grid, one IN and one OUT each. Marcin sees a plan and test cases before any code. Then, once Marcin says so, the research tree.
+Next, once Marcin says so: the research tree.
 
 ## List 2: Parking Lot (no code)
 
 - Research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
-- Corridor pieces with more connectors, from research: 2 IN and 1 OUT, 1 IN and 2 OUT, 3 IN and 1 OUT (D41)
+- Corridor pieces with more connectors, from research: 2 IN and 1 OUT, 1 IN and 2 OUT, 3 IN and 1 OUT (D42)
 - Balance pass: the exact expansion curves, factors and caps (D15), deposit shares and limits (D16), job ticks and tool tiers (D18), and all other placeholder numbers
 - Phase 3: unlocking technologies, the late-game technology and item tables, and manufactured products with their EU values (D15)
 - Long-horizon production and delivery goals for outer land (D15). Never wall-clock timers.
@@ -87,7 +89,7 @@ Next: longer corridors as pieces on the hex grid, one IN and one OUT each. Marci
 - Power Pylon as an overlay or layer of its own. It stays a building for now; generators such as the Crystal Focus stay buildings for good.
 - Power: distributed grids and underground lines, as later unlocks (D25); batteries
 - Water: a pipe network with its own routing, bypasses and overpasses, freezing, mechanical transport, tanks (D27)
-- v2 logistics: belts on hexes, ports on six sides, mergers, splitters, sorters and logic gates
+- v2 logistics: mergers, splitters, sorters and logic gates
 - Grinders with several inputs (ore plus fuel)
 - Connector tiers with their own silhouette and colour, logistics bot shuttles, separate research for machines and for logistics
 - Storage tiers above the Supply Depot (D32), limits on how many slots one good may take, and Water in a hub

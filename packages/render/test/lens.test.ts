@@ -60,10 +60,14 @@ test('a short grid marks its wires and slowed users, and no other grid', () => {
 test('a ring covers 19 hexes, and rings that overlap share one outline', () => {
   const edges = (ring: ReturnType<typeof powerRing>) => ring.reduce((n, h) => n + h.edges.length, 0);
   const node = (q: number) => ({ hex: { q, r: 0 }, range: 2 });
-  const one = powerRing([node(0)]);
+  const one = powerRing([node(0)], () => true);
   expect(one).toHaveLength(19);
   expect(edges(one)).toBe(30);
-  expect(powerRing([node(0), node(1)])).toHaveLength(24);
+  expect(powerRing([node(0), node(1)], () => true)).toHaveLength(24);
+  // Land in the fog is left out, and the outline runs along it (D43).
+  const known = powerRing([node(0)], (hex) => hex.q < 2);
+  expect(known).toHaveLength(16);
+  expect(known.every((h) => h.hex.q < 2)).toBe(true);
 });
 
 test('ecology is shown in whole points, tinted both ways from neutral', () => {

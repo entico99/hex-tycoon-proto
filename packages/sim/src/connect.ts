@@ -1,7 +1,7 @@
 import { linkGoods, storesOneGood } from './accepts.ts';
-import { DIRECTIONS, add, equals } from './hex.ts';
-import { linesAt, openJobs, orderedJobs, siteById } from './jobs.ts';
-import type { JoinedLine } from './lines.ts';
+import { DIRECTIONS, add, equals, type Axial } from './hex.ts';
+import { lineProblem, linesAt, linesOf, openJobs, orderedJobs, siteById } from './jobs.ts';
+import { PIECE_SHAPES, type Bend, type JoinedLine } from './lines.ts';
 import { addJob, type JobOrder } from './orders.ts';
 import { isStorage, type Sited } from './ports.ts';
 import { resourceDef, type ResourceId } from './resources.ts';
@@ -127,4 +127,21 @@ export function bestRotation(state: SimState, build: BuildOrder): number {
     return links.length + lines.length;
   });
   return counts.indexOf(Math.max(...counts));
+}
+
+/** How a single piece lies best on a hex: so that it joins two buildings, or else as many ends as it can (D42). */
+export function bestBend(state: SimState, hex: Axial, channel: ChannelId, others: readonly Job[]): Bend {
+  const bends = PIECE_SHAPES.flatMap(({ turn }) => DIRECTIONS.map((_, i): Bend => ({ in: i, out: (i + turn) % 6 })));
+  const worth = (bend: Bend): number => {
+    const lay = {
+      id: state.nextId, type: 'lay', hex, ...bend, channel,
+      staged: true, paid: {}, paidEu: 0, carried: 0, delivered: 0, remainingTicks: 0,
+    } as const;
+    const jobs = [...others, lay];
+    const line = linesOf(state, jobs).find((l) => l.pieces.some((p) => p.id === lay.id))!;
+    if (!lineProblem(state, line, jobs)) return 10;
+    return Number(line.from !== null) + Number(line.to !== null) + 2 * Number(line.pieces.length > 1);
+  };
+  const worths = bends.map(worth);
+  return bends[worths.indexOf(Math.max(...worths))]!;
 }

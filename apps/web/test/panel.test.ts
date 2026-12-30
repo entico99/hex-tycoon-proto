@@ -1,8 +1,8 @@
 import {
-  applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, depositAt, distance, hexesOf, newStructure, reveal, tick, UNIT, type SimState,
+  applyCommand, buildingAt, CHANNELS, claimHex, createInitialState, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, seeksPower, shownState, stockItems, tapCommand, type Focus, type Mode } from '../src/panel.ts';
+import { asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, seeksPower, shownState, stockItems, tapCommand, tapMode, type Focus, type Mode } from '../src/panel.ts';
 
 const SEED = 7;
 const CORE_LINE = 'The base core lies here: up to 2.0 Power per s for buildings within 1 hex.';
@@ -36,6 +36,7 @@ test('own land offers every structure, with its price and time, or what is missi
     { label: 'Water Pump', enabled: false, detail: 'Must stand next to Water' },
     { label: 'Recycler', enabled: false },
     { label: 'Wetland', enabled: false },
+    { label: 'Corridor piece', enabled: true, detail: '0.2 s' },
     { label: 'Send bot here' },
   ]);
 });
@@ -73,7 +74,9 @@ test('building from the panel, then linking', () => {
   for (let i = 0; i < 40; i++) state = tick(state, 100, SEED);
   const from = buildingAt(state, { q: 1, r: 0 })!.id;
   const mode = { type: 'link', from } as const;
-  expect(modeTargets(state, mode)).toEqual([{ q: 0, r: -1 }]);
+  // Nothing stands beside it, so its corridor starts on free hexes.
+  expect(modeTargets(state, mode)).toEqual(expect.arrayContaining([{ q: 1, r: -1 }, { q: 0, r: 0 }]));
+  expect(modeTargets(state, mode)).not.toContainEqual({ q: 0, r: -1 });
   expect(describePanel(state, { ...NO_FOCUS, mode }).view!.title).toBe('New corridor');
 });
 
@@ -143,7 +146,7 @@ test('the hex of the core says so, and a site out of reach says that it has no p
     map: { ...start.map, chunks: start.map.chunks.map((c) => ({ ...c, seen: '1'.repeat(64), claimed: '1'.repeat(64) })) },
   };
   expect(describePanel(wide, at(-2, 3)).view!.actions.find((a) => a.label === 'Water Pump')!.detail)
-    .toBe('10 Components, 3.0 s, no power in reach yet');
+    .toBe('10 Components, 3.0 s, stands idle until power reaches it');
 });
 
 test('water says what it is for and offers no buildings, claimed or not', () => {
@@ -213,9 +216,9 @@ test('the hints for a new corridor and for a move name no price', () => {
   const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], []);
   const hint = (from: number) =>
     describePanel(state, { ...NO_FOCUS, mode: { type: 'link', from } }).view!.lines[1];
-  expect(hint(2)).toBe('Buildings side by side link at once. The robot builds longer corridors.');
+  expect(hint(2)).toMatch(/^Buildings side by side link at once\. For a longer way, tap free hexes one by one/);
   expect(describePanel(state, { ...NO_FOCUS, mode: { type: 'relocate', structure: 3 } }).view!.lines[1])
-    .toBe('It stops working until it stands again. Its corridors come along.');
+    .toBe('It stops working until it stands again. Links that do not fit its new place come apart.');
 });
 
 test('a building with waste shows what is left, for how long, and how to stop the supply', () => {
@@ -226,7 +229,7 @@ test('a building with waste shows what is left, for how long, and how to stop th
     nextId: 4,
     structures: [...start.structures, newStructure(2, 'smelter', hex, { slag: 9 })],
     corridors: [
-      { id: 3, from: 1, to: 2, channel: 'solids', tier: 0, flow: 0, status: 'idle' },
+      { id: 3, from: 1, to: 2, channel: 'solids', tier: 0, flow: 0, status: 'idle', pieces: [] },
     ],
   };
   const { lines, actions } = describePanel(state, at(-1, 0)).view!;
@@ -315,7 +318,7 @@ const factory = (
     ...start, nextId: 100,
     structures: [...start.structures, ...list.map(([kind, q, r, units], i) => newStructure(i + 2, kind, { q, r }, units))],
     corridors: links.map(([from, to], i) => (
-      { id: 50 + i, from, to, channel: 'solids', tier: 0, flow: 0, status: 'idle' } as const
+      { id: 50 + i, from, to, channel: 'solids', tier: 0, flow: 0, status: 'idle', pieces: [] } as const
     )),
   };
 };
@@ -379,15 +382,17 @@ test('an upgrade shows only its time, then its progress, and can be cancelled', 
   expect(lines(state).join()).not.toContain('Upgrade to');
 });
 
-test('building on a corridor is off until it is unlinked', () => {
-  const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], [[2, 3]]);
-  const detail = (label: string) =>
-    describePanel(state, at(0, 0)).view!.actions.find((a) => a.label === label)!.detail;
-  for (const label of ['Storage Yard', 'Exploration Depot']) {
-    expect(detail(label)).toBe('Unlink Salvage Extractor (1,0) → Grinder (-1,0) first');
-  }
-  expect(labels(state, at(0, 0))).toContainEqual(['Exploration Depot', false]);
-  expect(describePanel(state, at(0, 1)).view!.actions.find((a) => a.label === 'Storage Yard')!.detail).toBe('20 Scrap, 3.0 s');
+test('building on a corridor is off until its piece is removed', () => {
+  const state = settle(order(factory([['extractor', 1, 0], ['smelter', -1, 0]], []), {
+    type: 'line', from: 2, hexes: [{ q: 0, r: 0 }], end: { q: -1, r: 0 }, channel: 'solids',
+  }));
+  expect(state.corridors).toHaveLength(1);
+  const hexNow = labels(state, at(0, 0)).map(([label]) => label);
+  expect(hexNow).toContain('Remove this piece');
+  expect(hexNow).not.toContain('Storage Yard');
+  const lifted = press(state, at(0, 0), 'Remove this piece');
+  expect(lifted.corridors).toEqual([]);
+  expect(labels(lifted, at(0, 0))).toContainEqual(['Storage Yard', true]);
 });
 
 test('a cut is shown at both ends until it is dismissed', () => {
@@ -399,7 +404,7 @@ test('a cut is shown at both ends until it is dismissed', () => {
 
 test('the inspector names the missing input and shows the grid', () => {
   const power: Parameters<typeof factory>[0] = [
-    ['pylon', 0, 0], ['focus', 1, 0], ['recycler', -1, 0, { slag: 10 }], ['pump', 0, 1], ['pump', 6, 0], ['focus', 6, 2],
+    ['pylon', 0, 0], ['focus', 1, 0], ['recycler', -1, 0, { slag: 10 }], ['pump', 0, 1], ['pump', 6, -1], ['focus', 6, 2],
   ];
   const lines = (state: SimState, q: number, r: number) => describePanel(state, at(q, r)).view!.lines;
   const base = factory(power, []);
@@ -411,16 +416,16 @@ test('the inspector names the missing input and shows the grid', () => {
   expect(lines(state, 1, 0)).toEqual(expect.arrayContaining([
     'Gives 0.5 of 2.0 Power per s, as much as its grid needs.', 'Makes 2 Power per s.',
   ]));
-  // A generator never reads as if it lacked power, wherever it stands.
+  // A Focus has a ring of its own, so it needs no other (D43).
   expect(lines(state, 6, 2)).toEqual(expect.arrayContaining([
-    'Ready, but not connected to a grid.', 'Makes 2 Power per s.', 'It has to stand in the ring of the base core or of a Power Pylon.',
+    'Makes 2 Power per s.', 'Serves every building within 2 hexes, on land you have explored. Rings that can meet join by wire.',
   ]));
   const quiet = tick(factory([['focus', 1, 0]], []), 100, SEED);
   expect(lines(quiet, 1, 0)[0]).toBe('Ready: nothing on its grid needs its power right now.');
   for (const s of [lines(state, 6, 2), lines(quiet, 1, 0)]) expect(s.join(' ')).not.toMatch(/% speed|No power/);
-  expect(lines(state, 0, 0)).toContain('Its grid: base core, 1 pylon, 3 buildings.');
-  expect(lines(state, 6, 0)).toEqual(expect.arrayContaining([
-    'No power reaches it (0% speed)', 'The base core powers 1 hex around it. Power Pylons carry power further.',
+  expect(lines(state, 0, 0)).toContain('Its grid: base core, 1 Crystal Focus, 1 Power Pylon, 2 other buildings.');
+  expect(lines(state, 6, -1)).toEqual(expect.arrayContaining([
+    'No power reaches it (0% speed)', 'The base core powers 1 hex around it. Power Pylons and Crystal Focuses reach further.',
   ]));
 });
 
@@ -459,7 +464,7 @@ test('placing a power user says what the grid can give, before anything is paid'
   // What is ordered counts, although it does not stand yet.
   const ordered = press(start, at(1, 0), 'Salvage Extractor');
   expect(lines(ordered, placing('smelter', 0, 0))).toEqual(['Uses 1.5 Power per s. This grid then has 2.0 for up to 2.5: 80% speed for all when busy.']);
-  expect(lines(start, placing('smelter', -1, -1))).toEqual(['⚠ No power reaches this hex, so it would stand still here.']);
+  expect(lines(start, placing('smelter', -1, -1))).toEqual(['No power reaches this hex yet. You can build here anyway: it stands idle until power reaches it.']);
   expect(lines(start, placing('yard', -1, -1))).toEqual([]);
   // The rings show for what uses power only.
   expect([placing('smelter', 0, 0), placing('yard', 0, 0), null].map((m) => seeksPower(start, m))).toEqual([true, false, false]);
@@ -501,10 +506,94 @@ test('the stock bar shows spendable goods and the EU bank in whole units', () =>
   ]);
 });
 
-test('a corridor over water from an older save warns that it cannot be linked again', () => {
-  const state = factory([['smelter', -1, 1], ['yard', -3, 1], ['yard', -1, 0]], [[2, 3], [2, 4]]);
-  const unlink = describePanel(state, at(-1, 1)).view!.actions.filter((a) => a.label.startsWith('Unlink')).map((a) => a.detail);
-  expect(unlink).toEqual(['Stops this flow. It crosses Water, so it cannot be linked again', 'Stops this flow']);
+/** Runs until the robot has nothing left to do. */
+const settle = (state: SimState): SimState => {
+  for (let i = 0; i < 5000 && openJobs(state).length > 0; i++) state = tick(state, 100, SEED);
+  return state;
+};
+
+const order = (state: SimState, command: Command): SimState => {
+  const result = applyCommand(state, command);
+  return result.ok ? result.state : expect.unreachable(result.reason);
+};
+
+// Corridor pieces (D42) and power that is never needed to build (D43)
+
+test('a longer corridor is drawn tap by tap, shows as a ghost, and ends at a building', () => {
+  const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], []);
+  let mode: Mode = { type: 'link', from: 2 };
+  const tap = (q: number, r: number) => {
+    const done = tapMode(state, mode, { q, r });
+    if (done.type === 'mode') mode = done.mode;
+    return done;
+  };
+  // Hexes that do not touch are refused, and the drawing stays.
+  expect(tap(-1, 1)).toEqual({ type: 'refused', reason: 'Each piece must touch the one before it' });
+  tap(0, 1);
+  expect(modeTargets(state, mode)).toEqual(expect.arrayContaining([{ q: 0, r: 0 }, { q: -1, r: 1 }]));
+  tap(0, 0);
+  const focus = { ...at(1, 0), mode };
+  expect(shownState(state, focus).jobs).toMatchObject([
+    { type: 'lay', hex: { q: 0, r: 1 }, staged: true }, { type: 'lay', hex: { q: 0, r: 0 }, staged: true },
+  ]);
+  const { view } = describePanel(state, focus);
+  expect(view!.lines[1]).toBe('2 pieces so far. Tap a building to finish, or the last piece to take it back.');
+  expect(view!.actions.map((a) => a.label)).toEqual(['Build as it is', 'Undo the last piece']);
+  // The last piece again takes it back, and the start clears all.
+  expect(tap(0, 0)).toMatchObject({ mode: { hexes: [{ q: 0, r: 1 }] } });
+  expect(tap(1, 0)).toMatchObject({ mode: { hexes: [] } });
+  tap(0, 0);
+  const end = tap(-1, 0);
+  const built = settle(order(state, end.type === 'command' ? end.command : expect.unreachable()));
+  expect(built.corridors).toMatchObject([{ from: 2, to: 3, pieces: [built.pieces[0]!.id] }]);
+  expect(describePanel(built, at(1, 0)).view!.actions.find((a) => a.label.startsWith('Unlink')))
+    .toMatchObject({ label: 'Unlink → Grinder (-1,0)', detail: 'Stops this flow and takes away its 1 piece' });
+});
+
+test('an unfinished corridor says where it is open, at the piece and at its building, and can go on', () => {
+  const state = settle(order(factory([['extractor', 1, 0], ['smelter', -1, 0]], []), {
+    type: 'line', from: 2, hexes: [{ q: 0, r: 1 }], end: null, channel: 'solids',
+  }));
+  const open = 'Open at (0,1): nothing fits its OUT side, South-west.';
+  const { title, lines, actions } = describePanel(state, at(0, 1)).view!;
+  expect(title).toBe('Corridor (0,1)');
+  expect(lines).toEqual(['Straight. Takes in: North-east. Gives out: South-west.', 'Carries: Solids.', `⚠ It carries nothing yet. ${open}`]);
+  expect(actions.slice(0, 5).map((a) => a.label)).toEqual(['Continue from here…', 'Rotate', 'Shape', 'Carries Solids', 'Remove this piece']);
+  expect(describePanel(state, at(1, 0)).view!.lines).toContain(`→ Unfinished corridor, 1 piece. ${open}`);
+  const { intents, view } = describePanel(state, at(0, 1));
+  const go = intents.get(view!.actions[0]!.id)!;
+  const mode = go.type === 'mode' ? go.mode : expect.unreachable();
+  const next = tapMode(state, mode, { q: 0, r: 0 });
+  const end = next.type === 'mode' ? tapMode(state, next.mode, { q: -1, r: 0 }) : expect.unreachable();
+  const done = settle(order(state, end.type === 'command' ? end.command : expect.unreachable()));
+  expect(done.corridors).toMatchObject([{ from: 2, to: 3, pieces: { length: 2 } }]);
+  expect(describePanel(done, at(0, 0)).view!.lines[2]).toBe('Piece 2 of 2, counted the way goods go.');
+});
+
+test('a single piece shows as a ghost that joins what is around it, and can be turned and bent', () => {
+  const state = factory([['extractor', 1, 0], ['smelter', -1, 0]], []);
+  const { view, intents } = describePanel(state, at(0, 0));
+  const start = intents.get(view!.actions.find((a) => a.label === 'Corridor piece')!.id)!;
+  const mode = start.type === 'mode' ? start.mode : expect.unreachable();
+  const focus = { ...at(0, 0), mode };
+  expect(describePanel(state, focus).view!.actions.map((a) => a.label)).toEqual(['Build', 'Rotate', 'Shape', 'Carries Solids']);
+  expect(shownState(state, focus).jobs).toMatchObject([{ type: 'lay', staged: true }]);
+  // It fits as suggested.
+  expect(settle(press(state, focus, 'Build')).corridors).toHaveLength(1);
+  expect(tapMode(state, mode, { q: 0, r: 1 })).toMatchObject({ type: 'mode', mode: { type: 'piece', hex: { q: 0, r: 1 } } });
+});
+
+test('building never needs power: the button says that it waits, and a Focus never waits', () => {
+  const start = createInitialState(SEED);
+  const wide: SimState = {
+    ...start, techs: ['power-network'], expansion: { claims: 5, bankedEu: 0 },
+    structures: start.structures.map((s) => ({ ...s, stock: { scrap: 60 * UNIT, metal: 60 * UNIT } })),
+    map: { ...start.map, chunks: start.map.chunks.map((c) => ({ ...c, seen: '1'.repeat(64), claimed: '1'.repeat(64) })) },
+  };
+  const button = (label: string) => describePanel(wide, at(-2, 3)).view!.actions.find((a) => a.label === label)!;
+  expect(button('Grinder')).toMatchObject({ enabled: true, detail: expect.stringMatching(/stands idle until power reaches it$/) });
+  expect(button('Crystal Focus')).toMatchObject({ enabled: true, detail: '15 Components, 4.0 s' });
+  expect(button('Storage Yard').detail).not.toMatch(/power/);
 });
 
 test('a supply depot shows its slots as cells, its sides, and one link button per channel', () => {
@@ -545,7 +634,7 @@ test('a link mode for one channel offers only buildings that take it, and orders
 
 test('beside a supply depot, the corridor for waste is told apart from the one for goods', () => {
   const start = createInitialState(SEED);
-  const corridor = { from: 50, to: 51, tier: 0, flow: 0, status: 'idle' } as const;
+  const corridor = { from: 50, to: 51, tier: 0, flow: 0, status: 'idle', pieces: [] } as const;
   const state: SimState = {
     ...start, nextId: 60,
     structures: [...start.structures, newStructure(50, 'smelter', { q: -1, r: 0 }), newStructure(51, 'hub', { q: 0, r: 0 })],
@@ -618,7 +707,7 @@ test('a ghost on a hex where it cannot stand says why and cannot be ordered', ()
 test('Rotate turns a building as its corridors allow, and names the one that stops it', () => {
   const linked = factory([['yard', 0, 0, { scrap: 50 }], ['smelter', -1, 0]], []);
   const [yard, smelter] = [buildingAt(linked, { q: 0, r: 0 })!.id, buildingAt(linked, { q: -1, r: 0 })!.id];
-  const corridor = { id: 90, from: yard, to: smelter, tier: 0, flow: 0, status: 'idle', channel: 'solids' } as const;
+  const corridor = { id: 90, from: yard, to: smelter, tier: 0, flow: 0, status: 'idle', channel: 'solids', pieces: [] } as const;
   const state: SimState = { ...linked, nextId: 100, corridors: [corridor] };
   const rotate = (s: SimState) => describePanel(s, at(-1, 0)).view!.actions.find((a) => a.label === 'Rotate')!;
   expect(describePanel(state, at(-1, 0)).view!.lines).toContain('Takes in: East, North-east, North-west.');
@@ -633,7 +722,7 @@ test('Rotate turns a building as its corridors allow, and names the one that sto
 test('each side of storage steps through Auto, IN and OUT, and passes over what a corridor rules out', () => {
   const linked = factory([['yard', 0, 0], ['extractor', 1, 0]], []);
   const [yard, extractor] = [buildingAt(linked, { q: 0, r: 0 })!.id, buildingAt(linked, { q: 1, r: 0 })!.id];
-  const corridor = { id: 90, from: extractor, to: yard, tier: 0, flow: 0, status: 'idle', channel: 'solids' } as const;
+  const corridor = { id: 90, from: extractor, to: yard, tier: 0, flow: 0, status: 'idle', channel: 'solids', pieces: [] } as const;
   let state: SimState = { ...linked, nextId: 100, corridors: [corridor] };
   const focus = open(state, at(0, 0), 'Set sides');
   expect(describePanel(state, focus).view!.title).toBe('Sides of Storage Yard');

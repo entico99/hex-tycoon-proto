@@ -55,14 +55,14 @@ export interface RingHex {
   readonly edges: readonly number[];
 }
 
-/** The hexes that these nodes serve together, with the outline around them. */
-export function powerRing(nodes: readonly PowerNode[]): RingHex[] {
+/** The hexes that these nodes serve together, with the outline around them. Land in the fog is left out (D43). */
+export function powerRing(nodes: readonly PowerNode[], isKnown: (hex: Axial) => boolean): RingHex[] {
   const reached = new Map<string, Axial>();
   for (const { hex: center, range } of nodes) {
     for (let q = -range; q <= range; q++) {
       for (let r = Math.max(-range, -q - range); r <= Math.min(range, -q + range); r++) {
         const hex = add(center, { q, r });
-        reached.set(hexKey(hex), hex);
+        if (isKnown(hex)) reached.set(hexKey(hex), hex);
       }
     }
   }

@@ -9,7 +9,6 @@ const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
 const EAST = { q: 1, r: 0 };
 const WEST = { q: -1, r: 0 };
-const SOUTH = { q: 0, r: 1 };
 const SECOND = 10;
 
 const assign = (structure: number, resource: ResourceId | null): Command => ({ type: 'assign', structure, resource });
