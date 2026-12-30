@@ -64,14 +64,14 @@ export const turned = (state: SimState, id: number, facing: number): SimState =>
 export const units = (state: SimState, id: number, resource: ResourceId): number =>
   (state.structures.find((s) => s.id === id)?.stock[resource] ?? 0) / UNIT;
 
-/** Links without paying, so that logistics tests can start from any stock. */
+/** Links without any check, so that logistics tests can start from any state. */
 export function link(state: SimState, from: number, to: number, tier = 0): SimState {
   return {
     ...state,
     nextId: state.nextId + 1,
     corridors: [
       ...state.corridors,
-      { id: state.nextId, from, to, channel: 'solids', tier, paid: {}, flow: 0, status: 'idle' },
+      { id: state.nextId, from, to, channel: 'solids', tier, flow: 0, status: 'idle' },
     ],
   };
 }

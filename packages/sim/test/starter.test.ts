@@ -62,14 +62,14 @@ test.each([
   expect(load(true).structures.slice(0, -1).map((x) => x.speed)).toEqual(kinds.map(() => more));
 });
 
-test('the starter loop fits every region, costs less than the first Scrap, and leaves a place for a Focus', () => {
+test('the starter loop fits every region, costs exactly the Grinder and the depot, and leaves a place for a Focus', () => {
   for (let seed = 0; seed < 200; seed++) {
     const start = createInitialState(seed);
     const land = hexesOf(start.map).filter((h) => isClaimed(start.map, h));
     expect(land).toHaveLength(9);
     for (const h of land) expect(terrainAt(start.map, h)!.noBuilding, `seed ${seed}`).toBeFalsy();
     const ordered = starter(seed);
-    expect(funds(ordered).scrap).toBeGreaterThanOrEqual(0);
+    expect(funds(start).scrap! - funds(ordered).scrap!, `seed ${seed}`).toBe(50 * UNIT);
     const taken = [...ordered.structures, ...ordered.jobs.filter((j) => j.type === 'build')].map((x) => x.hex);
     const inRing = land.filter((h) => distance(CORE.hex, h) <= CORE.range && !taken.some((t) => equals(t, h)));
     expect(inRing).toEqual(expect.arrayContaining([FREE, FIELD_3]));
@@ -92,14 +92,14 @@ test('the starter loop runs on the core alone, and a Focus in its ring gives it 
 });
 
 test('from nothing: buildings out of reach stand still, and the first fields bring a base back', () => {
-  // Everything the base has stands far from any power, and its Extractor already uses the free corridor.
+  // Everything the base has stands far from any power, and its Extractor already gives to a yard out there.
   const far = [{ q: 4, r: 0 }, { q: 4, r: 1 }] as const;
   let s = link(base(['yard', { q: 0, r: -1 }], ['extractor', far[0]], ['yard', far[1]]), 2, 3);
   s = run(banked(s, 0), 10 * SECOND);
   expect(structureById(s, 2)).toMatchObject({ status: 'off-grid', speed: 0 });
   expect(funds(s).scrap).toBe(0);
-  // Extractors are free. The corridor is too, once the one that brings nothing is gone.
-  s = play(s, { type: 'unlink', corridor: s.corridors[0]!.id }, { type: 'build', kind: 'extractor', hex: FIELD_3 });
+  // Extractors and corridors are free, so nothing has to be unlinked first.
+  s = play(s, { type: 'build', kind: 'extractor', hex: FIELD_3 });
   s = play(s, { type: 'link', from: s.nextId - 1, to: 1 });
   s = run(settle(s), 60 * SECOND);
   expect(units(s, 1, 'scrap')).toBeGreaterThan(30);

@@ -13,11 +13,9 @@ const FAR = { q: -2, r: 0 };
 
 const build = (kind: StructureKind, hex: Axial): Command => ({ type: 'build', kind, hex });
 const ends = (s: SimState) => s.corridors.map((c) => [c.from, c.to]);
-/** Yard 1 pays. Extractor 2 feeds smelter 3 across HOME, on a paid belt. */
+/** Yard 1 pays. Extractor 2 feeds smelter 3 across HOME, on a belt. */
 const line = (tier = 1) => {
-  const s = link(base(['yard', YARD, { scrap: 100 }], ['extractor', EAST], ['smelter', WEST]), 2, 3, tier);
-  const paid = { scrap: 2 * UNIT, metal: 2 * UNIT + 1 };
-  return { ...s, corridors: s.corridors.map((c) => ({ ...c, paid })) };
+  return link(base(['yard', YARD, { scrap: 100 }], ['extractor', EAST], ['smelter', WEST]), 2, 3, tier);
 };
 
 test('a corridor crosses the hexes under its line, not those it only touches', () => {
@@ -46,8 +44,8 @@ test('a building on a corridor is refused until the corridor is unlinked', () =>
   const s = settle(play(before, { type: 'unlink', corridor: 4 }, build('depot', HOME)));
   expect(s.structures.at(-1)).toMatchObject({ kind: 'depot', hex: HOME });
   expect(s.structures.some((x) => x.cutOff)).toBe(false);
-  // Unlinking gives back all that was paid. The building costs what it always does.
-  expect(funds(s)).toEqual({ scrap: 82 * UNIT, metal: 2 * UNIT + 1 });
+  // Unlinking gives nothing back. The building costs what it always does.
+  expect(funds(s)).toEqual({ scrap: 80 * UNIT, metal: 0 });
 });
 
 test('a building cannot be moved onto a corridor either', () => {
@@ -57,13 +55,13 @@ test('a building cannot be moved onto a corridor either', () => {
   }
 });
 
-test('a corridor from an older save that runs through a building is cut, refunded and marked', () => {
+test('a corridor from an older save that runs through a building is cut and marked', () => {
   const before = play(line(), { type: 'upgrade', corridor: 4, staged: true });
   const depot = base(['depot', HOME]).structures[0]!;
   const { state: s, cut } = resolveCrossings({ ...before, nextId: 10, structures: [...before.structures, { ...depot, id: 9 }] });
   expect(cut).toBe(1);
   expect(s.corridors).toEqual([]);
-  expect(funds(s)).toEqual({ scrap: 102 * UNIT, metal: 2 * UNIT + 1 });
+  expect(funds(s)).toEqual(funds(before));
   expect(s.structures.map((x) => x.cutOff)).toEqual([false, true, true, false]);
 
   // Linking an end again, or dismissing it, takes the mark away.
@@ -77,11 +75,10 @@ test('a corridor from an older save that runs through a building is cut, refunde
 test('every corridor through a building is cut, and the others stay', () => {
   const s = base(['yard', YARD, { scrap: 100 }], ['extractor', EAST], ['smelter', WEST], ['smelter', FAR], ['yard', HOME]);
   const three = link(link(link(s, 2, 3), 2, 4, 1), 2, 1);
-  const paid = { ...three, corridors: three.corridors.map((c) => ({ ...c, paid: { scrap: 6 * UNIT } })) };
-  const { state, cut } = resolveCrossings(paid);
+  const { state, cut } = resolveCrossings(three);
   expect(cut).toBe(2);
   expect(ends(state)).toEqual([[2, 1]]);
-  expect(funds(state).scrap).toBe(112 * UNIT);
+  expect(funds(state).scrap).toBe(100 * UNIT);
 });
 
 test('a new corridor, or a move, cannot run over a building that is there or planned', () => {
@@ -103,7 +100,7 @@ test('a corridor that is only ordered keeps its way free too', () => {
   }
 });
 
-test('a building that an older save was putting on a corridor cuts it, with a refund', () => {
+test('a building that an older save was putting on a corridor cuts it', () => {
   const before = line();
   const job = { id: 5, type: 'build', kind: 'yard', hex: HOME, facing: 0, staged: false, paid: { scrap: 20 * UNIT }, paidEu: 0, carried: 0, delivered: 20 * UNIT, remainingTicks: 5 } as const;
   const s = { ...before, nextId: 6, bots: [{ ...before.bots[0]!, hex: HOME, job }] };
@@ -111,7 +108,7 @@ test('a building that an older save was putting on a corridor cuts it, with a re
   const done = settle(state);
   expect(ends(done)).toEqual([]);
   expect(done.structures.map((x) => x.cutOff)).toEqual([false, true, true, false]);
-  expect(funds(done)).toEqual({ scrap: 102 * UNIT, metal: 2 * UNIT + 1 });
+  expect(funds(done)).toEqual(funds(before));
 });
 
 // Water (D34). Every region opens with water on (-2,1) and (-2,2).

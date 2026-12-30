@@ -277,7 +277,7 @@ test('waste, water and power stay out of depots and yards', () => {
     expect(reasonFor(s, { type: 'link', from, to: 5 })).toBe('Storage Yard takes nothing from here');
   }
   // What a recycler makes is ordinary scrap.
-  expect(play(s, { type: 'link', from: 1, to: 4 }).jobs[0]).toMatchObject({ channel: 'solids' });
+  expect(play(s, { type: 'link', from: 1, to: 4 }).corridors[0]).toMatchObject({ channel: 'solids' });
 });
 
 test('any two buildings share at most one channel, except at a hub, where the link says which', () => {

@@ -1,9 +1,9 @@
 import { blockedByGoods, linkGoods, type Keeps } from './accepts.ts';
 import type { ChannelId } from './channels.ts';
 import { clearances } from './clearance.ts';
-import { CORRIDOR_TIERS, corridorCost, sharedResources } from './corridors.ts';
+import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
 import { firstInTheWay, groundInTheWay, resolveCrossings } from './crossings.ts';
-import { credit, funds, pay, refund } from './economy.ts';
+import { funds, pay, refund } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
 import { crosses, distance, equals, neighbors, type Axial } from './hex.ts';
@@ -172,12 +172,19 @@ export function outTaken(state: SimState, id: number, others: readonly Job[]): s
   return taken && `${at(from)} gives to one building only, now ${at(siteById(state, taken.to, others)!)}`;
 }
 
+/** Whether a job only joins the bays of two buildings side by side. That takes no bot (D41). */
+function touches(state: SimState, job: Job, others: readonly Job[]): boolean {
+  if (job.type !== 'link') return false;
+  const [from, to] = [siteById(state, job.from, others), siteById(state, job.to, others)];
+  return from !== undefined && to !== undefined && distance(from.hex, to.hex) === 1;
+}
+
 /**
  * Why bots cannot do a job that is possible in itself: no claimed land joins its site to storage
  * (D39). A job in the queue waits for that, it is not dropped.
  */
 export const checkPath = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>
-  JOB_TRAVEL[job.type] !== 'haul' || hasHaulPath(state, jobSite(state, job, others), others)
+  JOB_TRAVEL[job.type] !== 'haul' || touches(state, job, others) || hasHaulPath(state, jobSite(state, job, others), others)
     ? undefined : NO_CLAIMED_PATH;
 
 /** Everything that keeps a job from starting, apart from the order of the queue. */
@@ -286,62 +293,8 @@ export function packedStructures(state: SimState): ReadonlySet<number> {
   return new Set([...moving, ...ready]);
 }
 
-/** Everything a corridor of this tier costs between two hexes, in micro-units. */
-export const corridorValue = (from: Axial, to: Axial, tier: number): Amounts =>
-  scaleAmounts(
-    sumAmounts(...CORRIDOR_TIERS.slice(0, tier + 1).map((_, t) => corridorCost(from, to, t))),
-    UNIT,
-  );
-
-/** What `now` costs more than `before`. Never negative. */
-const increase = (before: Amounts, now: Amounts): Amounts =>
-  Object.fromEntries(
-    entries(now).flatMap(([id, n]) => (n > (before[id] ?? 0) ? [[id, n - (before[id] ?? 0)]] : [])),
-  );
-
-/** Divides what was paid into what something costs, as far as it goes, and what is left. */
-function spend(paid: Amounts, cost: Amounts): [Amounts, Amounts] {
-  const used = Object.fromEntries(entries(paid).map(([id, n]) => [id, Math.min(n, cost[id] ?? 0)]));
-  return [used, increase(used, paid)];
-}
-
-/**
- * Micro-units that moving a structure adds to each of its corridors that gets longer. Links and
- * upgrades ordered before the move are counted as done.
- */
-function relocationParts(
-  state: SimState, { structure: id, hex }: JobOf<'relocate'>, others: readonly Job[],
-) {
-  const structure = structureById(state, id)!;
-  const links = others.flatMap((j) => (j.type === 'link' ? [{ ...j, tier: 0 }] : []));
-  const parts = new Map<number, Amounts>();
-  for (const c of [...state.corridors, ...links]) {
-    if (c.from !== id && c.to !== id) continue;
-    const far = siteById(state, c.from === id ? c.to : c.from, others)!.hex;
-    const tier = c.tier + others.filter((j) => j.type === 'upgrade' && j.corridor === c.id).length;
-    parts.set(c.id, increase(corridorValue(structure.hex, far, tier), corridorValue(hex, far, tier)));
-  }
-  return parts;
-}
-
 const corridorById = (state: SimState, id: number): Corridor =>
   state.corridors.find((c) => c.id === id)!;
-
-/** Whether what a corridor between these brings can rebuild a base that has nothing (D28). */
-function isLifeline(state: SimState, from: number, to: number, others: readonly Job[]): boolean {
-  const [source, target] = [siteById(state, from, others), siteById(state, to, others)];
-  return (
-    source !== undefined && target !== undefined && structureDef(source.kind).restarts === true &&
-    structureDef(target.kind).bank === true && linkGoods(source, target).length > 0
-  );
-}
-
-/** D28: free if it is the only lifeline there is, so no base can get stuck without Scrap. */
-const isFreeLink = (state: SimState, { from, to }: JobOf<'link'>, others: readonly Job[]): boolean =>
-  isLifeline(state, from, to, others) &&
-  ![...state.corridors, ...others.filter((j) => j.type === 'link')].some((c) =>
-    isLifeline(state, c.from, c.to, others),
-  );
 
 /** Bots work within reach of claimed land. Land that will be claimed counts for plans (D20). */
 function checkReach(state: SimState, hex: Axial, others: readonly Job[]): string | undefined {
@@ -433,24 +386,11 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       return (structure && blockedMove(state, structure)) ?? checkMove(state, job, others);
     },
     site: (_, { hex }) => hex,
-    cost(state, job, others) {
-      const micro = sumAmounts(...relocationParts(state, job, others).values());
-      return Object.fromEntries(entries(micro).map(([id, n]) => [id, n / UNIT]));
-    },
+    cost: () => FREE,
     ticks: (state, job) => structureDef(structureById(state, job.structure)!.kind).buildTicks,
-    finish(state, job) {
-      const { structure: id, hex } = job;
-      const parts = relocationParts(state, job, []);
-      let left = job.paid;
-      const corridors = state.corridors.map((c) => {
-        const [used, rest] = spend(left, parts.get(c.id) ?? FREE);
-        left = rest;
-        return parts.has(c.id) ? { ...c, paid: sumAmounts(c.paid, used) } : c;
-      });
-      const structures = state.structures.map((s) => (s.id === id ? { ...s, hex } : s));
-      // A corridor may have been unlinked on the way. What was paid for it comes back.
-      return credit({ ...state, structures, corridors }, left);
-    },
+    finish: (state, { structure: id, hex }) => ({
+      ...state, structures: state.structures.map((s) => (s.id === id ? { ...s, hex } : s)),
+    }),
   },
 
   link: {
@@ -469,22 +409,18 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
         ? 'Already linked the other way. Corridors run one way' : undefined;
     },
     site: (state, { from }, others) => siteById(state, from, others)!.hex,
-    cost(state, job, others) {
-      if (isFreeLink(state, job, others)) return FREE;
-      const { from, to } = job;
-      return corridorCost(siteById(state, from, others)!.hex, siteById(state, to, others)!.hex, 0);
-    },
+    cost: () => FREE,
     ticks(state, { from, to }, others) {
       const [a, b] = [siteById(state, from, others)!.hex, siteById(state, to, others)!.hex];
       return JOB_BASE_TICKS.corridorPerHex * distance(a, b);
     },
-    finish: (state, { id, from, to, channel, paid }) => ({
+    finish: (state, { id, from, to, channel }) => ({
       ...state,
       structures: state.structures.map((s) =>
         s.cutOff && (s.id === from || s.id === to) ? { ...s, cutOff: false } : s,
       ),
       corridors: byId([
-        ...state.corridors, { id, from, to, channel, tier: 0, paid, flow: 0, status: 'idle' },
+        ...state.corridors, { id, from, to, channel, tier: 0, flow: 0, status: 'idle' },
       ]),
     }),
   },
@@ -498,19 +434,16 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       return planned ? 'Already being upgraded' : undefined;
     },
     site: (state, { corridor }) => structureById(state, corridorById(state, corridor).from)!.hex,
-    cost(state, { corridor: id }, others) {
-      const { from, to, tier } = corridorById(state, id);
-      return corridorCost(siteById(state, from, others)!.hex, siteById(state, to, others)!.hex, tier + 1);
-    },
+    cost: () => FREE,
     ticks(state, { corridor: id }) {
       const { from, to } = corridorById(state, id);
       const length = distance(structureById(state, from)!.hex, structureById(state, to)!.hex);
       return JOB_BASE_TICKS.corridorPerHex * length;
     },
-    finish: (state, { corridor, paid }) => ({
+    finish: (state, { corridor }) => ({
       ...state,
       corridors: state.corridors.map((c) =>
-        c.id === corridor ? { ...c, tier: c.tier + 1, paid: sumAmounts(c.paid, paid) } : c,
+        c.id === corridor ? { ...c, tier: c.tier + 1 } : c,
       ),
     }),
   },
@@ -618,8 +551,20 @@ export function payForJob(state: SimState, { id }: Job, { pays, fromBank }: Quot
 export const jobTicks = (state: SimState, job: Job, others = openJobs(state)): number =>
   toolTicks(ruleFor(job).ticks(state, job, others), JOB_PERCENT[job.type], state.tooling);
 
+/**
+ * Opens every ordered link whose two buildings stand side by side, at once and without a bot (D41).
+ * One that counts on an earlier move waits for that.
+ */
+export function openBays(state: SimState): SimState {
+  for (const job of state.jobs) {
+    if (job.staged || !touches(state, job, []) || checkJob(state, job, []) || heldUp(state, job)) continue;
+    state = ruleFor(job).finish({ ...state, jobs: state.jobs.filter((j) => j !== job) }, job);
+  }
+  return state;
+}
+
 export function finishJob(state: SimState, job: Job): SimState {
-  const done = ruleFor(job).finish(state, job);
+  const done = openBays(ruleFor(job).finish(state, job));
   if (done.structures === state.structures && done.corridors === state.corridors) return done;
   // Only a building ordered in an older save can still end up on a corridor.
   const { state: clear, cut } = resolveCrossings(done);
@@ -638,7 +583,7 @@ function shortfall(state: SimState, cost: Amounts): Amounts {
   return missing;
 }
 
-/** Structures whose place a job, and its price, depends on. */
+/** Structures whose place a job depends on. */
 function placesOf(state: SimState, job: Job, others: readonly Job[]): number[] {
   if (job.type === 'link') return [job.from, job.to];
   if (job.type === 'upgrade') {
@@ -665,7 +610,7 @@ export type Wait =
 
 /**
  * A move, and jobs that count on where the moved structure stands, keep the order they were given
- * in, because that is what they were priced for.
+ * in, because that is what they were checked for.
  */
 function heldUp(state: SimState, job: Job): 'other-bot' | 'earlier-job' | undefined {
   const ordered = orderedJobs(state);
@@ -724,7 +669,7 @@ export function moveToFront(state: SimState, job: Job): Job[] {
 
 /**
  * Takes jobs out and gives back what was paid for them. A move that goes takes the orders along
- * that were priced for the new place.
+ * that were checked for the new place.
  */
 function withdraw(state: SimState, jobs: readonly Job[]): SimState {
   const gone = new Set(jobs);

@@ -71,12 +71,12 @@ test('a refund goes to the yard for that good, and is never lost without one', (
 });
 
 test('the 30 scrap reserve never holds up waste clearing or a stalled base', () => {
-  // Below the reserve, with a full smelter: free buildings and paid corridors still start.
+  // Below the reserve, with a full smelter: free buildings and corridors still start.
   const start = banked(base(['yard', YARD, { scrap: 3 }], ['smelter', WEST, { scrap: 20, slag: 30 }]), 0);
   const s = settle(play(
     start, { type: 'build', kind: 'processor', hex: SOUTH }, { type: 'link', from: 2, to: 3 },
   ));
-  expect(funds(s).scrap).toBe(1 * UNIT);
+  expect(funds(s).scrap).toBe(3 * UNIT);
   expect(units(run(s, 60 * SECOND), 3, 'slag')).toBeGreaterThan(0);
   // A smelter may drain a yard to nothing too.
   expect(units(run(link(s, 1, 2), 60 * SECOND), 1, 'scrap')).toBe(0);

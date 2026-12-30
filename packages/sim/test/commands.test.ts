@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, buildingAt, claimEu, clearances, createInitialState, DIRECTIONS, distance, equals,
+  applyCommand, buildingAt, claimEu, clearances, createInitialState, DIRECTIONS, equals,
   funds, hasHaulPath, hexesOf, isClaimed, isSeen, neighbors, reveal, structureById, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
@@ -89,7 +89,7 @@ test('a hex holds one building', () => {
   expect(reasonFor(s, build('processor', HOME))).toBe('This hex is taken');
 });
 
-test('link: one channel, no duplicates, cost grows with length', () => {
+test('link: one channel, no duplicates, and no price at any length', () => {
   const s = base(
     ['yard', YARD, { scrap: 50 }], ['extractor', SCRAP], ['smelter', FREE],
   );
@@ -98,8 +98,9 @@ test('link: one channel, no duplicates, cost grows with length', () => {
   expect(reasonFor(ordered, { type: 'link', from: 2, to: 3 })).toBe('Already linked');
   const linked = settle(ordered);
   expect(linked.corridors[0]).toMatchObject({
-    channel: 'solids', tier: 0, paid: { scrap: distance(SCRAP, FREE) * UNIT },
+    channel: 'solids', tier: 0,
   });
+  expect(funds(linked)).toEqual(funds(s));
   expect(reasonFor(linked, { type: 'link', from: 2, to: 3 })).toBe('Already linked');
   expect(reasonFor(s, { type: 'link', from: 1, to: 2 })).toMatch(/takes nothing/);
   expect(reasonFor(s, { type: 'link', from: 1, to: 1 })).toBe('Pick another structure');

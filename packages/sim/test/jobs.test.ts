@@ -231,18 +231,17 @@ test('a plan of several hundred jobs stays fast', () => {
 
 // Moving a building
 
-test('moving keeps corridors and goods, and charges only for what gets longer', () => {
+test('moving keeps corridors and goods, and costs nothing, however long they get', () => {
   const start = play(rich(), build('yard', FREE), { type: 'link', from: 2, to: 1 });
   let s = settle(start);
-  const [moving, corridor] = [structureById(s, 2)!, s.corridors[0]!];
-  expect(corridor.paid).toEqual({ scrap: UNIT });
+  const moving = structureById(s, 2)!;
   const held = funds(s).scrap!;
   const order = { type: 'relocate', structure: 2, hex: NEAR } as const;
-  expect(quoteJob(s, openJobs(play(s, order))[0]!, []).pays).toEqual({ scrap: 1 });
+  expect(quoteJob(s, openJobs(play(s, order))[0]!, []).pays).toEqual({});
   s = settle(play(s, order));
   expect(structureById(s, 2)).toMatchObject({ hex: NEAR, paid: moving.paid });
-  expect(s.corridors[0]!.paid).toEqual({ scrap: 2 * UNIT });
-  expect(funds(s).scrap).toBe(held - UNIT);
+  expect(s.corridors).toHaveLength(1);
+  expect(funds(s).scrap).toBe(held);
   // Nothing was gained or lost on the way.
   expect(funds(play(s, { type: 'remove', structure: 2 })).scrap).toBe(200 * UNIT);
 });
@@ -267,12 +266,14 @@ test('a building about to be moved stops work and deliveries, a planned move cha
   expect(structureById(settle(play(cleared, { type: 'release' })), 2)!.hex).toEqual(NEAR);
 });
 
-test('unlinking while a building is on the move returns what was paid for the longer corridor', () => {
+test('unlinking while a building is on the move leaves the move as it is', () => {
   let s = settle(play(rich(), build('yard', FREE), { type: 'link', from: 2, to: 1 }));
   s = run(play(s, { type: 'relocate', structure: 2, hex: NEAR }), 1);
-  expect(s.bots[0]!.job).toMatchObject({ type: 'relocate', paid: { scrap: UNIT } });
+  expect(s.bots[0]!.job).toMatchObject({ type: 'relocate', paid: {} });
   s = settle(play(s, { type: 'unlink', corridor: s.corridors[0]!.id }));
   expect(funds(s).scrap).toBe(180 * UNIT);
+  expect(structureById(s, 2)!.hex).toEqual(NEAR);
+  expect(s.corridors).toEqual([]);
 });
 
 // Fleet rules (stubs)
@@ -302,7 +303,7 @@ test('fleet: two bots never pull at the same corridor and building', () => {
   );
   expect(s.bots.map((b) => (b.job as Job | null)?.type)).toEqual(['relocate', undefined]);
   s = settle(s);
-  expect(s.corridors[0]!.paid).toEqual({ scrap: distance(NEAR, SCRAP) * UNIT });
+  expect(s.corridors).toMatchObject([{ from: 2, to: 3 }]);
   expect(structureDef('yard').cost).toEqual({ scrap: 20 });
 });
 

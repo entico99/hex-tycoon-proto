@@ -5,8 +5,8 @@ import type { SimState } from './state.ts';
 
 /**
  * Fits a game from before buildings had fixed sides (D33). Each building is turned to keep the most
- * corridors. What still does not fit is cut, or cancelled if it was only ordered, with a full
- * refund. Everything goes through the state one step at a time, so nothing is paid back twice.
+ * corridors. What still does not fit is cut, or cancelled if it was only ordered. What such a save
+ * paid for corridors was given back before this, when it was loaded (D41).
  */
 export function resolveSides(state: SimState): SimState {
   const jobs = openJobs(state);

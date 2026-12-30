@@ -70,13 +70,15 @@ After the follow-ups:
 - [x] Power shortages: users slow by supply / demand, shown in the stock bar, on the map and in the panel (D38)
 - [x] Hauling and building only over claimed land, with "No claimed path" where there is none (D39)
 - [x] Power for Extractors, Grinder and Waste Processor, and a starting area of 9 hexes that fits the first loop (D40)
+- [x] Free links, and bays of buildings side by side that join without the robot (D41)
 
-Next, once Marcin says so: the research tree.
+Next: longer corridors as pieces on the hex grid, one IN and one OUT each. Marcin sees a plan and test cases before any code. Then, once Marcin says so, the research tree.
 
 ## List 2: Parking Lot (no code)
 
 - Research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
+- Corridor pieces with more connectors, from research: 2 IN and 1 OUT, 1 IN and 2 OUT, 3 IN and 1 OUT (D41)
 - Balance pass: the exact expansion curves, factors and caps (D15), deposit shares and limits (D16), job ticks and tool tiers (D18), and all other placeholder numbers
 - Phase 3: unlocking technologies, the late-game technology and item tables, and manufactured products with their EU values (D15)
 - Long-horizon production and delivery goals for outer land (D15). Never wall-clock timers.

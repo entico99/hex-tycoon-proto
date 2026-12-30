@@ -61,7 +61,7 @@ function neverAlone(from: Site, to: Site, channel: ChannelId): string | undefine
 /**
  * The corridors that a new building gets to the six hexes around it, at most one for each neighbour
  * (D36). The same checks as for a corridor that the player orders decide what fits. What does not
- * fit is left out, with the reason, and costs nothing.
+ * fit is left out, with the reason.
  */
 export function autoConnect(start: SimState, build: BuildOrder): Connections {
   const added = addJob(start, build);

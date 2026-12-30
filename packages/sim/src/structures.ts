@@ -49,8 +49,6 @@ export interface StructureDef {
    * storage, and buildings that only take in or only give out.
    */
   readonly sides?: readonly PortWay[];
-  /** Makes something from nothing. The first corridor from one to storage is free (D28). */
-  readonly restarts?: boolean;
   /** It gives to one building only (D37). */
   readonly singleOut?: boolean;
   /** Ids of the only buildings that auto-connect lets give to this one (D36). Left out if any may. */
@@ -89,7 +87,6 @@ export const STRUCTURES = [
     slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { scrap: 2000 } },
     power: { uses: 1000 },
-    restarts: true,
     singleOut: true,
   },
   {

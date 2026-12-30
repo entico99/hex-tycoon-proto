@@ -4,7 +4,7 @@ import { autoConnect } from './connect.ts';
 import { credit, isBank } from './economy.ts';
 import { add, type Axial } from './hex.ts';
 import {
-  blockedByWaste, cancelJob, checkSides, isCovered, moveToFront, openJobs, orderedJobs, payForJob,
+  blockedByWaste, cancelJob, checkSides, isCovered, moveToFront, openBays, openJobs, orderedJobs, payForJob,
   priceReason, pruneJobs, quoteJob, sumQuotes, type Quote,
 } from './jobs.ts';
 import { addJob, checkAll, type JobOrder } from './orders.ts';
@@ -24,7 +24,7 @@ export type Command =
       readonly hex: Axial;
       readonly staged?: boolean;
     }
-  /** Orders a building, and with `connect` corridors to the neighbours it fits, all for one price (D36). */
+  /** Orders a building, and with `connect` corridors to the neighbours it fits, all or nothing (D36). */
   | {
       readonly type: 'place';
       readonly kind: StructureKind;
@@ -187,7 +187,7 @@ const HANDLERS: Handlers = {
     const corridor = state.corridors.find((c) => c.id === id);
     if (!corridor) return refuse('That corridor is gone');
     const corridors = state.corridors.filter((c) => c !== corridor);
-    return ok(pruneJobs(credit({ ...state, corridors }, corridor.paid)));
+    return ok(pruneJobs({ ...state, corridors }));
   },
 
   filter(state, { structure: id, resource, allow }) {
@@ -226,9 +226,8 @@ const HANDLERS: Handlers = {
     const structures = state.structures.filter((s) => s !== structure);
     // A hub can fill up with waste, so it cannot be the only place for Scrap.
     if (!structures.some((s) => isBank(s) && storesOneGood(s))) return refuse('Keep at least one Storage Yard');
-    const attached = state.corridors.filter((c) => c.from === id || c.to === id);
-    const corridors = state.corridors.filter((c) => !attached.includes(c));
-    const refund = sumAmounts(structure.paid, structure.stock, ...attached.map((c) => c.paid));
+    const corridors = state.corridors.filter((c) => c.from !== id && c.to !== id);
+    const refund = sumAmounts(structure.paid, structure.stock);
     return ok(pruneJobs(credit({ ...state, structures, corridors }, refund)));
   },
 };
@@ -236,5 +235,6 @@ const HANDLERS: Handlers = {
 /** Pure, like tick(). Also usable as a dry run, to ask whether a command would be allowed. */
 export function applyCommand(state: SimState, command: Command): CommandResult {
   const handler = HANDLERS[command.type] as (s: SimState, c: Command) => CommandResult;
-  return handler(state, command);
+  const result = handler(state, command);
+  return result.ok ? ok(openBays(result.state)) : result;
 }

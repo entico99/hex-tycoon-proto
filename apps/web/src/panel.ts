@@ -1,5 +1,5 @@
 import {
-  absorptionAt, applyCommand, autoConnect, bestRotation, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, sumAmounts, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
+  absorptionAt, applyCommand, autoConnect, bestRotation, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, groundInTheWay, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
   isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   stacksOf, stageOf, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
@@ -190,7 +190,9 @@ class Actions {
     const cost = eu === null ? price(pays) : `${eu} EU`;
     const trips = tripsFor(scaleAmounts(pays, UNIT));
     const hauling = trips > 1 ? `, ${trips} trips` : '';
-    this.add(label, intent, true, `${cost}, ${seconds(jobTicks(result.state, job))}${hauling}${effect}`);
+    const time = seconds(jobTicks(result.state, job));
+    // Corridors have no price at all, so none is shown (D41).
+    this.add(label, intent, true, `${job.type === 'upgrade' ? '' : `${cost}, `}${time}${hauling}${effect}`);
   }
 
   add(label: string, intent: Intent, enabled = true, detail?: string) {
@@ -559,7 +561,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
   if (structure.cutOff) {
-    lines.push('⚠ A corridor here did not fit the rules any more and was cut. Its price came back. Link it again if you need it.');
+    lines.push('⚠ A corridor here did not fit the rules any more and was cut. Link it again if you need it.');
     actions.command('Hide the warning', { type: 'dismiss', structure: id });
   }
   if (storesOneGood(structure)) lines.push(...describeYard(structure, actions));
@@ -643,7 +645,7 @@ const cargoNote = (state: SimState, { from, to, channel }: Corridor): string =>
 function unlinkHint(state: SimState, { from, to }: Corridor): string {
   const [a, b] = [structureById(state, from)!, structureById(state, to)!];
   const block = groundInTheWay(state.map, a.hex, b.hex);
-  return block?.ground === 'blocked' ? `Full refund. It crosses ${block.label}, so it cannot be linked again` : 'Full refund';
+  return `Stops this flow${block?.ground === 'blocked' ? `. It crosses ${block.label}, so it cannot be linked again` : ''}`;
 }
 
 type PlaceMode = Extract<Mode, { type: 'place' }>;
@@ -711,11 +713,7 @@ function describePlacing(state: SimState, mode: PlaceMode, actions: Actions, pla
   const { preview, reason, links, skipped } = connectionsOf(state, mode, planning);
   const command = placeOrder(mode);
   const result = applyCommand(state, asPlanned(command, planning));
-  const added = (preview?.jobs ?? []).filter((j) => j.id >= state.nextId && (connect || j.type === 'build'));
-  // Each part is priced after the ones before it, as the order does.
-  const pays = sumAmounts(...added.map((job) =>
-    quoteJob(preview!, job, openJobs(preview!).filter((j) => j.id < job.id && (planning || !j.staged))).pays));
-  actions.add(planning ? 'Add to the plan' : 'Build', command, result.ok, result.ok ? `${price(pays)} in total` : result.reason);
+  actions.add(planning ? 'Add to the plan' : 'Build', command, result.ok, result.ok ? price(structureDef(kind).cost) : result.reason);
   if (canRotate(kind)) {
     actions.add('Rotate', { type: 'mode', mode: { ...mode, facing: (facing + 1) % 6 } }, true, 'Turns by one side');
   }
@@ -761,12 +759,9 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
       link: 'New corridor', relocate: 'Move building', stamp: 'Place blueprint', claim: 'Claim land',
     }[type];
     const pick = type === 'claim' ? 'Tap a hex with a number: its price in Exploration Units (EU).' : 'Tap a highlighted hex.';
-    const from = focus.mode.type === 'link' ? siteById(state, focus.mode.from, openJobs(state)) : undefined;
-    const firstFree = from && structureDef(from.kind).restarts
-      ? ' It is free while no other one brings Scrap to storage.' : '';
     const hints = {
-      link: `Costs ${price(CORRIDOR_TIERS[0]!.costPerHex)} per hex of length.${firstFree}`,
-      relocate: 'It stops working until it stands again. Longer corridors cost the difference.',
+      link: 'Buildings side by side link at once. The robot builds longer corridors.',
+      relocate: 'It stops working until it stands again. Its corridors come along.',
       claim: `You have ${bankedEu(state)} EU. Amber takes at least half of it, red is more than that.`,
       stamp: 'Tap where the middle should go. Corridors are included, at the basic tier.',
     };

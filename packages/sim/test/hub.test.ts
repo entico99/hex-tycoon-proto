@@ -103,7 +103,7 @@ test('a link says which channel it is for, and a pair can have one for goods and
   const s = turned(base(['yard', NORTH, { scrap: 100 }], ['smelter', WEST], ['hub', HOME]), 2, 3);
   const order = (channel?: 'solids' | 'waste'): Command =>
     ({ type: 'link', from: 2, to: 3, ...(channel ? { channel } : {}) });
-  expect(play(s, order()).jobs[0]).toMatchObject({ channel: 'solids' });
+  expect(play(s, order()).corridors[0]).toMatchObject({ channel: 'solids' });
   const both = settle(play(s, order('waste'), order('solids')));
   expect(both.corridors.map((c) => c.channel)).toEqual(['waste', 'solids']);
   expect(reasonFor(both, order('waste'))).toBe('Already linked');
@@ -191,13 +191,13 @@ test('it moves only while it is completely empty', () => {
 
 test('while it is about to move, neither a corridor nor a refund puts anything into it', () => {
   // The yard keeps Components, so a Scrap refund would rather go to the depot.
-  const linked = link(base(['yard', NORTH, { metal: 50 }], ['hub', HOME], ['extractor', EAST]), 3, 1);
-  const paid = { ...linked, corridors: linked.corridors.map((c) => ({ ...c, paid: { scrap: 5 * UNIT } })) };
-  const unlink: Command = { type: 'unlink', corridor: 4 };
-  expect(units(play(paid, unlink), 2, 'scrap')).toBe(5);
+  const start = base(['yard', NORTH, { metal: 50 }], ['hub', HOME], ['extractor', EAST], ['processor', WEST]);
+  const paid = { ...start, structures: start.structures.map((x) => (x.id === 4 ? { ...x, paid: { scrap: 5 * UNIT } } : x)) };
+  const remove: Command = { type: 'remove', structure: 4 };
+  expect(units(play(paid, remove), 2, 'scrap')).toBe(5);
   const moving = play(link(paid, 3, 2), { type: 'relocate', structure: 2, hex: SOUTH });
   expect(units(run(moving, 5), 2, 'scrap')).toBe(0);
-  const refunded = play(moving, unlink);
+  const refunded = play(moving, remove);
   expect(units(refunded, 2, 'scrap')).toBe(0);
   expect(units(refunded, 1, 'scrap')).toBe(5);
   expect(structureById(settle(refunded), 2)!.hex).toEqual(SOUTH);
