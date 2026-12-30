@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  buildingAt, CORE, createInitialState, deserialize, distance, equals, funds, hexesOf, isClaimed, powerReports, serialize,
+  buildingAt, CORE, deserialize, distance, equals, funds, hexesOf, isClaimed, powerReports, serialize,
   structureById, structureDef, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, networked, play, run, settle, units, via } from './helpers.ts';
+import { banked, base, link, networked, play, run, settle, units, via, opened } from './helpers.ts';
 
 // The starter base and what it draws (D40)
 
@@ -23,7 +23,7 @@ const core = (s: SimState) => powerReports(s.structures).find((r) => r.grid.hasC
 /** Two Extractors, a Grinder, a Waste Processor and an Exploration Depot. */
 const starter = (seed: number): SimState => {
   const s = play(
-    createInitialState(seed),
+    opened(seed),
     build('extractor', FIELD_1), build('smelter', HOME, 5), build('extractor', FIELD_2), build('processor', FREE), build('depot', OUTSIDE),
   );
   const site = (hex: Axial) => s.jobs.flatMap((j) => (j.type === 'build' && equals(j.hex, hex) ? [j.id] : []))[0]!;
@@ -64,7 +64,7 @@ test.each([
 
 test('the starter loop fits every region, costs exactly the Grinder and the depot, and leaves one place in the ring', () => {
   for (let seed = 0; seed < 200; seed++) {
-    const start = createInitialState(seed);
+    const start = opened(seed);
     const land = hexesOf(start.map).filter((h) => isClaimed(start.map, h));
     expect(land).toHaveLength(9);
     for (const h of land) expect(terrainAt(start.map, h)!.noBuilding, `seed ${seed}`).toBeFalsy();

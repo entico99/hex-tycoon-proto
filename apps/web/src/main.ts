@@ -10,7 +10,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './autosave.ts';
 import { startLoop } from './loop.ts';
 import {
-  asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, seeksPower, shownState, stockItems, tapMode, type Focus, type Mode, type Panel,
+  asPlanned, describePanel, discoveryNote, LENSES, modeTargets, NO_FOCUS, openingHint, seeksPower, shownState, stockItems, tapMode, type Focus, type Mode, type Panel,
 } from './panel.ts';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
@@ -102,7 +102,7 @@ function restart() {
   state = createInitialState(seed);
   focus = NO_FOCUS;
   renderer.recenter();
-  hud.notify('New game');
+  hud.notify(openingHint(state) ?? 'New game');
 }
 
 function run(command: Command): boolean {
@@ -181,7 +181,8 @@ const autoSave = createAutoSave(
   store, `${Date.now()}-${Math.random()}`, () => serialize(state, seed), hud.notify,
 );
 startAutoSave(autoSave, hud.notify);
-if (restored.problem) hud.notify(restored.problem);
+const greeting = restored.problem ?? openingHint(state);
+if (greeting) hud.notify(greeting);
 
 // Capacitor ships its own copy of the files, so a service worker there could only serve stale ones.
 const { Capacitor } = globalThis as { Capacitor?: { isNativePlatform?(): boolean } };

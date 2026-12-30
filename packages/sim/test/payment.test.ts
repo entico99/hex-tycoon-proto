@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, BACKPACK_UNITS, buildingAt, createInitialState, createRng, deserialize, entries, funds, hexesOf,
-  isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, UNIT, waitOf,
+  applyCommand, BACKPACK_UNITS, buildingAt, createRng, deserialize, entries, funds, hexesOf,
+  isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, missingGoods, lessAmounts, totalOf, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, networked, play, reasonFor, run, SEED, settle, via } from './helpers.ts';
+import { banked, base, link, networked, play, reasonFor, run, SEED, settle, via, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -134,7 +134,7 @@ test('a plan never blocks an order: what it held in the same place gives way', (
 const wealth = (s: SimState) => {
   const jobs = openJobs(s);
   const goods = sumAmounts(
-    funds(s), ...s.structures.map((x) => x.paid), ...jobs.map((j) => j.paid),
+    funds(s), ...s.structures.map((x) => x.paid), ...jobs.map((j) => lessAmounts(j.paid, missingGoods(j))),
   );
   return entries(goods);
 };
@@ -171,7 +171,7 @@ test.each([1, 2, 3, 4, 5, 6])('random orders, run %s: goods are never made or lo
     // An auto-save can come at any moment, whatever is ordered or planned.
     if (i % 5 === 0) expect(deserialize(serialize(s, SEED)).state).toEqual(s);
     for (const { job } of s.bots) {
-      if (job) expect(job.carried).toBeLessThanOrEqual(BACKPACK_UNITS * UNIT);
+      if (job) expect(totalOf(job.carried)).toBeLessThanOrEqual(BACKPACK_UNITS * UNIT);
     }
     for (const job of openJobs(s)) {
       if (job.staged) expect([job.paid, job.paidEu]).toEqual([{}, 0]);
@@ -222,7 +222,7 @@ test('nothing beyond the Grinder costs Scrap', () => {
 });
 
 test('the first buildings of a new region are affordable, and stay so in this order', () => {
-  const s = play(createInitialState(SEED), build('extractor', { q: 1, r: -1 }), { type: 'link', from: 2, to: 1 }, build('smelter', HOME), build('yard', WEST));
+  const s = play(opened(SEED), build('extractor', { q: 1, r: -1 }), { type: 'link', from: 2, to: 1 }, build('smelter', HOME), build('yard', WEST));
   expect(funds(s).scrap).toBe(10 * UNIT);
   expect(structureById(settle(s), 1)!.stores).toBe('scrap');
 });

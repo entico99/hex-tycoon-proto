@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
 import {
-  buildingAt, captureBlueprint, createInitialState, distance, equals, FLEET, funds, isSeen,
+  buildingAt, captureBlueprint, distance, equals, FLEET, funds, isSeen,
   JOB_PERCENT, JOB_TICK_MS, jobTicks, neighbors, newBot, openJobs, quoteJob, structureById, hasHaulPath,
   structureDef, tick, ticksLeft, TOOL_TIERS, toolTicks, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, Job, SimState, StructureKind } from '../src/index.ts';
-import { base, link, networked, ownAll, play, reasonFor, run, SEED, settle, turned, units } from './helpers.ts';
+import { base, link, networked, ownAll, play, reasonFor, run, SEED, settle, turned, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -31,7 +31,7 @@ function ticksFor(state: SimState, ...commands: Command[]): number {
 
 test('a bot walks edge by edge along a shortest path and lifts the fog', () => {
   const target = { q: 5, r: 4 };
-  let s = play(ownAll(createInitialState(SEED)), { type: 'scout', hex: target });
+  let s = play(ownAll(opened(SEED)), { type: 'scout', hex: target });
   const path = [s.bots[0]!.hex];
   for (let i = 0; i < 200 && openJobs(s).length > 0; i++) {
     s = tick(s, 100, SEED);
@@ -45,7 +45,7 @@ test('a bot walks edge by edge along a shortest path and lifts the fog', () => {
 
 test('the seed decides between equally short paths', () => {
   const visited = (seed: number) => {
-    let s = play(ownAll(createInitialState(SEED)), { type: 'scout', hex: { q: 6, r: 6 } });
+    let s = play(ownAll(opened(SEED)), { type: 'scout', hex: { q: 6, r: 6 } });
     const hexes: Axial[] = [];
     for (let i = 0; i < 200; i++) hexes.push((s = tick(s, 100, seed)).bots[0]!.hex);
     return JSON.stringify(hexes);
@@ -280,7 +280,7 @@ test('unlinking while a building is on the move leaves the move as it is', () =>
 // Fleet rules (stubs)
 
 test('fleet: a slot is permanent and worth the same, bought or earned', () => {
-  expect(createInitialState(SEED).bots).toHaveLength(FLEET.startingBots);
+  expect(opened(SEED).bots).toHaveLength(FLEET.startingBots);
   expect(FLEET.extraSlots.map((s) => s.source)).toEqual(['charter', 'purchase']);
   expect(FLEET.extraSlots.every((s) => s.permanent && s.bots === FLEET.extraSlots[0].bots)).toBe(true);
   expect(FLEET.maxBots).toBe(FLEET.startingBots + FLEET.extraSlots[0].bots);

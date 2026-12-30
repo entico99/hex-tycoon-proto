@@ -1,7 +1,7 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORE, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
   isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, powerReports, resourceDef, structureDef, survey,
-  canRotate, fixedSides, hasPorts, jobSite, openJobs, portsOf, siteById,
+  canRotate, fixedSides, hasPorts, jobSite, openJobs, portsOf, siteById, totalOf,
   type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
   type Bend, type PortWay, type PowerNode, type Sides, type Structure, type StructureStatus,
   type TerrainId,
@@ -213,10 +213,13 @@ const picture = ({ structures, corridors, pieces, bots, jobs, ecology }: SimStat
     structures.map((s) => [s.id, s.hex, s.status, s.venting, s.stores, s.cutOff, s.speed > 0, s.facing, s.forced]),
     corridors.map((c) => [c.id, c.from, c.to, c.tier, c.status, shownFlow(c.flow), c.pieces]),
     pieces,
-    bots.map((b) => [b.hex, b.next, b.stepTicks, b.job?.id, b.job?.carried]),
+    bots.map((b) => [b.hex, b.next, b.stepTicks, b.job?.id, b.job?.carried, b.cargo]),
     jobs.map((j) => [j.id, j.staged, 
       j.type === 'build' ? [j.kind, j.hex, j.facing] : j.type === 'lay' ? [j.hex, j.in, j.out, j.channel] : 0]),
   ]);
+
+/** Whether a bot has any goods in its backpack, for its job or left over. */
+const isLoaded = (bot: Bot | undefined): boolean => totalOf(bot?.job?.carried ?? {}) + totalOf(bot?.cargo ?? {}) > 0;
 
 /** Where the bot is, partway along its step. */
 function botPosition(state: SimState, bot: Bot): Point {
@@ -915,7 +918,7 @@ export function createRenderer(
     drawWires(state, px);
     drawCore(px);
     // Under the structures, so its legs show around the one it stands on.
-    botsAt.forEach((at, i) => drawBot(at, detail, (current.bots[i]?.job?.carried ?? 0) > 0));
+    botsAt.forEach((at, i) => drawBot(at, detail, isLoaded(current.bots[i])));
     drawStructures(state, detail);
     drawJobs(state, px, detail);
     if (detail) drawFlowLabels(state);

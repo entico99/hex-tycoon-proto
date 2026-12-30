@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, buildingAt, claimEu, clearances, createInitialState, DIRECTIONS, equals,
+  applyCommand, buildingAt, claimEu, clearances, DIRECTIONS, equals,
   funds, hasHaulPath, hexesOf, isClaimed, isSeen, neighbors, reveal, structureById, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { banked, base, link, ownAll, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -19,7 +19,7 @@ const claim = (hex: Axial) => ({ type: 'claim', hex }) as const;
 test('the whole loop from the first 60 Scrap: extract, grind, convert, spend to claim', () => {
   // Build jobs pass their ids on, so corridors can be ordered before anything stands.
   let s = play(
-    createInitialState(SEED),
+    opened(SEED),
     build('extractor', SCRAP), // 2
     { type: 'build', kind: 'smelter', hex: HOME, facing: 0 }, // 3
     { type: 'link', from: 2, to: 3 },
@@ -184,7 +184,7 @@ test('building and removing never changes what a claim costs, and refunds what w
 });
 
 test('what came free with the region refunds only what it holds', () => {
-  const s = settle(play(createInitialState(SEED), build('yard', FREE)));
+  const s = settle(play(opened(SEED), build('yard', FREE)));
   expect(funds(play(s, { type: 'remove', structure: 1 }))).toEqual(funds(s));
 });
 

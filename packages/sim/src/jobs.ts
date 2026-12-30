@@ -2,14 +2,15 @@ import { blockedByGoods, linkGoods, type Keeps } from './accepts.ts';
 import type { ChannelId } from './channels.ts';
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
-import { funds, pay, refund } from './economy.ts';
+import { isPackFull } from './backpack.ts';
+import { credit } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
 import {
   hasBothEnds, hexAfter, hexBefore, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
 } from './lines.ts';
-import { hasHaulPath, NO_CLAIMED_PATH } from './paths.ts';
+import { hasHaulPath, haulReach, NO_CLAIMED_PATH } from './paths.ts';
 import {
   AUTO_SIDES, canRotate, fitsFacing, isStorage, sidesFacing, wrongEnd, type Ends, type Sited,
 } from './ports.ts';
@@ -17,7 +18,10 @@ import {
   entries, resourceDef, scaleAmounts, sumAmounts, UNIT, type Amounts, type ResourceId,
 } from './resources.ts';
 import { scoutRange } from './recon.ts';
-import type { Corridor, Job, JobType, Piece, SimState, Structure } from './state.ts';
+import {
+  homeFor, missingGoods, planSources, putBack, reservedAt, SOURCE_UNAVAILABLE, takeOut, type LeftOut, type Sourcing,
+} from './sourcing.ts';
+import type { Corridor, Job, JobType, Piece, SimState, Source, Structure } from './state.ts';
 import { structureDef, type PortWay, type StructureKind } from './structures.ts';
 import { terrainDef } from './terrain.ts';
 import { discover, techDef, type TechId } from './techs.ts';
@@ -55,6 +59,11 @@ interface JobRule<J extends Job> {
 }
 
 const FREE: Amounts = {};
+
+/** What every job starts with: nothing is paid, set aside or brought yet. */
+export const UNPAID = {
+  staged: true, paid: FREE, paidEu: 0, sources: [], carried: FREE, delivered: FREE, remainingTicks: 0,
+} as const;
 
 /** Every job that is not finished: those the bots are on, then the queue. */
 export const openJobs = (state: SimState): Job[] => [
@@ -273,9 +282,40 @@ export const checkPath = (state: SimState, job: Job, others: readonly Job[]): st
   JOB_TRAVEL[job.type] !== 'haul' || touches(state, job, others) || hasHaulPath(state, jobSite(state, job, others), others)
     ? undefined : NO_CLAIMED_PATH;
 
+/**
+ * Why a job cannot get at the goods it was ordered for (D45): their source is gone and nothing else
+ * covers them, or no claimed path leads there.
+ */
+function checkSources(state: SimState, job: Job, others: readonly Job[]): string | undefined {
+  if (entries(job.paid).length === 0) return undefined;
+  const site = jobSite(state, job, others);
+  const lost = missingGoods(job);
+  const isLost = entries(lost).length > 0 && entries(planSources(state, site, lost, others).short).length > 0;
+  return isLost || cutSources(state, job, others).length > 0 ? SOURCE_UNAVAILABLE : undefined;
+}
+
+/** Goods set aside for a job that no claimed path joins to its site. */
+function cutSources(state: SimState, job: Job, others: readonly Job[]): Source[] {
+  if (job.sources.length === 0) return [];
+  const reach = haulReach(state, jobSite(state, job, others), others);
+  return job.sources.filter(({ from }) => {
+    const hex = from === null ? undefined : structureById(state, from)?.hex;
+    return from !== null && !(hex && reach(hex));
+  });
+}
+
+/** A bot has nowhere to put what it would gather (D45). One on its way to storage has. */
+const checkPack = (state: SimState, job: Job): string | undefined =>
+  job.type === 'gather' && state.bots.every((b) => isPackFull(b.cargo, gatherYield(state, job)) && !homeFor(state, b))
+    ? 'The backpack is full and no storage has room' : undefined;
+
 /** Everything that keeps a job from starting, apart from the order of the queue. */
 const checkStart = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>
-  checkJob(state, job, others) ?? checkPath(state, job, others);
+  checkJob(state, job, others) ?? checkSources(state, job, others) ?? checkPath(state, job, others) ?? checkPack(state, job);
+
+/** Micro-units that a bot gathers by hand in one job. */
+export const gatherYield = ({ map }: SimState, job: Job): Amounts =>
+  scaleAmounts((job.type === 'gather' && terrainAt(map, job.hex)?.byHand) || FREE, UNIT);
 
 /**
  * Reasons to refuse an order that would be fine later on. A job already in the queue is never
@@ -525,6 +565,21 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     },
   },
 
+  // What it brings goes into the backpack, and from there to storage (`runBot`).
+  gather: {
+    check(state, { hex }, others) {
+      const known = survey(state.map, hex);
+      if (known.kind === 'outside') return 'Outside the region';
+      if (known.kind === 'fog') return 'Not explored yet';
+      if (known.kind === 'unreadable' || !known.terrain.byHand) return 'There is nothing to gather by hand here';
+      return willBeClaimed(state, hex, others) ? undefined : 'Claim this hex first';
+    },
+    site: (_, { hex }) => hex,
+    cost: () => FREE,
+    ticks: () => JOB_BASE_TICKS.gather,
+    finish: (state) => state,
+  },
+
   retool: {
     check(state, _, others) {
       const tier = TOOL_TIERS[state.tooling + 1];
@@ -551,10 +606,16 @@ export function blockedByWaste(state: SimState, structure: Structure): string | 
   return blocker && `Must be empty of ${resourceDef(blocker.resource).label} first`;
 }
 
+/** Goods other than this one that lie in storage set aside for an order (D45), as a reason. */
+export function blockedByReserve(state: SimState, { id }: Structure, resource: ResourceId | null = null): string | undefined {
+  const other = entries(reservedAt(orderedJobs(state), id)).find(([good]) => good !== resource);
+  return other && `Still holds ${amountOf(other[1])} ${resourceDef(other[0]).label} for an order`;
+}
+
 /** Why what it holds keeps a structure from being moved. A hub has to be empty (D32). */
 export function blockedMove(state: SimState, structure: Structure): string | undefined {
   if (structureDef(structure.kind).storageSlots === undefined) return blockedByWaste(state, structure);
-  const goods = blockedByGoods(structure, null);
+  const goods = blockedByGoods(structure, null) ?? blockedByReserve(state, structure);
   return goods && `Must be empty first. ${goods}`;
 }
 
@@ -570,8 +631,12 @@ export interface Quote {
   readonly eu: number | null;
   /** Whole EU it takes from the bank. */
   readonly fromBank: number;
-  /** Whole units it takes from storage. */
+  /** Whole units it takes. */
   readonly pays: Amounts;
+  /** Where they would come from (D45). If some are missing, these are all there are. */
+  readonly sources: readonly Source[];
+  /** Goods of the same kinds that do not count, and why. */
+  readonly leftOut: readonly LeftOut[];
   /** Whole units that are missing from a fixed price. */
   readonly short: Amounts;
   readonly shortEu: number;
@@ -584,11 +649,21 @@ export function quoteJob(
 ): Quote {
   const cost = ruleFor(job).cost(state, job, others);
   if (typeof cost !== 'number') {
-    return { eu: null, fromBank: 0, pays: cost, short: shortfall(state, cost), shortEu: 0 };
+    return { eu: null, fromBank: 0, pays: cost, ...sourcesFor(state, job, cost, others), shortEu: 0 };
   }
   const { fromBank, pays, short } = settle(cost, purseOf(state));
-  return { eu: cost, fromBank, pays, short: {}, shortEu: short };
+  return { eu: cost, fromBank, pays, ...sourcesFor(state, job, pays, [...others, job]), shortEu: short };
 }
+
+/** Where the price of a job would come from, and what is missing in whole units. */
+function sourcesFor(state: SimState, job: Job, price: Amounts, others: readonly Job[]): Sourcing {
+  if (entries(price).length === 0) return { sources: [], short: FREE, leftOut: [] };
+  const plan = planSources(state, jobSite(state, job, others), scaleAmounts(price, UNIT), others);
+  return { ...plan, short: wholeUnits(plan.short) };
+}
+
+const wholeUnits = (amounts: Amounts): Amounts =>
+  Object.fromEntries(entries(amounts).map(([id, n]) => [id, Math.ceil(n / UNIT)]));
 
 export const isCovered = ({ short, shortEu }: Quote): boolean =>
   shortEu === 0 && entries(short).length === 0;
@@ -596,31 +671,60 @@ export const isCovered = ({ short, shortEu }: Quote): boolean =>
 const listGoods = (units: Amounts): string =>
   entries(units).map(([id, n]) => `${n} ${resourceDef(id).label}`).join(', ');
 
-/** Why an order was refused, for a player who cannot pay for it. */
-export const priceReason = ({ eu, pays, short, shortEu }: Quote): string =>
-  eu === null
-    ? `Costs ${listGoods(pays)}. Missing: ${listGoods(short)}`
-    : `Costs ${eu} EU. Missing: ${shortEu} EU`;
+/** Micro-units in words, with one decimal if they are not whole. It never says more than there is. */
+export const amountOf = (micro: number): string =>
+  micro % UNIT === 0 ? String(micro / UNIT) : micro < UNIT / 10 ? 'under 0.1' : (Math.floor(micro / (UNIT / 10)) / 10).toFixed(1);
 
-/** The price of several jobs together, and what is missing for all of them. */
-export function sumQuotes(state: SimState, quotes: readonly Quote[]): Quote {
+const listAmounts = (amounts: Amounts): string =>
+  entries(amounts).map(([id, n]) => `${amountOf(n)} ${resourceDef(id).label}`).join(', ');
+
+const WHY_LEFT_OUT: Readonly<Record<LeftOut['why'], string>> = { switch: 'build pickup is off', path: 'no claimed path' };
+
+/** Goods that an order could use if the player changed something, for example "Not used: 40 Scrap in Storage Yard (build pickup is off)". */
+export const leftOutNote = (leftOut: readonly LeftOut[]): string | undefined =>
+  leftOut.length === 0 ? undefined : `Not used: ${leftOut
+    .map(({ kind, why, goods }) => `${listAmounts(goods)} in ${structureDef(kind).label} (${WHY_LEFT_OUT[why]})`).join(', ')}`;
+
+/** Where the goods of an order come from, for example "20 Scrap from Storage Yard (0,-1)". */
+export function sourceList(state: SimState, sources: readonly Source[]): string {
+  const isSame = (a: Source) => (b: Source) => a.from === b.from && a.resource === b.resource;
+  return sources.filter((s, i) => sources.findIndex(isSame(s)) === i).map((s) => {
+    const amount = sources.filter(isSame(s)).reduce((sum, { amount: n }) => sum + n, 0);
+    const place = s.from === null ? 'the backpack' : at(structureById(state, s.from)!);
+    return `${amountOf(amount)} ${resourceDef(s.resource).label} from ${place}`;
+  }).join(', ');
+}
+
+/** Why an order was refused, for a player who cannot pay for it. */
+export const priceReason = ({ eu, pays, short, shortEu, leftOut }: Quote): string => {
+  if (eu !== null) return `Costs ${eu} EU. Missing: ${shortEu} EU`;
+  const note = leftOutNote(leftOut);
+  return `Costs ${listGoods(pays)}. Missing: ${listGoods(short)}${note ? `. ${note}` : ''}`;
+};
+
+/** The price of several jobs together, each quoted after the ones before it were paid. */
+export function sumQuotes(quotes: readonly Quote[]): Quote {
   if (quotes.length === 1) return quotes[0]!;
   const pays = sumAmounts(...quotes.map((q) => q.pays));
   const add = (pick: (q: Quote) => number | null) => quotes.reduce((sum, q) => sum + (pick(q) ?? 0), 0);
   return {
     eu: quotes.some((q) => q.eu !== null) ? add((q) => q.eu) : null,
-    fromBank: add((q) => q.fromBank), pays, short: shortfall(state, pays), shortEu: add((q) => q.shortEu),
+    fromBank: add((q) => q.fromBank), pays, short: sumAmounts(...quotes.map((q) => q.short)), shortEu: add((q) => q.shortEu),
+    sources: quotes.flatMap((q) => q.sources),
+    // What is left out stays where it is, so every quote names the same.
+    leftOut: quotes.flatMap((q) => q.leftOut).filter((l, i, all) =>
+      all.findIndex((o) => o.kind === l.kind && o.why === l.why) === i),
   };
 }
 
-/** Takes the price of one job from storage and the bank, and notes it on the job. */
-export function payForJob(state: SimState, { id }: Job, { pays, fromBank }: Quote): SimState {
+/** Sets the goods for one job aside at their sources, takes its EU from the bank, and notes both on the job. */
+export function payForJob(state: SimState, { id }: Job, { pays, fromBank, sources }: Quote): SimState {
   const [paid, paidEu] = [scaleAmounts(pays, UNIT), fromBank * UNIT];
   const { expansion } = state;
   return {
-    ...pay(state, paid)!,
+    ...takeOut(state, sources),
     expansion: { ...expansion, bankedEu: expansion.bankedEu - paidEu },
-    jobs: state.jobs.map((j) => (j.id === id ? { ...j, staged: false, paid, paidEu } : j)),
+    jobs: state.jobs.map((j) => (j.id === id ? { ...j, staged: false, paid, paidEu, sources } : j)),
   };
 }
 
@@ -687,18 +791,42 @@ export function joinUp(state: SimState): SimState {
 export function finishJob(state: SimState, job: Job): SimState {
   const done = ruleFor(job).finish(state, job);
   if (done.structures === state.structures && done.pieces === state.pieces && done.corridors === state.corridors) return done;
-  return joinUp(job.type === 'relocate' ? pruneJobs(done) : done);
+  return mendSources(joinUp(job.type === 'relocate' ? pruneJobs(done) : done));
 }
 
-/** Whole units of a cost that storage cannot cover right now. */
-function shortfall(state: SimState, cost: Amounts): Amounts {
-  const held = funds(state);
-  const missing: Partial<Record<ResourceId, number>> = {};
-  for (const [id, n] of entries(cost)) {
-    const gap = Math.ceil((n * UNIT - (held[id] ?? 0)) / UNIT);
-    if (gap > 0) missing[id] = gap;
+/**
+ * Looks after goods that are set aside where they cannot be fetched any more, because the building
+ * is gone or no claimed path leads there (D45). They go back to storage, and the job gets others
+ * at once if there are enough. If not, it says "Source unavailable" until there are.
+ */
+export function mendSources(state: SimState): SimState {
+  for (const { id } of orderedJobs(state)) {
+    const find = () => orderedJobs(state).find((j) => j.id === id)!;
+    const others = orderedJobs(state).filter((j) => j.id !== id);
+    const cut = cutSources(state, find(), others);
+    if (cut.length > 0) {
+      const sources = find().sources.filter((s) => !cut.includes(s));
+      state = putBack(changeJob(state, id, { sources }), cut);
+    }
+    const job = find();
+    if (entries(missingGoods(job)).length > 0) state = replaceLost(state, job, others) ?? state;
   }
-  return missing;
+  return state;
+}
+
+const changeJob = (state: SimState, id: number, change: Partial<Pick<Job, 'sources'>>): SimState => ({
+  ...state,
+  jobs: state.jobs.map((j) => (j.id === id ? { ...j, ...change } : j)),
+  bots: state.bots.map((b) => (b.job?.id === id ? { ...b, job: { ...b.job, ...change } } : b)),
+});
+
+/** Sets new goods aside for those that a job has lost, all of them or none. */
+function replaceLost(state: SimState, job: Job, others: readonly Job[]): SimState | undefined {
+  // A bot that is under way has its hands full, so it takes nothing more from its own backpack.
+  const isActive = state.bots.some((b) => b.job?.id === job.id);
+  const { sources, short } = planSources(state, jobSite(state, job, others), missingGoods(job), others, !isActive);
+  if (entries(short).length > 0) return undefined;
+  return changeJob(takeOut(state, sources), job.id, { sources: [...job.sources, ...sources] });
 }
 
 /** Structures whose place a job depends on. */
@@ -756,18 +884,26 @@ export function startNextJob(state: SimState): { state: SimState; job: Job } | u
     (j) => !j.staged && checkStart(state, j, []) === undefined && !heldUp(state, j),
   );
   if (!job) return undefined;
-  const started = { ...job, remainingTicks: jobTicks(state, job, []) };
-  return { state: { ...state, jobs: state.jobs.filter((j) => j !== job) }, job: started };
+  const isWhole = entries(missingGoods(job)).length === 0;
+  const ready = isWhole ? state : replaceLost(state, job, [])!;
+  const { sources } = ready.jobs.find((j) => j.id === job.id)!;
+  // What is in the backpack already does not have to be fetched.
+  const packed = sources.filter((s) => s.from === null).map((s) => ({ [s.resource]: s.amount }));
+  const started = {
+    ...job, sources: sources.filter((s) => s.from !== null), carried: sumAmounts(...packed),
+    remainingTicks: jobTicks(state, job, []),
+  };
+  return { state: { ...ready, jobs: ready.jobs.filter((j) => j.id !== job.id) }, job: started };
 }
 
 /**
- * Puts the job of a bot back at the front of the queue, to start again later. It stays paid in full,
- * and what was brought so far is set aside in storage again.
+ * Puts the job of a bot back at the front of the queue, to start again later. What was brought so
+ * far stays at the site, and what is in the backpack stays there until the job or storage takes it.
  */
 export const requeueJob = (state: SimState, job: Job): SimState => ({
   ...state,
-  bots: state.bots.map((b) => (b.job === job ? { ...b, job: null } : b)),
-  jobs: [{ ...job, carried: 0, delivered: 0, remainingTicks: 0 }, ...state.jobs],
+  bots: state.bots.map((b) => (b.job === job ? { ...b, job: null, cargo: sumAmounts(b.cargo, job.carried) } : b)),
+  jobs: [{ ...job, carried: {}, remainingTicks: 0 }, ...state.jobs],
 });
 
 /** The queue with a job first. Jobs it must not overtake go along with it. */
@@ -783,8 +919,9 @@ export function moveToFront(state: SimState, job: Job): Job[] {
 }
 
 /**
- * Takes jobs out and gives back what was paid for them. A move that goes takes the orders along
- * that were checked for the new place.
+ * Takes jobs out and gives back what was paid for them (D45). Goods that nobody picked up yet stay
+ * at their source, those at the site go to storage, and a bot brings back what it carries. A move
+ * that goes takes the orders along that were checked for the new place.
  */
 function withdraw(state: SimState, jobs: readonly Job[]): SimState {
   const gone = new Set(jobs);
@@ -794,14 +931,15 @@ function withdraw(state: SimState, jobs: readonly Job[]): SimState {
       j.type === 'relocate' && gone.has(j) && placesOf(state, job).includes(j.structure);
     if (ordered.slice(0, i).some(counted)) gone.add(job);
   });
-  return refund(
-    {
-      ...state,
-      jobs: state.jobs.filter((j) => !gone.has(j)),
-      bots: state.bots.map((b) => (b.job && gone.has(b.job) ? { ...b, job: null } : b)),
-    },
-    [...gone],
-  );
+  const eu = [...gone].reduce((sum, j) => sum + j.paidEu, 0);
+  state = {
+    ...state,
+    jobs: state.jobs.filter((j) => !gone.has(j)),
+    bots: state.bots.map((b) => (b.job && gone.has(b.job) ? { ...b, job: null, cargo: sumAmounts(b.cargo, b.job.carried) } : b)),
+    expansion: eu > 0 ? { ...state.expansion, bankedEu: state.expansion.bankedEu + eu } : state.expansion,
+  };
+  for (const { sources, delivered } of gone) state = credit(putBack(state, sources), delivered);
+  return state;
 }
 
 export const cancelJob = (state: SimState, job: Job): SimState => pruneJobs(withdraw(state, [job]));
@@ -842,7 +980,7 @@ export function claimFrontier(state: SimState): FrontierHex[] {
   const others = openJobs(state);
   const ordered = claimsIn(others.filter((j) => !j.staged));
   const purse = purseOf(state);
-  const job = { id: 0, type: 'claim', staged: false, paid: FREE, paidEu: 0, carried: 0, delivered: 0, remainingTicks: 0 } as const;
+  const job = { ...UNPAID, id: 0, type: 'claim', staged: false } as const;
   return hexesOf(state.map).flatMap((hex) => {
     if (checkJob(state, { ...job, hex }, others) !== undefined) return [];
     const eu = claimEu(state, hex, ordered);

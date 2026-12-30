@@ -1,9 +1,8 @@
 import { expect, test } from 'vitest';
-import {
-  createInitialState, deserialize, funds, refusedGoods, serialize, structureById, UNIT,
+import { deserialize, funds, refusedGoods, serialize, structureById, UNIT,
 } from '../src/index.ts';
 import type { Command, ResourceId, SimState } from '../src/index.ts';
-import { banked, base, link, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { banked, base, link, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -29,7 +28,7 @@ test('a new yard settles on the first good that arrives, and takes no other', ()
 });
 
 test('the first yard of a region stores scrap', () => {
-  expect(stores(createInitialState(SEED), 1)).toBe('scrap');
+  expect(stores(opened(SEED), 1)).toBe('scrap');
 });
 
 test('a yard keeps its good when it runs empty, until the player changes it', () => {

@@ -1,5 +1,6 @@
-import { applyCommand, createInitialState, deserialize, serialize, tick, type SimState } from '@hex/sim';
+import { applyCommand, deserialize, serialize, tick, type SimState } from '@hex/sim';
 import { expect, test } from 'vitest';
+import { opened } from '../../../packages/sim/test/helpers.ts';
 import { AUTO_KEY, BROKEN_KEY, createAutoSave, restore, SAVE_KEY, type Store } from '../src/autosave.ts';
 
 const SEED = 7;
@@ -18,7 +19,7 @@ function memory(items: Record<string, string> = {}) {
 }
 
 const played = (ticks: number): SimState => {
-  let state = createInitialState(SEED);
+  let state = opened(SEED);
   for (const command of [
     { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 } },
     { type: 'build', kind: 'recycler', hex: { q: 0, r: 0 }, staged: true },

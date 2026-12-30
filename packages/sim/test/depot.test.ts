@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  claimEu, createInitialState, deserialize, EU_VALUES, funds, refusedGoods, reserveOf, resourceDef, serialize,
+  claimEu, deserialize, EU_VALUES, funds, refusedGoods, reserveOf, resourceDef, serialize,
   structureById, structureDef, UNIT,
 } from '../src/index.ts';
 import type { Command, SimState } from '../src/index.ts';
-import { banked, base, link, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { banked, base, link, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -83,7 +83,7 @@ test('waste has no EU value and cannot reach a depot', () => {
 });
 
 test('a new depot takes everything but waste, and the player can block a good', () => {
-  const built = settle(play(createInitialState(SEED), { type: 'build', kind: 'depot', hex: HOME }));
+  const built = settle(play(opened(SEED), { type: 'build', kind: 'depot', hex: HOME }));
   expect(built.structures[1]!.refuses).toEqual([]);
 
   const start = empty(link(base(['yard', YARD, { metal: 50 }], ['depot', HOME]), 1, 2));

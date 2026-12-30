@@ -1,6 +1,6 @@
 import { linkGoods, storesOneGood } from './accepts.ts';
 import { DIRECTIONS, add, equals, type Axial } from './hex.ts';
-import { lineProblem, linesAt, linesOf, openJobs, orderedJobs, siteById } from './jobs.ts';
+import { lineProblem, linesAt, linesOf, openJobs, orderedJobs, siteById, UNPAID } from './jobs.ts';
 import { PIECE_SHAPES, type Bend, type JoinedLine } from './lines.ts';
 import { addJob, type JobOrder } from './orders.ts';
 import { isStorage, type Sited } from './ports.ts';
@@ -133,10 +133,7 @@ export function bestRotation(state: SimState, build: BuildOrder): number {
 export function bestBend(state: SimState, hex: Axial, channel: ChannelId, others: readonly Job[]): Bend {
   const bends = PIECE_SHAPES.flatMap(({ turn }) => DIRECTIONS.map((_, i): Bend => ({ in: i, out: (i + turn) % 6 })));
   const worth = (bend: Bend): number => {
-    const lay = {
-      id: state.nextId, type: 'lay', hex, ...bend, channel,
-      staged: true, paid: {}, paidEu: 0, carried: 0, delivered: 0, remainingTicks: 0,
-    } as const;
+    const lay = { ...UNPAID, id: state.nextId, type: 'lay', hex, ...bend, channel } as const;
     const jobs = [...others, lay];
     const line = linesOf(state, jobs).find((l) => l.pieces.some((p) => p.id === lay.id))!;
     if (!lineProblem(state, line, jobs)) return 10;

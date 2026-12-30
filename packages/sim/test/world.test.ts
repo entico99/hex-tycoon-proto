@@ -19,7 +19,7 @@ test.each([0, 1, 7, 0xffffffff])('seed %s gives a full, playable region', (seed)
     expect(Math.abs(percent - share)).toBeLessThan(2);
   }
   expect(terrainAt(map, { q: 1, r: 0 })?.id).toBe('scrap');
-  expect(structures.map((s) => s.kind)).toEqual(['yard']);
+  expect(structures.map((s) => s.kind)).toEqual([]); // the first yard comes from Scrap gathered by hand (D45)
 });
 
 test('every region has water in sight, with a dry place for a pump that the core powers', () => {

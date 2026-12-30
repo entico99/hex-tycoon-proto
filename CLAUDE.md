@@ -1,6 +1,6 @@
 # Hex Tycoon (working codename)
 
-Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), and corridor pieces and the ring of the Focus (D42, D43). The next piece of work starts when Marcin says so.
+Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), corridor pieces and the ring of the Focus (D42, D43), and build sourcing (D45). The next piece of work starts when Marcin says so.
 
 Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and the Parking Lot. `docs/SPEC_V1.md` holds the design and its open decisions (TBD).
 
@@ -30,6 +30,7 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - A corridor longer than a touch is a line of `pieces`, one per hex (D42). Corridors follow from where pieces lie: only `joinUp` makes or drops them, after every command and finished job. Ask `linesOf` for lines and `lineProblem` for why one carries nothing.
 - Corridors have no price: pieces, links, upgrades and moves are free, and nothing comes back for them (D41).
 - A job is paid in full when it is ordered, or refused. Only a staged job, the plan, is unpaid (D18). No job ever waits for its price.
+- Where goods for construction come from is decided only by `planSources` in `sourcing.ts` (D45), for the preview and for the order. On a job, `sources`, `carried` and `delivered` together make up `paid`, except for goods lost with their source.
 - Player actions are `Command`s, run by the pure `applyCommand`. The UI asks it, through a dry run, what is allowed; it never repeats a rule.
 - Where a bot may walk comes only from `paths.ts`, by the `JOB_TRAVEL` of its job. Only exploring trips lift fog on the way (D39).
 - Amounts are whole micro-units (`UNIT`) and rates are milli-units per second. Keep sim math in integers.
@@ -40,7 +41,7 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - Sim state is plain JSON. If its shape changes, raise `SAVE_VERSION`, add a migration and test it with an old save.
 - If the recorded value in `determinism.test.ts` changes, sim behaviour changed. Update it only on purpose.
 - Ids are older than some names: `smelter` is the Grinder, `metal` is Components (D29), `depot` is the Exploration Depot and `hub` is the Supply Depot. Keep the ids, saves use them.
-- Gameplay content is data (see `STRUCTURES`, `CORRIDOR_TIERS`, `TERRAINS`, `DEPOSITS`, `EXPANSION`, `EU_VALUES`, `JOB_PERCENT`, `TOOL_TIERS`, `RECON_TIERS`, `ECOLOGY`, `TECHS`, `CORE`), not `if` chains on ids.
+- Gameplay content is data (see `STRUCTURES`, `CORRIDOR_TIERS`, `TERRAINS`, `DEPOSITS`, `EXPANSION`, `EU_VALUES`, `PICKUP_ROLES`, `JOB_PERCENT`, `TOOL_TIERS`, `RECON_TIERS`, `ECOLOGY`, `TECHS`, `CORE`), not `if` chains on ids.
 - Do not resolve a TBD yourself. Give Marcin two options worded to paste to Gemini, and wait for the answer.
 - Design for mouse, keyboard and a desktop screen. The next work is the PC vertical slice in `docs/PLAN.md`, one step per pull request.
 - Anything outside the current phase goes in the Parking Lot in `docs/PLAN.md`, not into code.

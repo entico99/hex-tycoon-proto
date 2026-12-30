@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  absorptionAt, createInitialState, driftOf, ECOLOGY, ecologyAt, hexesOf, newStructure, stepEcology,
+  absorptionAt, driftOf, ECOLOGY, ecologyAt, hexesOf, newStructure, stepEcology,
   structureById, structureDef, WASTE_ABSORPTION, tick,
 } from '../src/index.ts';
 import type { EcologyField, SimState } from '../src/index.ts';
-import { base, run, SEED, units } from './helpers.ts';
+import { base, run, SEED, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const SECOND = 10;
@@ -16,13 +16,13 @@ const total = (field: EcologyField) => field.flat().reduce((sum, n) => sum + n, 
 const working = (kind: Parameters<typeof newStructure>[1]) => ({ ...newStructure(1, kind, HOME), speed: 1000 });
 
 test('every region starts neutral, and stays so while nothing works', () => {
-  const start = createInitialState(SEED);
+  const start = opened(SEED);
   expect(start.ecology.flat()).toHaveLength(hexesOf(start.map).length);
   expect(run(start, 60 * SECOND).ecology).toEqual(start.ecology);
 });
 
 test('spreading alone neither creates nor loses ecology', () => {
-  const { map } = createInitialState(SEED);
+  const { map } = opened(SEED);
   // Extremes on both sides of neutral that cancel out, so that recovery does too.
   let field: EcologyField = map.chunks.map((_, c) =>
     Array.from({ length: 64 }, (_, i) => ((c * 64 + i) % 2 ? 90_000 : 10_000)),
@@ -34,8 +34,8 @@ test('spreading alone neither creates nor loses ecology', () => {
 });
 
 test('ecology spreads evenly to all six sides, also across chunks', () => {
-  const { map } = createInitialState(SEED);
-  const s = { map, ecology: createInitialState(SEED).ecology };
+  const { map } = opened(SEED);
+  const s = { map, ecology: opened(SEED).ecology };
   for (let i = 0; i < 60; i++) s.ecology = stepEcology(map, s.ecology, [working('smelter')], still);
   const around = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]].map(([q, r]) => ecologyAt(s, { q: q!, r: r! }));
   expect(new Set(around).size).toBe(1);
@@ -51,14 +51,14 @@ test('the drift comes from the seed and carries dirt one way', () => {
     expect(perMille).toBeGreaterThanOrEqual(ECOLOGY.driftPerMille.min);
     expect(perMille).toBeLessThanOrEqual(ECOLOGY.driftPerMille.max);
   }
-  const { map, ecology } = createInitialState(SEED);
+  const { map, ecology } = opened(SEED);
   let field = ecology;
   for (let i = 0; i < 120; i++) field = stepEcology(map, field, [working('smelter')], { direction: 0, perMille: 15 });
   expect(ecologyAt({ map, ecology: field }, { q: 1, r: 0 })).toBeLessThan(ecologyAt({ map, ecology: field }, { q: -1, r: 0 }));
 });
 
 test('levels stay between 0 and 100 points, and land recovers', () => {
-  const { map, ecology } = createInitialState(SEED);
+  const { map, ecology } = opened(SEED);
   const crowd = (kind: 'smelter' | 'wetland') => Array.from({ length: 20 }, () => working(kind));
   for (const [kind, limit] of [['smelter', 0], ['wetland', ECOLOGY.max]] as const) {
     let field = ecology;

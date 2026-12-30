@@ -16,6 +16,7 @@ export const JOB_PERCENT = {
   build: 100,
   scout: 100,
   retool: 100,
+  gather: 100,
   claim: 150,
   signal: 200,
 } as const;
@@ -35,6 +36,7 @@ export const JOB_TRAVEL = {
   lay: 'haul',
   upgrade: 'haul',
   retool: 'haul',
+  gather: 'haul',
 } as const satisfies Record<keyof typeof JOB_PERCENT, 'explore' | 'claim' | 'haul'>;
 
 /** Base ticks of jobs that do not depend on a structure. */
@@ -43,6 +45,8 @@ export const JOB_BASE_TICKS = {
   claim: 20,
   signal: 40,
   retool: 30,
+  /** 20 Scrap in 20 seconds: half of what an Extractor gives, and it keeps the bot busy. */
+  gather: 200,
   /** Per piece of a corridor, for laying and upgrading. Bays side by side count as one. */
   corridorPerHex: 4,
 } as const;

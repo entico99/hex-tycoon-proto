@@ -1,6 +1,7 @@
 import {
   absorptionAt, applyCommand, autoConnect, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORE, CORRIDOR_TIERS, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
+  amountOf, homeFor, leftOutNote, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
   isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   stacksOf, stageOf, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type PortWay, type Sides, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
@@ -223,6 +224,21 @@ export function modeTargets(state: SimState, mode: Mode, planning = false): Axia
 
 const seconds = (ticks: number): string => `${((ticks * JOB_TICK_MS) / 1000).toFixed(1)} s`;
 
+/** Where the goods for an order come from, and what a switch or a missing path leaves out (D45). */
+const sourceLines = (state: SimState, { sources, leftOut }: Pick<Quote, 'sources' | 'leftOut'>): string[] => {
+  const note = leftOutNote(leftOut);
+  return [...(sources.length > 0 ? [`Takes ${sourceList(state, sources)}`] : []), ...(note ? [note] : [])];
+};
+
+/** The switch "Allow Build Pickup" for all buildings of a type (D45). */
+function offerPickup(state: SimState, kind: StructureKind, actions: Actions, label: string) {
+  if (!structureDef(kind).pickup) return;
+  const isOn = pickupMode(state, kind) === 'allow';
+  actions.command(`${label}: ${isOn ? 'on' : 'off'}`, { type: 'pickup', kind, mode: isOn ? 'block' : 'allow' },
+    isOn ? `Robots may take goods for building from every ${structureDef(kind).label}`
+      : `Robots take nothing for building from any ${structureDef(kind).label}`);
+}
+
 /** Collects buttons. Whether one is enabled always comes from the sim, through a dry run. */
 class Actions {
   readonly list: PanelAction[] = [];
@@ -240,13 +256,16 @@ class Actions {
     const result = applyCommand(this.state, asPlanned(command, this.planning));
     if (!result.ok) return this.add(label, intent, false, result.reason);
     const job = result.state.jobs.find((j) => j.id === this.state.nextId)!;
-    const { eu, pays } = quoteJob(this.state, job, this.planning ? openJobs(this.state) : undefined);
+    const quote = quoteJob(this.state, job, this.planning ? openJobs(this.state) : undefined);
+    const { eu, pays } = quote;
     const cost = eu === null ? price(pays) : `${eu} EU`;
     const trips = tripsFor(scaleAmounts(pays, UNIT));
     const hauling = trips > 1 ? `, ${trips} trips` : '';
     const time = seconds(jobTicks(result.state, job));
+    // One that opens a ghost first shows there where its goods come from.
+    const from = intent === command ? sourceLines(this.state, quote).map((line) => `. ${line}`).join('') : '';
     // Corridors have no price at all, so none is shown (D41).
-    this.add(label, intent, true, `${job.type === 'upgrade' || job.type === 'lay' ? '' : `${cost}, `}${time}${hauling}${effect}`);
+    this.add(label, intent, true, `${job.type === 'upgrade' || job.type === 'lay' || job.type === 'gather' ? '' : `${cost}, `}${time}${hauling}${effect}${from}`);
   }
 
   add(label: string, intent: Intent, enabled = true, detail?: string) {
@@ -263,7 +282,7 @@ const structureName = (state: SimState, id: number): string => {
 
 const JOB_LABEL: Readonly<Record<Job['type'], string>> = {
   scout: 'Scout', signal: 'Re-scan', claim: 'Claim', build: 'Build', relocate: 'Move',
-  link: 'Link', lay: 'Lay corridor piece', upgrade: 'Upgrade', retool: 'Better tools',
+  gather: 'Gather by hand', link: 'Link', lay: 'Lay corridor piece', upgrade: 'Upgrade', retool: 'Better tools',
 };
 
 function jobLabel(state: SimState, job: Job): string {
@@ -416,7 +435,7 @@ function describeDepot(state: SimState, { id, refuses }: Structure, actions: Act
 
 /** What a claim takes from the bank and from storage, and what is still missing. */
 function describeBudget(state: SimState, hex: Axial): string[] {
-  const job = { id: 0, type: 'claim', hex, staged: false, paid: {}, paidEu: 0, carried: 0, delivered: 0, remainingTicks: 0 } as const;
+  const job = { ...UNPAID, id: 0, type: 'claim', hex, staged: false } as const;
   const { eu, fromBank, pays, shortEu } = quoteJob(state, job);
   const parts = entries(pays).map(([good, n]) => `${n} ${resourceDef(good).label} (${euOf({ [good]: n })} EU)`);
   return [
@@ -437,11 +456,38 @@ function progress(state: SimState, job: Job): string | undefined {
   if (load) {
     const goods = entries(load.goods).map(([id, n]) => `${Math.ceil(n / UNIT)} ${resourceDef(id).label}`).join(', ');
     const trip = load.trips > 1 ? `, trip ${load.trip} of ${load.trips}` : '';
-    return `${stageOf(job) === 'bringing' ? 'bringing' : 'fetching'} ${goods}${trip}, ${left}`;
+    const isBringing = stageOf(job) === 'bringing';
+    const from = isBringing || job.sources[0]?.from == null ? '' : ` at ${structureName(state, job.sources[0].from)}`;
+    return `${isBringing ? 'bringing' : 'fetching'} ${goods}${from}${trip}, ${left}`;
   }
   const percent = Math.floor(100 * (1 - job.remainingTicks / jobTicks(state, job, [])));
   const walking = bot.next !== null || !equals(bot.hex, jobSite(state, job, []));
   return `${Math.max(0, percent)}% done, ${walking ? 'bot on its way, ' : ''}${left}`;
+}
+
+/** What a job still needs when its source is gone, or cannot be reached. */
+function describeLost(job: Job): string {
+  const lost = entries(missingGoods(job)).map(([id, n]) => `${amountOf(n)} ${resourceDef(id).label}`).join(', ');
+  return lost ? `Needs ${lost} that it can fetch` : 'No claimed path leads there';
+}
+
+/** The first step of a game without any storage, or undefined once there is some (D45). */
+export function openingHint(state: SimState): string | undefined {
+  if (state.structures.some((s) => structureDef(s.kind).bank)) return undefined;
+  if (openJobs(state).some((j) => j.type === 'build' && !j.staged && structureDef(j.kind).bank)) return undefined;
+  const yard = structureDef('yard');
+  const canPay = entries(yard.cost).every(([id, n]) => (funds(state)[id] ?? 0) >= n * UNIT);
+  return canPay ? `The robot carries enough for a ${yard.label}. Build one on your land.`
+    : `No storage yet. Pick one of your Scrap Fields and gather ${price(yard.cost)} by hand, then build a ${yard.label}.`;
+}
+
+/** What a bot does with goods that belong to no job, or undefined if it has none. */
+function describeCargo(state: SimState, bot: SimState['bots'][number]): string | undefined {
+  const goods = entries(bot.cargo).map(([id, n]) => `${amountOf(n)} ${resourceDef(id).label}`).join(', ');
+  if (!goods) return undefined;
+  const home = bot.job ? undefined : homeFor(state, bot);
+  return home ? `Now: bringing ${goods} to ${structureName(state, home.id)}`
+    : `In the backpack: ${goods}. ${bot.job ? 'The next order can use it.' : 'No storage has room for it, but an order can use it.'}`;
 }
 
 function jobStatus(state: SimState, job: Job): string {
@@ -453,7 +499,7 @@ function jobStatus(state: SimState, job: Job): string {
     case 'next': return 'ready, waiting for the bot';
     case 'earlier-job': return 'waiting for an earlier job';
     case 'other-bot': return 'waiting for another bot to finish here';
-    case 'blocked': return wait.reason;
+    case 'blocked': return wait.reason === SOURCE_UNAVAILABLE ? `${wait.reason}. ${describeLost(job)}` : wait.reason;
   }
 }
 
@@ -475,21 +521,23 @@ function describePlan(state: SimState, staged: number, actions: Actions): string
     return result.short ? [`The plan cannot start yet. ${result.reason}.`] : [];
   }
   const left = result.state.jobs.filter((j) => j.staged);
+  const started = result.state.jobs.filter((j) => !j.staged && state.jobs.some((old) => old.id === j.id && old.staged));
+  const sources = sourceList(state, started.flatMap((j) => j.sources));
   actions.add('Start the plan', { type: 'release' }, true,
     left.length > 0 ? `Starts ${staged - left.length} of ${count(staged, 'job')}` : count(staged, 'job'));
   // The first one that stays behind names what is missing.
   const rest = left.length > 0 ? applyCommand(result.state, { type: 'release' }) : undefined;
-  return rest && !rest.ok && rest.short ? [`Not enough for the whole plan. ${rest.reason}.`] : [];
+  return [...(sources ? [`The plan takes ${sources}.`] : []), ...(rest && !rest.ok && rest.short ? [`Not enough for the whole plan. ${rest.reason}.`] : [])];
 }
 
 function describeJobs(state: SimState, actions: Actions, planning: boolean): string[] {
   const lines = [`Tools: ${TOOL_TIERS[state.tooling]!.label}`];
-  for (const { job } of state.bots) {
-    lines.push(
-      job
-        ? `Now: ${jobLabel(state, job)}: ${jobStatus(state, job)}`
-        : 'The bot has nothing it can start.',
-    );
+  for (const bot of state.bots) {
+    const { job } = bot;
+    const cargo = describeCargo(state, bot);
+    if (job) lines.push(`Now: ${jobLabel(state, job)}: ${jobStatus(state, job)}`);
+    if (cargo) lines.push(cargo);
+    if (!job && !cargo) lines.push('The bot has nothing it can start.');
     if (job) offerCancel(state, job, actions);
   }
   const staged = state.jobs.filter((j) => j.staged).length;
@@ -508,6 +556,10 @@ function describeJobs(state: SimState, actions: Actions, planning: boolean): str
     if (i > 0 && state.jobs[i - 1]!.staged === job.staged) actions.command(`First: ${label}`, { type: 'prioritize', job: job.id }, 'Move to the front');
     offerCancel(state, job, actions);
   });
+  // Every type that is there, and one that was switched off before the last of it went.
+  for (const { id, label } of STRUCTURES) {
+    if (state.structures.some((s) => s.kind === id) || pickupMode(state, id) === 'block') offerPickup(state, id, actions, `Build pickup, ${label}`);
+  }
   const hidden = state.jobs.length - JOBS_SHOWN;
   if (hidden > 0) lines.push(`${hidden} more jobs are not listed.`);
   return lines;
@@ -662,6 +714,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
       : `, about ${clock(etaMs)} ${incoming ? 'after you unlink what comes in (←)' : 'from now'}`;
     lines.push(`To remove it, empty it first: ${left}${when}.`);
   }
+  offerPickup(state, kind, actions, 'Allow build pickup');
   const held = blockedMove(state, structure);
   const relocate: Intent = { type: 'mode', mode: { type: 'relocate', structure: id } };
   actions.add(`Move ${def.label}`, relocate, !held, held ?? 'Its corridors stay where they are');
@@ -865,8 +918,11 @@ function describePlacing(state: SimState, mode: PlaceMode, actions: Actions, pla
       `Tap to switch ${connect ? 'off' : 'on'}`);
   }
   const at = (id: number) => structureName(preview!, id);
+  const job = preview?.jobs.find((j) => j.id === state.nextId);
+  const quote = job && quoteJob(state, job, planning ? openJobs(state) : orderedJobs(state));
   return [
     ...(reason ? [`${reason}.`] : []),
+    ...(quote ? sourceLines(state, quote).map((line) => `${line}.`) : []),
     ...(connect ? links.map(({ order, neighbor, goods }) =>
       `${order.from === neighbor ? '←' : '→'} ${at(neighbor)}: ${goods.map((g) => resourceDef(g).label).join(', ')}`) : []),
     ...lines.map(({ from, to, pieces }) => {
@@ -956,6 +1012,10 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     actions.order('Corridor piece', { type: 'lay', hex, in: piece.in, out: piece.out, channel: piece.channel }, '', { type: 'mode', mode: piece });
   };
   const scout = () => actions.order('Send bot here', { type: 'scout', hex });
+  const offerGather = () => {
+    const byHand = known.kind === 'known' ? terrainDef(known.terrain.id).byHand : undefined;
+    if (byHand) actions.order(`Gather ${price(byHand)} by hand`, { type: 'gather', hex });
+  };
   const at = `(${hex.q},${hex.r})`;
 
   if (known.kind === 'fog') {
@@ -985,6 +1045,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     if (planned) {
       offerLinks(state, planned.id, planned.kind, {}, actions, planning, 'From the planned building');
     }
+    if (!building) offerGather();
     if (hasRoom(state, hex, planning ? openJobs(state) : orderedJobs(state))) offerBuildings();
     const blueprint = captureBlueprint(state, hex, BLUEPRINT_RADIUS);
     if (blueprint.structures.length + blueprint.pieces.length > 0) {
@@ -995,6 +1056,8 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
       actions.add('Copy this block', { type: 'mode', mode: { type: 'stamp', blueprint } }, true, size);
     }
     if (!building) scout();
+    const hint = openingHint(state);
+    if (hint) lines.push(hint);
     return panel(building ? structureDef(building.kind).label : piece ? `Corridor ${at}` : where, building || piece || jobs.length > 0 ? lines : ['Your land', ...note, ...lines, describeEcology(state, hex)],
       building && structureDef(building.kind).storageSlots ? hubCells(building) : []);
   }

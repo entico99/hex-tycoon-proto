@@ -52,6 +52,15 @@ export function sumAmounts(...all: readonly Amounts[]): Amounts {
   return total;
 }
 
+/** What is left of some amounts without others. Entries that come to nothing are left out. */
+export function lessAmounts(amounts: Amounts, ...without: readonly Amounts[]): Amounts {
+  const gone = sumAmounts(...without);
+  return Object.fromEntries(entries(amounts).flatMap(([id, n]) => (n > (gone[id] ?? 0) ? [[id, n - (gone[id] ?? 0)]] : [])));
+}
+
+/** All goods together. */
+export const totalOf = (amounts: Amounts): number => entries(amounts).reduce((sum, [, n]) => sum + n, 0);
+
 export function scaleAmounts(amounts: Amounts, factor: number): Amounts {
   const scaled: Partial<Record<ResourceId, number>> = {};
   for (const [id, value] of entries(amounts)) scaled[id] = value * factor;

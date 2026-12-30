@@ -3,9 +3,15 @@ import {
   applyCommand, claimHex, createInitialState, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal,
   tick, UNIT,
 } from '../src/index.ts';
-import type { Amounts, Axial, ChannelId, Command, GameMap, ResourceId, SimState, StructureKind } from '../src/index.ts';
+import type { Amounts, Axial, ChannelId, Command, GameMap, MapConfig, ResourceId, SimState, StructureKind } from '../src/index.ts';
 
 export const SEED = 7;
+
+/** A new region after its first steps: a yard with 60 Scrap stands. Until D45 every game began like this. */
+export function opened(seed: number, config?: MapConfig): SimState {
+  const start = createInitialState(seed, config);
+  return { ...start, nextId: 2, structures: [newStructure(1, 'yard', { q: 0, r: -1 }, { scrap: 60 })] };
+}
 
 export function run(state: SimState, ticks: number, seed: number = SEED): SimState {
   for (let i = 0; i < ticks; i++) state = tick(state, FIXED_STEP_MS, seed);

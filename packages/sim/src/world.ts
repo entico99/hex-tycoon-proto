@@ -26,6 +26,12 @@ export const CLAIM_SIGHT = 1;
 /** The middle of the first land. Distance for the cost of expansion counts from here. */
 export const ORIGIN: Axial = { q: 0, r: 0 };
 
+interface Opening {
+  readonly kind: StructureKind;
+  readonly hex: Axial;
+  readonly units: Amounts;
+}
+
 /** The same opening on every seed, so every region can be played. */
 const START = {
   claimRadius: 1,
@@ -35,16 +41,15 @@ const START = {
   scrapFields: [{ q: 1, r: 0 }, { q: 0, r: 1 }, { q: 1, r: -1 }],
   /** Within sight, and beside land that the core powers, so that a first pump has a place. */
   water: [{ q: -2, r: 1 }, { q: -2, r: 2 }],
-  structures: [
-    { kind: 'yard', hex: { q: 0, r: -1 }, units: { scrap: 60 } },
-  ],
+  /** Nothing: the robot gathers the Scrap for the first yard by hand (D45). */
+  structures: [],
 } as const satisfies {
   claimRadius: number;
   sight: number;
   storageLand: readonly Axial[];
   scrapFields: readonly Axial[];
   water: readonly Axial[];
-  structures: readonly { kind: StructureKind; hex: Axial; units: Amounts }[];
+  structures: readonly Opening[];
 };
 
 export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP): SimState {
@@ -52,7 +57,8 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
   map = setWithin(map, ORIGIN, START.claimRadius, (m, h) => setAt(m, h, 'claimed', '1'));
   map = reveal(map, ORIGIN, START.sight, []);
   map = START.storageLand.reduce((m, hex) => claimHex(m, hex, []), map);
-  const structures = START.structures.map(({ kind, hex, units }, i) =>
+  const opening: readonly Opening[] = START.structures;
+  const structures = opening.map(({ kind, hex, units }, i) =>
     newStructure(i + 1, kind, hex, units),
   );
   return {
@@ -68,12 +74,13 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
     jobs: [],
     tooling: 0,
     expansion: { claims: 0, bankedEu: 0 },
+    pickup: {},
     techs: [],
   };
 }
 
 export const newBot = (hex: Axial): Bot => ({
-  hex, next: null, stepTicks: 0, maxStepTicks: null, spareMs: 0, job: null,
+  hex, next: null, stepTicks: 0, maxStepTicks: null, spareMs: 0, job: null, cargo: {},
 });
 
 export function newStructure(
