@@ -1,9 +1,11 @@
 import { goalOf, handleLoad, stageOf } from './backpack.ts';
 import { JOB_TICK_MS, JOB_TRAVEL, MAX_WALK_TICKS, toolTicks } from './fleet.ts';
 import { distance, equals, type Axial } from './hex.ts';
-import { checkPath, finishJob, jobSite, requeueJob, startNextJob } from './jobs.ts';
+import { checkPath, finishJob, gatherYield, jobSite, requeueJob, startNextJob } from './jobs.ts';
 import { claimedRoute, straightRoute, type Route } from './paths.ts';
 import type { Rng } from './prng.ts';
+import { entries, sumAmounts } from './resources.ts';
+import { homeFor, missingGoods, unload } from './sourcing.ts';
 import type { Bot, Job, SimState } from './state.ts';
 import { revealAround, terrainAt } from './world.ts';
 
@@ -75,10 +77,26 @@ function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState 
     }
     const { job } = bot;
     if (!job) {
+      // First it puts away what belongs to no job (D45). Without room it keeps that, and works on.
+      const home = homeFor(state, bot);
+      if (home && equals(home.hex, bot.hex)) {
+        state = unload(state, bot, home);
+        continue;
+      }
+      if (home) {
+        const steps = claimedRoute(state.map, home.hex)(bot.hex);
+        state = update(state, { next: steps[rng.nextUint32() % steps.length]!, maxStepTicks: null });
+        continue;
+      }
       const started = startNextJob(state);
       if (!started) return state;
       const { job: next } = started;
       state = update(started.state, { job: next, maxStepTicks: paceFor(state, bot.hex, next) });
+      continue;
+    }
+    // Goods that it still needs are gone, and there are no others for it.
+    if (stageOf(job) === 'working' && entries(missingGoods(job)).length > 0) {
+      state = requeueJob(state, job);
       continue;
     }
     const goal = goalOf(state, job);
@@ -100,7 +118,7 @@ function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState 
       return update(state, { job: { ...job, remainingTicks: job.remainingTicks - ticks } });
     }
     ticks -= job.remainingTicks;
-    state = finishJob(update(state, { job: null }), job);
+    state = finishJob(update(state, { job: null, cargo: sumAmounts(bot.cargo, gatherYield(state, job)) }), job);
   }
   return state;
 }

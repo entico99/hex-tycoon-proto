@@ -1,8 +1,9 @@
-import { applyCommand, createInitialState, tick, type SimState } from '@hex/sim';
+import { applyCommand, tick, type SimState } from '@hex/sim';
 import { expect, test } from 'vitest';
+import { opened } from '../../sim/test/helpers.ts';
 import { badgeStyle, compactEu, updateFrontier } from '../src/frontier.ts';
 
-const start = createInitialState(7);
+const start = opened(7);
 const later = (state: SimState, ticks: number): SimState => {
   for (let i = 0; i < ticks; i++) state = tick(state, 100, 7);
   return state;

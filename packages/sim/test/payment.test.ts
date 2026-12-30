@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, BACKPACK_UNITS, buildingAt, createInitialState, createRng, deserialize, entries, funds, hexesOf,
-  isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, UNIT, waitOf,
+  applyCommand, BACKPACK_UNITS, buildingAt, createRng, deserialize, entries, funds, hexesOf,
+  isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, missingGoods, lessAmounts, totalOf, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, networked, play, reasonFor, run, SEED, settle, via } from './helpers.ts';
+import { banked, base, link, networked, play, reasonFor, run, SEED, settle, via, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -90,7 +90,7 @@ test('a link that counts on an earlier move waits for it, and goes with it if it
 // The plan
 
 test('a plan costs nothing, and starts as far as the stock goes', () => {
-  const plan = play(yard(45), build('smelter', HOME, true), build('yard', WEST, true), build('processor', NEAR, true));
+  const plan = play(yard(45, 5), build('smelter', HOME, true), build('yard', WEST, true), build('processor', NEAR, true));
   expect(funds(plan).scrap).toBe(45 * UNIT);
   const s = play(plan, { type: 'release' });
   expect(s.jobs.map((j) => ['kind' in j && j.kind, j.staged])).toEqual([['smelter', false], ['processor', false], ['yard', true]]);
@@ -134,7 +134,7 @@ test('a plan never blocks an order: what it held in the same place gives way', (
 const wealth = (s: SimState) => {
   const jobs = openJobs(s);
   const goods = sumAmounts(
-    funds(s), ...s.structures.map((x) => x.paid), ...jobs.map((j) => j.paid),
+    funds(s), ...s.structures.map((x) => x.paid), ...jobs.map((j) => lessAmounts(j.paid, missingGoods(j))),
   );
   return entries(goods);
 };
@@ -171,7 +171,7 @@ test.each([1, 2, 3, 4, 5, 6])('random orders, run %s: goods are never made or lo
     // An auto-save can come at any moment, whatever is ordered or planned.
     if (i % 5 === 0) expect(deserialize(serialize(s, SEED)).state).toEqual(s);
     for (const { job } of s.bots) {
-      if (job) expect(job.carried).toBeLessThanOrEqual(BACKPACK_UNITS * UNIT);
+      if (job) expect(totalOf(job.carried)).toBeLessThanOrEqual(BACKPACK_UNITS * UNIT);
     }
     for (const job of openJobs(s)) {
       if (job.staged) expect([job.paid, job.paidEu]).toEqual([{}, 0]);
@@ -189,14 +189,18 @@ test.each([1, 2, 3, 4, 5, 6])('random orders, run %s: goods are never made or lo
 
 // Never stuck
 
-test('a base with nothing at all recovers with a free extractor and a free link', () => {
-  const s = settle(play(banked(yard(0), 0), build('extractor', { q: 1, r: -1 }), { type: 'link', from: 2, to: 1 }));
+test('a base with nothing at all recovers: Scrap by hand, an extractor and a free link', () => {
+  const empty = banked(yard(0), 0);
+  expect(reasonFor(empty, build('extractor', SCRAP))).toBe('Costs 20 Scrap. Missing: 20 Scrap');
+  const gathered = settle(play(empty, { type: 'gather', hex: SCRAP }));
+  const s = settle(play(gathered, build('extractor', { q: 1, r: -1 }), { type: 'link', from: gathered.nextId, to: 1 }));
   expect(s.corridors).toMatchObject([{ tier: 0 }]);
   const later = run(s, 400);
   expect(funds(later).scrap).toBeGreaterThan(50 * UNIT);
   // From there on it can earn Components, and with them power.
   let next = settle(play(later, build('smelter', HOME), build('yard', WEST)));
-  next = run(settle(play(run(next, 200), { type: 'link', from: 1, to: 4 }, { type: 'link', from: 4, to: 5 })), 200);
+  const [grinder, second] = [buildingAt(next, HOME)!.id, buildingAt(next, WEST)!.id];
+  next = run(settle(play(run(next, 200), { type: 'link', from: 1, to: grinder }, { type: 'link', from: grinder, to: second })), 200);
   expect(funds(next).metal).toBeGreaterThan(5 * UNIT);
   expect(applyCommand(next, build('pylon', NEAR))).toMatchObject({ ok: false, reason: 'Needs Power Network: claim 5 more hexes' });
   expect(applyCommand(networked(next), build('pylon', NEAR)).ok).toBe(true);
@@ -217,12 +221,15 @@ test('it recovers even if an extractor feeds something else and the only yard ke
 
 test('nothing beyond the Grinder costs Scrap', () => {
   const costsScrap = STRUCTURES.filter((s) => 'scrap' in s.cost).map((s) => s.label);
-  expect(costsScrap).toEqual(['Grinder', 'Storage Yard', 'Exploration Depot']);
-  expect(structureDef('extractor')).toMatchObject({ cost: {} });
+  expect(costsScrap).toEqual(['Salvage Extractor', 'Grinder', 'Storage Yard', 'Exploration Depot']);
+});
+
+test('no building is free', () => {
+  for (const { label, cost } of STRUCTURES) expect(Object.values(cost).reduce((a, b) => a + b, 0), label).toBeGreaterThan(0);
 });
 
 test('the first buildings of a new region are affordable, and stay so in this order', () => {
-  const s = play(createInitialState(SEED), build('extractor', { q: 1, r: -1 }), { type: 'link', from: 2, to: 1 }, build('smelter', HOME), build('yard', WEST));
+  const s = play(opened(SEED), build('extractor', { q: 1, r: -1 }), { type: 'link', from: 2, to: 1 }, build('smelter', HOME));
   expect(funds(s).scrap).toBe(10 * UNIT);
   expect(structureById(settle(s), 1)!.stores).toBe('scrap');
 });

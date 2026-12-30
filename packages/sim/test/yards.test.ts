@@ -1,9 +1,8 @@
 import { expect, test } from 'vitest';
-import {
-  createInitialState, deserialize, funds, refusedGoods, serialize, structureById, UNIT,
+import { deserialize, funds, refusedGoods, serialize, structureById, UNIT,
 } from '../src/index.ts';
 import type { Command, ResourceId, SimState } from '../src/index.ts';
-import { banked, base, link, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { banked, base, link, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -29,7 +28,7 @@ test('a new yard settles on the first good that arrives, and takes no other', ()
 });
 
 test('the first yard of a region stores scrap', () => {
-  expect(stores(createInitialState(SEED), 1)).toBe('scrap');
+  expect(stores(opened(SEED), 1)).toBe('scrap');
 });
 
 test('a yard keeps its good when it runs empty, until the player changes it', () => {
@@ -69,9 +68,8 @@ test('a refund goes to the yard for that good, and is never lost without one', (
   expect(settle(play(s, { type: 'build', kind: 'yard', hex: HOME })).structures).toHaveLength(2);
 });
 
-test('the 30 scrap reserve never holds up waste clearing or a stalled base', () => {
-  // Below the reserve, with a full smelter: free buildings and corridors still start.
-  const start = banked(base(['yard', YARD, { scrap: 3 }], ['smelter', WEST, { scrap: 20, slag: 30 }]), 0);
+test('clearing waste takes Components only, so little Scrap never holds it up', () => {
+  const start = banked(base(['yard', YARD, { scrap: 3 }], ['smelter', WEST, { scrap: 20, slag: 30, metal: 5 }]), 0);
   const s = settle(play(
     start, { type: 'build', kind: 'processor', hex: { q: -1, r: 1 } }, { type: 'link', from: 2, to: 3 },
   ));

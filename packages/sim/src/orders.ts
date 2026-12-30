@@ -1,14 +1,14 @@
 import type { ChannelId } from './channels.ts';
 import { sharedResources } from './corridors.ts';
 import type { Axial } from './hex.ts';
-import { checkJob, checkOrder, openJobs, orderedJobs, siteById } from './jobs.ts';
+import { checkJob, checkOrder, openJobs, orderedJobs, siteById, UNPAID } from './jobs.ts';
 import { resourceDef } from './resources.ts';
 import type { Job, SimState } from './state.ts';
 import type { StructureKind } from './structures.ts';
 
 /** Jobs for the bots, paid when ordered. With `staged`, a job is only planned, and free, until `release`. */
 export type JobOrder = (
-  | { readonly type: 'scout' | 'signal' | 'claim'; readonly hex: Axial }
+  | { readonly type: 'scout' | 'signal' | 'claim' | 'gather'; readonly hex: Axial }
   | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind; readonly facing?: number }
   | { readonly type: 'relocate'; readonly structure: number; readonly hex: Axial }
   | { readonly type: 'lay'; readonly hex: Axial; readonly in: number; readonly out: number; readonly channel: ChannelId }
@@ -27,7 +27,7 @@ export const checkAll = (state: SimState, job: Job, others: readonly Job[]): str
  */
 export function addJob(state: SimState, { staged = false, ...request }: JobOrder): string | { state: SimState; job: Job } {
   const others = openJobs(state);
-  const base = { id: state.nextId, staged, paid: {}, paidEu: 0, carried: 0, delivered: 0, remainingTicks: 0 };
+  const base = { ...UNPAID, id: state.nextId, staged };
   let job: Job;
   if (request.type === 'link') {
     const [from, to] = [siteById(state, request.from, others), siteById(state, request.to, others)];

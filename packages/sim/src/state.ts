@@ -4,7 +4,7 @@ import type { EcologyField } from './ecology.ts';
 import type { Axial } from './hex.ts';
 import type { Sides } from './ports.ts';
 import type { Amounts, ResourceId } from './resources.ts';
-import type { StructureKind } from './structures.ts';
+import type { PickupMode, StructureKind } from './structures.ts';
 import type { TechId } from './techs.ts';
 
 /** A chunk of the map. Each string holds one character per hex, in localIndex order. */
@@ -106,6 +106,15 @@ export interface Corridor {
   readonly status: CorridorStatus;
 }
 
+/** Goods that are set aside for a job and wait to be picked up (D45). They count as gone from there. */
+export interface Source {
+  /** Id of the structure, or null for what a bot has in its backpack already. */
+  readonly from: number | null;
+  readonly resource: ResourceId;
+  /** Micro-units. */
+  readonly amount: number;
+}
+
 export type JobType = Job['type'];
 
 /**
@@ -116,20 +125,22 @@ export type Job = {
   readonly id: number;
   /** Only planned: free, and not to be started yet. */
   readonly staged: boolean;
-  /** Micro-units paid when it was ordered (D18). Empty while it is only planned. */
+  /**
+   * Micro-units it was ordered for (D18). Empty while it is only planned. All of them are in
+   * `sources`, `carried` or `delivered`. Whatever is missing there was lost with its source (D45).
+   */
   readonly paid: Amounts;
   /** Micro-EU paid from the bank when it was ordered. */
   readonly paidEu: number;
-  /**
-   * Micro-units of `paid` in the backpack of its bot, and those already at the site (D31). The rest
-   * waits in storage, set aside. Both are zero until the job starts.
-   */
-  readonly carried: number;
-  readonly delivered: number;
+  /** Where the rest is still to be picked up, in that order. */
+  readonly sources: readonly Source[];
+  /** Micro-units in the backpack of its bot, and those already at the site (D31). */
+  readonly carried: Amounts;
+  readonly delivered: Amounts;
   /** Work left, set when it starts. Zero while it waits. */
   readonly remainingTicks: number;
 } & (
-  | { readonly type: 'scout' | 'signal' | 'claim'; readonly hex: Axial }
+  | { readonly type: 'scout' | 'signal' | 'claim' | 'gather'; readonly hex: Axial }
   | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind; readonly facing: number }
   | { readonly type: 'lay'; readonly hex: Axial; readonly in: number; readonly out: number; readonly channel: ChannelId }
   | { readonly type: 'relocate'; readonly structure: number; readonly hex: Axial }
@@ -156,6 +167,8 @@ export interface Bot {
   readonly spareMs: number;
   /** What it is working on. */
   readonly job: Job | null;
+  /** Micro-units in its backpack that belong to no job: gathered by hand, or left from a cancelled one (D45). */
+  readonly cargo: Amounts;
 }
 
 /** Plain JSON data only: no classes, Maps, functions or undefined. */
@@ -188,6 +201,8 @@ export interface SimState {
     /** Micro-EU in the bank, shared by the whole base. It does not depend on any depot (D22). */
     readonly bankedEu: number;
   };
+  /** "Allow Build Pickup" for each type of building, where the player has set it (D45). */
+  readonly pickup: Readonly<Partial<Record<StructureKind, PickupMode>>>;
   /** Unlocked technologies. */
   readonly techs: readonly TechId[];
 }

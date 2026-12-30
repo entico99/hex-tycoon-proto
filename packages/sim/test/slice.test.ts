@@ -1,9 +1,8 @@
 import { expect, test } from 'vitest';
-import {
-  createInitialState, deserialize, ecologyAt, powerGrids, serialize, structureById, UNIT,
+import { deserialize, ecologyAt, powerGrids, serialize, structureById, UNIT,
 } from '../src/index.ts';
 import type { SimState, StructureKind } from '../src/index.ts';
-import { networked, ownAll, play, reasonFor, run, SEED, settle, via } from './helpers.ts';
+import { networked, ownAll, play, reasonFor, run, SEED, settle, via, opened } from './helpers.ts';
 
 /** Two scrap fields come with every region. */
 const SITES = {
@@ -15,7 +14,7 @@ type Site = keyof typeof SITES;
 
 /** A base with all five channels, built only through commands. */
 function fiveChannels(): { state: SimState; id: (site: Site | 'yard') => number } {
-  const start = networked(ownAll(createInitialState(SEED)));
+  const start = networked(ownAll(opened(SEED)));
   const rich = {
     ...start,
     structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, scrap: 200 * UNIT, metal: 60 * UNIT } })),
@@ -85,7 +84,7 @@ test('the Phase 1 rules still hold in a base with five channels', () => {
   const toDepot = s.corridors.filter((c) => c.to === id('depot'));
   expect(toDepot.map((c) => c.channel)).toEqual(['solids', 'solids']);
   // Land is paid from the bank alone, never with goods.
-  const broke = { ...createInitialState(SEED), structures: s.structures };
+  const broke = { ...opened(SEED), structures: s.structures };
   expect(reasonFor(broke, { type: 'claim', hex: { q: 2, r: -1 } })).toMatch(/^Costs \d+ EU\. Missing: \d+ EU$/);
   const dirty = { ...s, structures: s.structures.map((x) => (x.id === id('smelter') ? { ...x, stock: { ...x.stock, slag: UNIT } } : x)) };
   expect(reasonFor(dirty, { type: 'remove', structure: id('smelter') })).toBe('Must be empty of Waste first');

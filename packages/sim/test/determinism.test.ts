@@ -1,18 +1,17 @@
 import { expect, test } from 'vitest';
-import {
-  createInitialState, deserialize, FIXED_STEP_MS, mix32, serialize, buildingAt, tick, UNIT,
+import { deserialize, FIXED_STEP_MS, mix32, serialize, buildingAt, tick, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
-import { play, run, via } from './helpers.ts';
+import { play, run, via, opened } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 337792577;
+const GOLDEN = 1481451362;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {
   const yard = 1;
-  const start = createInitialState(seed);
+  const start = opened(seed);
   const stock = { scrap: 200 * UNIT, metal: 45 * UNIT };
   let s = play(
     {
@@ -99,5 +98,5 @@ test('tick does not change its input', () => {
 });
 
 test.each([0, -100, 16.7, NaN, Infinity])('tick rejects dt = %s', (dt) => {
-  expect(() => tick(createInitialState(SEED), dt, SEED)).toThrow(RangeError);
+  expect(() => tick(opened(SEED), dt, SEED)).toThrow(RangeError);
 });

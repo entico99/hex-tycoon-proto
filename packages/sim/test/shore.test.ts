@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  claimHex, createInitialState, depositAt, hexesOf, hexKey, isClaimed, isKnownLand,
+  claimHex, depositAt, hexesOf, hexKey, isClaimed, isKnownLand,
   isSeen, neighbors, ORIGIN, reveal, survey, terrainAt, terrainByCode,
 } from '../src/index.ts';
 import type { Axial } from '../src/index.ts';
-import { island, play, reasonFor, run, settle } from './helpers.ts';
+import { island, play, reasonFor, run, settle, opened } from './helpers.ts';
 
 const claim = (q: number, r = 0) => ({ type: 'claim', hex: { q, r } }) as const;
 const scout = (q: number, r = 0) => ({ type: 'scout', hex: { q, r } }) as const;
@@ -61,7 +61,7 @@ test('a corridor out to sea is refused without saying what the fog hides', () =>
 
 test('no water cuts land off, in any region', () => {
   for (let seed = 0; seed < 150; seed++) {
-    let { map } = createInitialState(seed);
+    let { map } = opened(seed);
     const open: Axial[] = hexesOf(map).filter((h) => isClaimed(map, h));
     // Claims whatever the rules allow, with what each claim shows.
     for (const from of open) {

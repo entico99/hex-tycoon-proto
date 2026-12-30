@@ -70,7 +70,6 @@ test('the waste processor needs nothing but waste, and clears it faster than the
   const s = run(base(['processor', A, { slag: 30 }]), 100 * SECOND);
   expect(units(s, 1, 'slag')).toBe(15);
   expect(structure(s, 1).status).toBe('running');
-  expect(structureDef('processor').cost).toEqual({});
 });
 
 test('deadlock recovery: a full smelter picks up speed once a processor is linked', () => {

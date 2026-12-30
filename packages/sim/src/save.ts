@@ -7,18 +7,18 @@ import { ECOLOGY, type EcologyField } from './ecology.ts';
 import { FLEET, JOB_TICK_MS, TOOL_TIERS } from './fleet.ts';
 import { distance, type Axial } from './hex.ts';
 import { credit } from './economy.ts';
-import { joinUp, pruneJobs } from './jobs.ts';
+import { joinUp, mendSources, pruneJobs } from './jobs.ts';
 import { isResourceId, sumAmounts, type Amounts } from './resources.ts';
 import type {
   CorridorStatus, GameMap, JobType, SimState, StructureStatus,
 } from './state.ts';
-import { isStructureKind, structureDef, type StructureKind } from './structures.ts';
+import { isStructureKind, PICKUP_MODES, structureDef, type StructureKind } from './structures.ts';
 import { isTechId } from './techs.ts';
 import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 17;
+export const SAVE_VERSION = 18;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -410,6 +410,51 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // Goods for a job are set aside at a building, and a backpack can hold goods without a job (D45).
+  // Before, goods left storage when a job was ordered, and nobody noted from where. What was not
+  // brought yet now waits in the oldest storage that keeps such goods. Each switch starts on.
+  17: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (
+      !isObject(state) || !isListOf(state['structures'], isObject) || !isListOf(state['bots'], isObject) ||
+      !isListOf(state['jobs'], isObject)
+    ) {
+      throw new SaveError(DAMAGED);
+    }
+    const storage = state['structures'].filter(({ kind }) => kind === 'yard' || kind === 'hub');
+    const placed = (job: unknown) => {
+      if (!isObject(job)) return job;
+      const { paid, carried, delivered } = job;
+      if (!isAmounts(paid) || !isCount(carried) || !isCount(delivered)) throw new SaveError(DAMAGED);
+      // Goods went in this order, so the numbers say which ones are where.
+      const goods = ['scrap', 'metal', 'water', 'slag'].flatMap((id) => (paid[id] ? [[id, Number(paid[id])] as const] : []));
+      const between = (from: number, to: number) => {
+        let at = 0;
+        return goods.flatMap(([id, n]) => {
+          const part = Math.min(at + n, to) - Math.max(at, from);
+          at += n;
+          return part > 0 ? [[id, part] as const] : [];
+        });
+      };
+      const sources = between(delivered + carried, Infinity).map(([resource, amount]) => ({
+        from: (storage.find((s) => s['stores'] === resource) ?? storage[0])?.['id'] ?? null, resource, amount,
+      }));
+      return {
+        ...job, sources, delivered: Object.fromEntries(between(0, delivered)),
+        carried: Object.fromEntries(between(delivered, delivered + carried)),
+      };
+    };
+    return {
+      ...save,
+      state: {
+        ...state,
+        pickup: {},
+        jobs: state['jobs'].map(placed),
+        bots: state['bots'].map((b) => ({ ...b, job: placed(b['job']), cargo: {} })),
+      },
+    };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -488,7 +533,10 @@ export function deserialize(json: string): SaveFile {
   if (version < 14) loaded = resolveSides(loaded);
   // Links side by side come first, so that they do not hide the warning of one that is cut.
   if (version < 17) loaded = layLongLinks(joinUp(loaded));
-  return { format, version: SAVE_VERSION, seed: world, state: joinUp(loaded) };
+  loaded = joinUp(loaded);
+  // Before version 18 nobody noted where goods for a job came from. The place it got may not reach the site (D45).
+  if (version < 18) loaded = mendSources(loaded);
+  return { format, version: SAVE_VERSION, seed: world, state: loaded };
 }
 
 /** The last two arguments exist so tests can exercise migrations before one ships. */
@@ -527,6 +575,7 @@ const JOB_FIELDS: Readonly<
 > = {
   scout: (job, is) => is.hex(job['hex']),
   signal: (job, is) => is.hex(job['hex']),
+  gather: (job, is) => is.hex(job['hex']),
   claim: (job, is) => is.hex(job['hex']),
   build: (job, is) => is.hex(job['hex']) && isStructureKind(job['kind']) && isSide(job['facing']),
   lay: ({ hex, in: takes, out, channel }, is) => is.hex(hex) && isBend(takes, out) && isChannel(channel),
@@ -611,6 +660,8 @@ function isState(state: unknown): state is SimState {
         isCount(c['flow']) && isKey(CORRIDOR_STATUS, c['status'])
       );
     }) &&
+    isObject(state['pickup']) && Object.entries(state['pickup']).every(([kind, mode]) =>
+      isStructureKind(kind) && PICKUP_MODES.some((m) => m === mode)) &&
     isListOf(techs, isTechId) && new Set(techs).size === techs.length &&
     isObject(expansion) && isCount(expansion['claims']) && isCount(expansion['bankedEu']) &&
     isCount(tooling) && tooling < TOOL_TIERS.length &&
@@ -619,7 +670,8 @@ function isState(state: unknown): state is SimState {
       (bot) =>
         isHex(bot['hex']) && (bot['next'] === null || isHex(bot['next'])) &&
         isCount(bot['stepTicks']) &&
-        (bot['maxStepTicks'] === null || (isCount(bot['maxStepTicks']) && bot['maxStepTicks'] >= 1)) && isCount(bot['spareMs']) && bot['spareMs'] < JOB_TICK_MS,
+        (bot['maxStepTicks'] === null || (isCount(bot['maxStepTicks']) && bot['maxStepTicks'] >= 1)) && isCount(bot['spareMs']) && bot['spareMs'] < JOB_TICK_MS &&
+        isAmounts(bot['cargo']),
     ) &&
     isListOf(jobs, isObject) &&
     areJobs([...bots.flatMap((bot) => (bot['job'] === null ? [] : [bot['job']])), ...jobs])
@@ -639,7 +691,9 @@ function isState(state: unknown): state is SimState {
         isNewId(job['id']) && isKey(JOB_FIELDS, job['type']) &&
         JOB_FIELDS[job['type'] as JobType](job, is) &&
         typeof job['staged'] === 'boolean' && isAmounts(job['paid']) && isCount(job['paidEu']) &&
-        isCount(job['remainingTicks']) && isCount(job['carried']) && isCount(job['delivered']),
+        isCount(job['remainingTicks']) && isAmounts(job['carried']) && isAmounts(job['delivered']) &&
+        isListOf(job['sources'], isObject) && job['sources'].every(({ from, resource, amount }) =>
+          (from === null || structureIds.has(from)) && isResourceId(resource) && isCount(amount)),
     );
   }
 }

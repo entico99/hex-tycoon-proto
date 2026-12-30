@@ -25,7 +25,7 @@ function stepsFrom(starts: readonly Axial[], isOpen: (hex: Axial) => boolean): S
 }
 
 /** Ground that bots build and carry goods on: claimed, and no water. */
-const isHaulGround = (map: GameMap, hex: Axial): boolean =>
+export const isHaulGround = (map: GameMap, hex: Axial): boolean =>
   isClaimed(map, hex) && terrainAt(map, hex)!.noHauling !== true;
 
 /** Steps to a hex over the ground that bots carry goods on. */
@@ -49,24 +49,28 @@ function haulAreas(map: GameMap): ReadonlyMap<string, number> {
 }
 
 /**
- * Whether claimed land joins storage and a site, so that bots can carry goods there. Claims in
- * `others` count as done.
+ * Tells which hexes claimed land joins to a site, so that bots can carry goods between them. Claims
+ * in `others` count as done.
  */
-export function hasHaulPath(state: SimState, site: Axial, others: readonly Job[] = []): boolean {
-  const { map } = state;
-  const banks = state.structures.filter(isBank).map((s) => s.hex);
-  const homes = banks.length > 0 ? banks : [ORIGIN];
+export function haulReach({ map }: SimState, site: Axial, others: readonly Job[] = []): (from: Axial) => boolean {
   const areas = haulAreas(map);
   const area = areas.get(hexKey(site));
-  if (area !== undefined && homes.some((hex) => areas.get(hexKey(hex)) === area)) return true;
-
   const claims = new Set(others.flatMap((j) =>
     j.type === 'claim' && terrainAt(map, j.hex)?.noHauling !== true ? [hexKey(j.hex)] : []));
-  if (claims.size === 0) return false;
   const isOpen = (hex: Axial) => areas.has(hexKey(hex)) || claims.has(hexKey(hex));
-  if (!isOpen(site)) return false;
-  const steps = stepsFrom([site], isOpen);
-  return homes.some((hex) => steps.has(hexKey(hex)));
+  let steps: Steps | undefined;
+  return (from) => {
+    if (area !== undefined && areas.get(hexKey(from)) === area) return true;
+    if (claims.size === 0 || !isOpen(site)) return false;
+    steps ??= stepsFrom([site], isOpen);
+    return steps.has(hexKey(from));
+  };
+}
+
+/** Whether claimed land joins storage and a site. Without any storage, it counts from the middle of the first land. */
+export function hasHaulPath(state: SimState, site: Axial, others: readonly Job[] = []): boolean {
+  const banks = state.structures.filter(isBank).map((s) => s.hex);
+  return (banks.length > 0 ? banks : [ORIGIN]).some(haulReach(state, site, others));
 }
 
 /** The neighbours that are one step nearer. There is always one, unless the bot is there. */

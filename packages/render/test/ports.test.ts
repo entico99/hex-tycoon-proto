@@ -1,5 +1,6 @@
-import { applyCommand, createInitialState, portsOf, tick, type Command, type SimState } from '@hex/sim';
+import { applyCommand, createInitialState, portsOf, tick, UNIT, type Command, type SimState } from '@hex/sim';
 import { expect, test } from 'vitest';
+import { opened } from '../../sim/test/helpers.ts';
 import { createPortCache, sameLayout } from '../src/ports.ts';
 
 const SEED = 7;
@@ -10,7 +11,8 @@ const order = (state: SimState, command: Command): SimState => {
 
 test('the remembered sides are always those that the sim gives, while a base is built and changed', () => {
   const ports = createPortCache();
-  let state = createInitialState(SEED);
+  const start = opened(SEED);
+  let state: SimState = { ...start, structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, scrap: 100 * UNIT } })) };
   const check = () => {
     for (const { id } of state.structures) expect(ports(state, id)).toEqual(portsOf(state, id));
   };

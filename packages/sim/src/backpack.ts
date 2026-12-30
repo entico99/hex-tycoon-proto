@@ -1,74 +1,75 @@
-import { isBank } from './economy.ts';
 import { BACKPACK_UNITS } from './fleet.ts';
-import { distance, hexKey, type Axial } from './hex.ts';
+import type { Axial } from './hex.ts';
 import { jobSite } from './jobs.ts';
-import { haulSteps } from './paths.ts';
-import { entries, UNIT, type Amounts, type ResourceId } from './resources.ts';
-import type { Job, SimState } from './state.ts';
+import { entries, sumAmounts, totalOf, UNIT, type Amounts } from './resources.ts';
+import type { Job, SimState, Source } from './state.ts';
+import { structureById } from './world.ts';
 
 /**
- * What a bot carries (D31). Goods leave storage when a job is ordered, and `paid` holds them until
- * it is done. Here is only where they are on their way, so a refund never depends on it.
+ * What a bot carries for its job (D31). Goods are set aside at their sources when a job is ordered
+ * (D45), and move from `sources` to `carried` to `delivered`.
  */
 const CAPACITY = BACKPACK_UNITS * UNIT;
 
-const total = (amounts: Amounts): number => entries(amounts).reduce((sum, [, n]) => sum + n, 0);
-
-/** Micro-units that still have to get to the site, those in the backpack included. */
-const missing = ({ paid, delivered }: Job): number => total(paid) - delivered;
-
 export interface Load {
-  /** The goods of this trip, in micro-units. */
+  /** The goods of this trip, in micro-units: what it carries, and what it still fetches. */
   readonly goods: Amounts;
   /** Counted from 1. */
   readonly trip: number;
   readonly trips: number;
 }
 
-/** The trip a job is on, or undefined once everything is at the site. */
-export function loadOf(job: Job): Load | undefined {
-  if (missing(job) <= 0) return undefined;
-  const from = job.delivered;
-  const to = from + (job.carried || Math.min(CAPACITY, missing(job)));
-  const goods: Partial<Record<ResourceId, number>> = {};
-  let at = 0;
-  for (const [id, n] of entries(job.paid)) {
-    const part = Math.min(at + n, to) - Math.max(at, from);
-    if (part > 0) goods[id] = part;
-    at += n;
+/** What a bot takes along from here on until its backpack is full, and what stays behind. */
+function fill(sources: readonly Source[], room: number): { taken: Source[]; rest: Source[] } {
+  const taken: Source[] = [];
+  const rest: Source[] = [];
+  for (const source of sources) {
+    const amount = Math.min(room, source.amount);
+    room -= amount;
+    if (amount > 0) taken.push({ ...source, amount });
+    if (amount < source.amount) rest.push({ ...source, amount: source.amount - amount });
   }
-  return { goods, trip: Math.floor(from / CAPACITY) + 1, trips: tripsFor(job.paid) };
+  return { taken, rest };
+}
+
+const goodsOf = (sources: readonly Source[]): Amounts =>
+  sumAmounts(...sources.map((s) => ({ [s.resource]: s.amount })));
+
+const roomIn = ({ carried }: Job): number => Math.max(0, CAPACITY - totalOf(carried));
+
+/** The trip a job is on, or undefined if there is nothing left to bring. */
+export function loadOf(job: Job): Load | undefined {
+  const left = totalOf(job.carried) + totalOf(goodsOf(job.sources));
+  if (left === 0) return undefined;
+  const done = Math.floor(totalOf(job.delivered) / CAPACITY);
+  return {
+    goods: sumAmounts(job.carried, goodsOf(fill(job.sources, roomIn(job)).taken)),
+    trip: done + 1, trips: done + Math.ceil(left / CAPACITY),
+  };
 }
 
 /** How often a bot has to walk for this. */
-export const tripsFor = (paid: Amounts): number => Math.ceil(total(paid) / CAPACITY);
+export const tripsFor = (paid: Amounts): number => Math.ceil(totalOf(paid) / CAPACITY);
 
 export type Stage = 'fetching' | 'bringing' | 'working';
 
+/** A bot goes on from source to source until its backpack is full or nothing is left to fetch. */
 export const stageOf = (job: Job): Stage =>
-  missing(job) <= 0 ? 'working' : job.carried > 0 ? 'bringing' : 'fetching';
-
-/**
- * The yard to load at: the nearest to the site that keeps these goods, else the nearest of all. One
- * that no claimed path joins to the site does not count (D39).
- */
-export function yardFor(state: SimState, job: Job): Axial {
-  const site = jobSite(state, job, []);
-  const good = entries(loadOf(job)?.goods ?? {})[0]?.[0];
-  const steps = haulSteps(state.map, site);
-  const banks = state.structures.filter((s) => isBank(s) && steps.has(hexKey(s.hex)));
-  const keeps = banks.filter((s) => s.stores === good);
-  const [nearest] = (keeps.length > 0 ? keeps : banks)
-    .sort((a, b) => distance(a.hex, site) - distance(b.hex, site) || a.id - b.id);
-  return nearest?.hex ?? site;
-}
+  job.sources.length > 0 && roomIn(job) > 0 ? 'fetching' : entries(job.carried).length > 0 ? 'bringing' : 'working';
 
 /** Where the bot has to be for the next thing it does. */
 export const goalOf = (state: SimState, job: Job): Axial =>
-  stageOf(job) === 'fetching' ? yardFor(state, job) : jobSite(state, job, []);
+  (stageOf(job) === 'fetching' ? structureById(state, job.sources[0]!.from!)?.hex : undefined) ?? jobSite(state, job, []);
 
-/** Fills the backpack at a yard, or empties it at the site. */
-export const handleLoad = (job: Job): Job =>
-  job.carried > 0
-    ? { ...job, carried: 0, delivered: job.delivered + job.carried }
-    : { ...job, carried: Math.min(CAPACITY, missing(job)) };
+/** Fills the backpack at the next source, or empties it at the site. */
+export function handleLoad(job: Job): Job {
+  if (stageOf(job) !== 'fetching') return { ...job, carried: {}, delivered: sumAmounts(job.delivered, job.carried) };
+  const { from } = job.sources[0]!;
+  const { taken, rest } = fill(job.sources.filter((s) => s.from === from), roomIn(job));
+  return {
+    ...job, carried: sumAmounts(job.carried, goodsOf(taken)), sources: [...rest, ...job.sources.filter((s) => s.from !== from)],
+  };
+}
+
+/** Whether the backpack holds something that belongs to no job, and one more load does not fit. */
+export const isPackFull = (cargo: Amounts, more: Amounts): boolean => totalOf(cargo) + totalOf(more) > CAPACITY;

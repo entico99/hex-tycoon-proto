@@ -1,3 +1,5 @@
+import type { Amounts } from './resources.ts';
+
 export interface TerrainDef {
   readonly id: string;
   readonly label: string;
@@ -15,6 +17,8 @@ export interface TerrainDef {
   readonly noCorridor?: true;
   /** Bots never build here or carry goods across, claimed or not (D39). */
   readonly noHauling?: true;
+  /** Whole units that a bot gathers here by hand in one job, at most a backpack (D45). It never runs out. */
+  readonly byHand?: Amounts;
   /** Only where it touches land can it be seen and claimed. What lies further out stays in the fog (D34). */
   readonly shoreOnly?: true;
 }
@@ -28,7 +32,7 @@ export const TERRAINS = [
   },
   { id: 'rock', label: 'Basalt Rock', code: 'r', share: 12, stepTicks: 9, claimPercent: 80 },
   { id: 'ash', label: 'Ash Flat', code: 'a', share: 55, stepTicks: 4, claimPercent: 100 },
-  { id: 'scrap', label: 'Scrap Field', code: 's', share: 25, stepTicks: 6, claimPercent: 150 },
+  { id: 'scrap', label: 'Scrap Field', code: 's', share: 25, stepTicks: 6, claimPercent: 150, byHand: { scrap: 20 } },
 ] as const satisfies readonly TerrainDef[];
 
 export type TerrainId = (typeof TERRAINS)[number]['id'];

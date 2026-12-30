@@ -75,7 +75,7 @@ test('beside a building on order, the bays join in the tick that it stands', () 
 });
 
 test('an unlinked pair stays unlinked, whatever is built, turned or moved next to it', () => {
-  let s = play(turned(base(['yard', YARD, { scrap: 100 }], ['extractor', EAST], ['smelter', HOME]), 3, 0), order(2, 3));
+  let s = play(turned(base(['yard', YARD, { scrap: 100, metal: 5 }], ['extractor', EAST], ['smelter', HOME]), 3, 0), order(2, 3));
   s = play(s, { type: 'unlink', corridor: s.corridors[0]!.id }, { type: 'rotate', structure: 3, facing: 1 }, { type: 'rotate', structure: 3, facing: 0 });
   s = settle(play(s, build('processor', WEST), { type: 'relocate', structure: 1, hex: NEAR }));
   expect(s.corridors).toEqual([]);

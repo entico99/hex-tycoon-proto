@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, claimEu, claimFrontier, createInitialState, DEPOSIT_LIMITS, DEPOSITS, depositAt,
+  applyCommand, claimEu, claimFrontier, DEPOSIT_LIMITS, DEPOSITS, depositAt,
   distance, distanceBudget, equals, euOf, EXPANSION, funds, hexesOf, isClaimed, isSeen,
   landFactor, neighbors, ORIGIN, purseOf, quoteJob, reveal, structureDef, settle as settleEu, strainOf, survey,
   terrainAt, TERRAINS, UNIT, UNREADABLE_SIGNAL, volumeFactor,
@@ -8,10 +8,10 @@ import {
 import type {
   Amounts, Axial, ExpansionConfig, GameMap, Purse, SimState, TerrainId,
 } from '../src/index.ts';
-import { banked, base, ownAll, play, reasonFor, run, settle } from './helpers.ts';
+import { banked, base, ownAll, play, reasonFor, run, settle, opened } from './helpers.ts';
 
 const SEEDS = [0, 1, 7, 42, 12345, 0xffffffff];
-const start = (seed = 7) => createInitialState(seed).map;
+const start = (seed = 7) => opened(seed).map;
 const east = (q: number): Axial => ({ q, r: 0 });
 
 /** The same map with one terrain everywhere, so that only distance and exploring matter. */
@@ -27,7 +27,7 @@ const flatMap = (id: TerrainId): GameMap => {
 };
 
 const flat = (id: TerrainId = 'ash', claims = 0): SimState => ({
-  ...createInitialState(7), map: flatMap(id), expansion: { claims, bankedEu: 0 },
+  ...opened(7), map: flatMap(id), expansion: { claims, bankedEu: 0 },
 });
 
 /** Prices without a reserve, so that every unit counts. */
@@ -93,7 +93,7 @@ test('land: the terrain scales the price, and a deposit scales it on top', () =>
   }
   const { hex, map } = gated();
   const plain = terrainAt(map, hex)!.claimPercent;
-  expect(landFactor({ ...createInitialState(7), map }, hex)).toBe((plain * DEPOSITS[0].claimPercent) / 100);
+  expect(landFactor({ ...opened(7), map }, hex)).toBe((plain * DEPOSITS[0].claimPercent) / 100);
 });
 
 // Settlement with goods, for when EXPANSION.storagePays is on (TBD 1)
@@ -256,7 +256,7 @@ test('an unreadable signal gives nothing away and cannot be claimed', () => {
 
 test('a technology resolves signals only through a signal job, to what was always there', () => {
   const { map, hex } = gated();
-  const before: SimState = ownAll({ ...createInitialState(7), map: reveal(map, hex, 1, []) });
+  const before: SimState = ownAll({ ...opened(7), map: reveal(map, hex, 1, []) });
   const signal = { type: 'signal', hex } as const;
   // The refusal says no more than the panel does.
   expect(reasonFor(before, signal)).toBe(UNREADABLE_SIGNAL);

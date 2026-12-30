@@ -3,9 +3,15 @@ import {
   applyCommand, claimHex, createInitialState, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal,
   tick, UNIT,
 } from '../src/index.ts';
-import type { Amounts, Axial, ChannelId, Command, GameMap, ResourceId, SimState, StructureKind } from '../src/index.ts';
+import type { Amounts, Axial, ChannelId, Command, GameMap, MapConfig, ResourceId, SimState, StructureKind } from '../src/index.ts';
 
 export const SEED = 7;
+
+/** A new region after its first steps: a yard with 60 Scrap stands. Until D45 every game began like this. */
+export function opened(seed: number, config?: MapConfig): SimState {
+  const start = createInitialState(seed, config);
+  return { ...start, nextId: 2, structures: [newStructure(1, 'yard', { q: 0, r: -1 }, { scrap: 60 })] };
+}
 
 export function run(state: SimState, ticks: number, seed: number = SEED): SimState {
   for (let i = 0; i < ticks; i++) state = tick(state, FIXED_STEP_MS, seed);
@@ -94,7 +100,7 @@ export function settle(state: SimState, seed: number = SEED): SimState {
 
 /** The opening on an island: rings of terrain around the start by distance, and ash beyond. */
 export function island(rings: Readonly<Record<number, string>>): SimState {
-  const s = base(['yard', { q: 0, r: -1 }, { scrap: 200 }]);
+  const s = base(['yard', { q: 0, r: -1 }, { scrap: 200, metal: 20 }]);
   let map: GameMap = {
     ...s.map,
     chunks: s.map.chunks.map((c) => ({

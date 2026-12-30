@@ -73,6 +73,8 @@ After the follow-ups:
 - [x] Free links, and bays of buildings side by side that join without the robot (D41)
 - [x] Longer corridors as pieces on the hex grid, one IN and one OUT each (D42)
 - [x] Building without power is always allowed, and a Crystal Focus has a ring of its own (D43)
+- [x] Construction takes goods from allowed, reachable buildings, gathering by hand, and a start without a yard (D45)
+- [x] No free buildings: the Salvage Extractor and the Basic Waste Processor have a price (D46)
 
 Next, once Marcin says so: the research tree.
 
@@ -123,6 +125,7 @@ Still open, waiting for Marcin: what ends the slice (step 5), what pays for the 
 - Auto-connect for buildings that are moved, and for storage next to storage (D36)
 - What research does with stored waste (D32), and hauling and backpack research (D31)
 - Haul and dispatch queues for the robot (D31)
+- Phase B of build pickup: buildings with a vendor role, and logistics networks (D45)
 - Drilling for water
 - Exploring and claiming water off the shore, as a researched unlock (D34)
 - Bridged or floating corridors across water, as a researched unlock (D34). Bridges also let the robot haul across water (D39)

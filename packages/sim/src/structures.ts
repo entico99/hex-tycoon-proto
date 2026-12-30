@@ -18,13 +18,25 @@ export interface Slot {
   readonly blocksRemoval?: boolean;
 }
 
+/**
+ * What a building is to robots that fetch goods for construction (D45), in the order they prefer.
+ * `storage`: everything it holds. `buffer`: a machine that gives only what it has made, never its
+ * input. Without a role nothing is ever fetched there.
+ */
+export const PICKUP_ROLES = ['storage', 'buffer'] as const;
+export type PickupRole = (typeof PICKUP_ROLES)[number];
+
+/** How the player set the switch of a type of building (D45). Anything not set is `allow`. */
+export const PICKUP_MODES = ['allow', 'block'] as const;
+export type PickupMode = (typeof PICKUP_MODES)[number];
+
 /** Which way goods pass a side of a building. */
 export type PortWay = 'in' | 'out';
 
 export interface StructureDef {
   readonly id: string;
   readonly label: string;
-  /** Whole units, paid from storage when it is ordered. */
+  /** Whole units, set aside at their sources when it is ordered (D45). No building is free (D46). */
   readonly cost: Amounts;
   /** Job ticks to build it, before tools. */
   readonly buildTicks: number;
@@ -53,8 +65,9 @@ export interface StructureDef {
   readonly singleOut?: boolean;
   /** Ids of the only buildings that auto-connect lets give to this one (D36). Left out if any may. */
   readonly autoFrom?: readonly string[];
-  /** What it holds can be spent on building. */
+  /** Storage: it is where goods are given back, and the stock bar counts what it holds. */
   readonly bank?: boolean;
+  readonly pickup?: PickupRole;
   /** Corridors fill it with one good only: the first to arrive, or the player's choice (D23). */
   readonly singleItem?: boolean;
   /**
@@ -81,13 +94,14 @@ export const STRUCTURES = [
   {
     id: 'extractor',
     label: 'Salvage Extractor',
-    cost: {}, // free, and the core powers the first fields, so a game can restart from nothing (D40)
+    cost: { scrap: 20 }, // one trip of gathering by hand, so a base can always start again (D46)
     buildTicks: 20,
     terrain: ['scrap'],
     slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { scrap: 2000 } },
     power: { uses: 1000 },
     singleOut: true,
+    pickup: 'buffer',
   },
   {
     id: 'smelter',
@@ -106,6 +120,7 @@ export const STRUCTURES = [
     sides: HALVES,
     power: { uses: 1500 },
     ecology: -600,
+    pickup: 'buffer',
   },
   {
     id: 'yard',
@@ -117,6 +132,7 @@ export const STRUCTURES = [
       { resource: 'metal', capacity: 200, accepts: true, offers: true },
     ],
     bank: true,
+    pickup: 'storage',
     singleItem: true,
   },
   {
@@ -130,13 +146,14 @@ export const STRUCTURES = [
       blocksRemoval: channel === 'waste',
     })),
     bank: true,
+    pickup: 'storage',
     storageSlots: HUB_SLOTS,
   },
   {
-    // Free, and it must stay slow (D10). Without power waste still clears by absorption (D11).
+    // It must stay slow (D10). Without it, or without power, waste still clears by absorption (D11).
     id: 'processor',
     label: 'Basic Waste Processor',
-    cost: {},
+    cost: { metal: 5 },
     buildTicks: 30,
     slots: [
       {
@@ -206,6 +223,7 @@ export const STRUCTURES = [
     recipe: { consumes: { slag: 500, water: 1000 }, produces: { scrap: 250 } },
     sides: HALVES,
     power: { uses: 1000 },
+    pickup: 'buffer',
   },
   {
     id: 'wetland',

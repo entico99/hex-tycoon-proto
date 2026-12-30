@@ -1,10 +1,11 @@
-import { applyCommand, buildingAt, createInitialState, tick, UNIT, type Command, type SimState } from '@hex/sim';
+import { applyCommand, buildingAt, tick, UNIT, type Command, type SimState } from '@hex/sim';
 import { expect, test } from 'vitest';
+import { opened } from '../../../packages/sim/test/helpers.ts';
 import { describeHover } from '../src/hover.ts';
 import { buildItems, describePanel, moveGhost, NO_FOCUS, placeMode, rotateAt, tapMode, type Mode } from '../src/panel.ts';
 
 const SEED = 7;
-const START = createInitialState(SEED);
+const START = opened(SEED);
 const [HOME, FIELD, YARD] = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: -1 }];
 
 function order(state: SimState, command: Command): SimState {
@@ -55,6 +56,16 @@ test('a ghost from the build bar has no Build button, which the mouse could not 
   expect(labels(placeMode(START, 'smelter', HOME, false))[0]).toBe('Build');
 });
 
+test('a ghost from the build bar shows where its goods come from, and what a switch leaves out', () => {
+  const mode = { ...placeMode(START, 'extractor', FIELD, false), follows: true as const };
+  const about = (state: SimState) => describePanel(state, { ...NO_FOCUS, mode }).view!.lines;
+  expect(about(START)).toContain('Takes 20 Scrap from Storage Yard (0,-1).');
+  const off = order(START, { type: 'pickup', kind: 'yard', mode: 'block' });
+  const refusal = 'Costs 20 Scrap. Missing: 20 Scrap. Not used: 60 Scrap in Storage Yard (build pickup is off)';
+  expect(about(off)).toContain(`${refusal}.`);
+  expect(describeHover(off, mode, FIELD)).toEqual({ refused: true, tooltip: { title: 'Not here', lines: [refusal] } });
+});
+
 test('once the player turned the ghost, it keeps its rotation on the way', () => {
   const mode = { ...placeMode(START, 'smelter', HOME, false), follows: true as const };
   const turned = rotateAt(START, mode, null, -1);
@@ -76,6 +87,6 @@ test('the rotate key turns the building under the mouse both ways, and leaves th
 test('the build bar has a key for every building, and says what is still locked', () => {
   const items = buildItems(START, null);
   expect(items.every((i) => i.key !== '')).toBe(true);
-  expect(items[0]).toMatchObject({ key: '1', label: 'Salvage Extractor', detail: 'Free', enabled: true });
+  expect(items[0]).toMatchObject({ key: '1', label: 'Salvage Extractor', detail: '20 Scrap', enabled: true });
   expect(items.find((i) => i.id === 'focus')).toMatchObject({ enabled: false, detail: 'Needs Power Network: claim 5 more hexes' });
 });
