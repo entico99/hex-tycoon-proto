@@ -322,6 +322,7 @@ Marcin decided this on 2026-12-30.
 - These trips lift no fog, and neither does the walk to a claim. A finished claim still shows its border (D20).
 - If no claimed land joins the site to storage, the order is refused with "No claimed path" and costs nothing. A job that is already in the queue shows the same words, stays paid, holds up nothing and starts by itself once claims make a way. It can be cancelled for a full refund.
 - Scouting and re-scanning go straight there over any ground, as before. A claim goes over claimed hexes, water too, and then onto the new hex.
+- Land that only a claimed strip of water joins to the rest can be claimed, but not built on until bridges are unlocked (Marcin, 2026-12-30). In 40 of 200 regions tested there is a little such land: at most 14 hexes, never within 6 hexes of the start.
 - After such a trip the robot may stand outside. For its next job it first goes back to its land by the short way, without lifting fog. From there on it stays on claimed land.
 - `JOB_TRAVEL` in `fleet.ts` says how each job travels, and `noHauling` in `terrain.ts` which ground is closed to hauling.
 
@@ -392,10 +393,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 
 New ones go here, marked TBD, with two options and a recommendation. The option that is built stays until Marcin decides.
 
-**TBD 1. Building on land behind water.** Claiming a one-tile strip of water opens the land behind it (D34), but the robot may not carry goods across water (D39). In 40 of 200 regions tested, a little land (at most 14 hexes, never within 6 hexes of the start) can only be reached that way. It can be claimed, but nothing can be built there.
-
-- A) Keep it closed until a later bridge unlock. Built now, recommended: it follows Marcin's rule to the letter.
-- B) The robot may cross water once it is claimed, at the pace of rock. Corridors still may not.
+None at the moment.
 
 ## Parked for v2 and Phase 3
 

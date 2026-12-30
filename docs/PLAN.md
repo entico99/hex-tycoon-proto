@@ -91,7 +91,7 @@ Next, once Marcin says so: the research tree.
 - Haul and dispatch queues for the robot (D31)
 - Drilling for water
 - Exploring and claiming water off the shore, as a researched unlock (D34)
-- Bridged or floating corridors across water, as a researched unlock (D34)
+- Bridged or floating corridors across water, as a researched unlock (D34). Bridges also let the robot haul across water (D39)
 - Buildings on several hexes, in the distant future
 - Plain junction nodes: today only structures merge and split
 - More effects of ecology, beyond waste absorption
