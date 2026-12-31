@@ -311,3 +311,26 @@ test('18. a map full of pieces gives the same result twice and stays fast', () =
   expect((performance.now() - asked) / 100).toBeLessThan(10);
   expect(checkLine(s, linesOf(s)[0]!, [])).toBeUndefined();
 });
+
+test('a line laid for goods carries waste once a processor stands at its end, however it got there (D62)', () => {
+  // Laid as goods from a Grinder, and left open.
+  const open = settle(play(aimed(field(['smelter', h(0, 0), { slag: 20 }], ['yard', h(-4, 0), { scrap: 200, metal: 200 }]), 1, h(1, 0)), lay(1, row(h(1, 0), 2), null)));
+  expect(open.pieces.map((p) => p.channel)).toEqual(['solids', 'solids']);
+  // The processor comes later.
+  const built = settle(play(open, { type: 'build', kind: 'processor', hex: h(3, 0) }));
+  const processor = built.structures.find((s) => s.kind === 'processor')!.id;
+  expect(built.corridors).toMatchObject([{ from: 1, to: processor, channel: 'waste', pieces: { length: 2 } }]);
+  expect(built.pieces.every((p) => p.channel === 'waste')).toBe(true);
+  expect(run(built, 50).corridors[0]!.flow).toBeGreaterThan(0);
+
+  // Or the line goes on to one that stands there.
+  const stands = settle(play(open, { type: 'build', kind: 'processor', hex: h(4, 0) }));
+  const joined = settle(play(stands, lay(piece(stands, h(2, 0)).id, [h(3, 0)], h(4, 0))));
+  expect(joined.corridors).toMatchObject([{ from: 1, channel: 'waste', pieces: { length: 3 } }]);
+});
+
+test('a line keeps its cargo where the other end takes both, and where it fits already (D62)', () => {
+  const start = aimed(field(['smelter', h(0, 0)], ['hub', h(2, 0)]), 1, h(1, 0));
+  expect(settle(play(start, lay(1, [h(1, 0)], h(2, 0)))).corridors).toMatchObject([{ channel: 'solids' }]);
+  expect(settle(play(start, lay(1, [h(1, 0)], h(2, 0), 'waste'))).corridors).toMatchObject([{ channel: 'waste' }]);
+});

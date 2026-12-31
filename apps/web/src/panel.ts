@@ -921,7 +921,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
       ...describeShare(state, structure));
   }
   lines.push(...describePower(state, structure));
-  if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
+  if (venting) lines.push(`⚠ Venting: ${wasteJam(state, id)}. It clears slowly by itself.`);
   if (structure.cutOff) {
     lines.push('⚠ A corridor here did not fit the rules any more and was cut. Link it again if you need it.');
     actions.command('Hide the warning', { type: 'dismiss', structure: id });
@@ -1037,8 +1037,13 @@ function offerUpgrade(state: SimState, corridor: Corridor, name: string, actions
 export const isJoined = (state: SimState, { pieces }: Line): boolean =>
   state.corridors.some((c) => c.pieces.includes(pieces[0]!.id));
 
+/** Why the waste of a building backs up: nothing takes it away, or what does cannot keep up. */
+export const wasteJam = (state: SimState, id: number): string =>
+  (state.corridors.some((c) => c.from === id && c.channel === 'waste')
+    ? 'waste is backing up faster than its corridor takes it' : 'waste is backing up, because no corridor takes it away');
+
 /** Lines of pieces that touch a building but carry nothing yet, and why. */
-const describeOpenLines = (state: SimState, id: number): string[] =>
+export const describeOpenLines = (state: SimState, id: number): string[] =>
   linesOf(state).filter((l) => (l.from === id || l.to === id) && !isJoined(state, l)).map((l) =>
     `${l.from === id ? '→' : '←'} Unfinished corridor, ${count(l.pieces.length, 'piece')}. ${lineProblem(state, l) ?? ''}.`);
 

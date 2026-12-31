@@ -107,3 +107,14 @@ test('a remembered tooltip is the same as a new one, also after a game step or i
   }
   expect(remembered(START, null, HOME)).toBe(remembered(START, null, HOME));
 });
+
+test('a Grinder with a waste jam says that nothing takes its waste away, and names the corridor that is not finished', () => {
+  const placed = lit(run(order(START, { type: 'place', kind: 'smelter', hex: HOME, facing: outTo(0), connect: false }), 300));
+  const jam = { ...placed, structures: placed.structures.map((s) => (s.kind === 'smelter' ? { ...s, venting: true } : s)) };
+  const id = jam.structures.find((s) => s.kind === 'smelter')!.id;
+  expect(lines(jam)).toContain('⚠ Venting: waste is backing up, because no corridor takes it away');
+  const open = { ...jam, pieces: [{ id: 900, hex: FIELD, in: 3, out: 0, channel: 'solids' as const, tier: 0 }] };
+  expect(lines(open)!.some((l) => l.startsWith('→ Unfinished corridor, 1 piece.'))).toBe(true);
+  const slow = { ...jam, corridors: [{ id: 901, from: id, to: 1, channel: 'waste' as const, pieces: [], tier: 0, flow: 0, status: 'limited' as const }] };
+  expect(lines(slow)).toContain('⚠ Venting: waste is backing up faster than its corridor takes it');
+});

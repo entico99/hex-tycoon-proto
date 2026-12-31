@@ -5,7 +5,7 @@ import {
 } from '@hex/sim';
 import type { TooltipView } from '@hex/ui';
 import {
-  asPlanned, cargoLabel, describeFlow, describeSource, describeWork, isJoined, jobLabel, jobStatus, structureName, tapMode, turnSummary, type Mode,
+  asPlanned, cargoLabel, describeFlow, describeOpenLines, describeSource, describeWork, isJoined, jobLabel, jobStatus, structureName, tapMode, turnSummary, wasteJam, type Mode,
 } from './panel.ts';
 
 /** A tooltip stays short. The panel tells the rest. */
@@ -27,7 +27,8 @@ function describeBuilding(state: SimState, structure: Structure): string[] {
   return [
     ...(work ? [work] : []),
     ...(status !== 'packed' && status !== 'short-power' && isThrottled(structure) && report ? [`⚠ Power shortage: its grid gives ${Math.floor(report.efficiency / 10)}%`] : []),
-    ...(venting ? ['⚠ Waste is backing up'] : []),
+    ...(venting ? [`⚠ Venting: ${wasteJam(state, id)}`] : []),
+    ...describeOpenLines(state, id).slice(0, 1),
     ...(cutOff ? ['⚠ A corridor was cut here'] : []),
     ...stockLine(structure),
     ...(venting ? clearances(state, structure).slice(0, 1).map(({ resource }) => `${resourceDef(resource).label} must leave before it can be removed`) : []),

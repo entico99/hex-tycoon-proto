@@ -5,10 +5,10 @@ import { credit, isBank } from './economy.ts';
 import type { ChannelId } from './channels.ts';
 import { add, distance, equals, type Axial } from './hex.ts';
 import {
-  blockedByReserve, blockedByWaste, cancelJob, checkLine, checkSides, corridorName, cutByTurn, isCovered, joinUp, linesOf, mendSources, moveToFront, openJobs, orderedJobs, payForJob,
+  blockedByReserve, blockedByWaste, cancelJob, cargoBetween, checkLine, checkSides, corridorName, cutByTurn, isCovered, joinUp, linesOf, mendSources, moveToFront, openJobs, orderedJobs, payForJob,
   priceReason, pruneJobs, quoteJob, siteById, sumQuotes, turnTo, type Quote,
 } from './jobs.ts';
-import { hexAfter, oppositeSide, sideToward } from './lines.ts';
+import { hasBothEnds, hexAfter, oppositeSide, sideToward } from './lines.ts';
 import { addJob, checkAll, type JobOrder } from './orders.ts';
 import { canRotate, isStorage } from './ports.ts';
 import { sumAmounts, type ResourceId } from './resources.ts';
@@ -202,7 +202,9 @@ const HANDLERS: Handlers = {
     const jobs = staged ? openJobs(result.state) : orderedJobs(result.state);
     const line = linesOf(result.state, jobs).find((l) => l.pieces.some((p) => p.id === (hexes.length > 0 ? firstId : from)))!;
     const last = line.pieces.at(-1)!;
-    const reason = checkLine(result.state, line, jobs, end !== null);
+    // One that goes on from an open end takes what both ends handle, like one that is laid already.
+    const cargo = piece && hasBothEnds(line) ? cargoBetween(result.state, line, jobs) : line.channel;
+    const reason = checkLine(result.state, { ...line, channel: cargo }, jobs, end !== null);
     if (reason) return refuse(reason);
     return end && line.to === null && equals(hexAfter(last), end) ? refuse('Nothing there takes these goods in on that side') : result;
   },

@@ -213,6 +213,16 @@ function goodsReason(from: Keeps, to: Keeps, channel: ChannelId): string | undef
   return `This ${nameOf(site)} stores only ${resourceDef(good).label}`;
 }
 
+/**
+ * What a line between two buildings can carry: what it was laid for, or if they share none of that,
+ * the only other kind that they do share (D62).
+ */
+export function cargoBetween(state: SimState, line: JoinedLine, others: readonly Job[] = []): ChannelId {
+  const [from, to] = [siteById(state, line.from, others)!, siteById(state, line.to, others)!];
+  const kinds = [...new Set(sharedResources(from.kind, to.kind).map((r) => resourceDef(r).channel))];
+  return kinds.length === 1 ? kinds[0]! : line.channel;
+}
+
 /** Why a line with a building at both ends does not join them (D42). Then it stays open. */
 function joinReason(state: SimState, line: JoinedLine, others: readonly Job[]): string | undefined {
   const [from, to] = [siteById(state, line.from, others)!, siteById(state, line.to, others)!];
@@ -1011,7 +1021,15 @@ export function openBays(state: SimState): SimState {
 function joinLines(state: SimState): SimState {
   const old = state.corridors.filter((c) => c.pieces.length > 0);
   if (state.pieces.length === 0 && old.length === 0) return state;
-  const lines = linesOf(state).filter(hasBothEnds);
+  // Pieces laid before their other end stood there may be set to a cargo that it does not take.
+  const cargo = new Map<number, ChannelId>();
+  const lines = linesOf(state).filter(hasBothEnds).map((line): JoinedLine => {
+    const channel = cargoBetween(state, line);
+    if (channel === line.channel) return line;
+    for (const { id } of line.pieces) cargo.set(id, channel);
+    return { ...line, channel };
+  });
+  if (cargo.size > 0) state = { ...state, pieces: state.pieces.map((p) => (cargo.has(p.id) ? { ...p, channel: cargo.get(p.id)! } : p)) };
   const corridorOf = new Map(lines.map((line) => [line, old.find((c) =>
     c.from === line.from && c.to === line.to && c.channel === line.channel && line.pieces.some((p) => c.pieces.includes(p.id)))]));
   const refresh = (c: Corridor, { pieces }: Line): Corridor => {

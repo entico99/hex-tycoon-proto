@@ -662,6 +662,8 @@ Marcin's prompt of 2026-12-31, with two hulls and a sheet of ports. It goes furt
 - **Marks of states** stand near the top of the middle and never cover a wall: a green check while it works, an orange triangle with the share of speed in a shortage, a blue bolt without power, an olive square with a W for a waste jam, two bars while it is packed. The sheet has the orange triangle for a jam, too, but a shortage and a jam must be told apart (D38), so the jam has its own (Claude). Missing input and full output keep `…` and `■`.
 - A hull is painted again only when its key changes: the kind, the rotation and the ports that are active. The ids of the flowing corridors stand for the bits of the walls, which follow from them and the layout.
 - The collars of a building are drawn once for each combination of its six walls, and copied from then on.
+- **A laid corridor takes the cargo that both ends handle** (Claude). If it was laid for a kind that its two buildings do not share, and they share just one other, it switches to that. So a corridor from a Grinder that was laid open, as Goods, carries Waste once a Waste Processor stands at its end. Where both kinds fit, as at a Supply Depot, it keeps what it was laid for.
+- A building with a waste jam says whether nothing takes its waste away or its corridor is too slow, and names a corridor that is not finished.
 - An older save turns each Grinder and Extractor so that its corridors keep their sides.
 
 ## Rules and numbers
