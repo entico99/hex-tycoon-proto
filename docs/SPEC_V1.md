@@ -649,7 +649,7 @@ Marcin asked for it on 2026-12-31. It replaces the refusal of D33 for turning on
 
 Marcin's prompt of 2026-12-31, with two hulls and a sheet of ports. It goes further than D61. Points marked (Claude) are Claude's readings.
 
-- **Fixed ports.** Unturned, a Salvage Extractor gives out at the bottom only (south). A Grinder takes in at the top and the two walls beside it, and gives out at the bottom and the two beside that. All six are there from the start (Claude, TBD 2). A Recycler keeps its halves (D33), and a Basalt Extractor gives out on any side until it has a hull of its own (Claude).
+- **Fixed ports.** Unturned, a Salvage Extractor gives out at the bottom only (south). A Grinder takes in at the top and the two walls beside it, and gives out at the bottom and the two beside that. All six are there from the start, dim until a corridor uses them (Marcin, 2026-12-31). Research does not open ports. A Recycler keeps its halves (D33), and a Basalt Extractor gives out on any side until it has a hull of its own (Claude).
 - An Extractor is suggested with its way out toward a building that uses the goods, then toward storage, then toward free land (Claude).
 - **R turns clockwise**, as in the prompt. In the code `facing` still counts the other way, like `DIRECTIONS`.
 - **What a turn does shows at each wall:**
@@ -743,13 +743,6 @@ New ones go here, marked TBD, with two options and a recommendation. The option 
 - B) No joining. Each machine keeps its own line, and the six sides of the processor are the limit.
 
 B is what is built.
-
-**TBD 2. When do the extra ports of a Grinder open?** The prompt for D62 has a standard Grinder with 1 IN and 1 OUT, and up to 3 IN and 3 OUT. A Grinder gives out Components and Waste, and each OUT port serves one neighbour (D60).
-
-- A) All six ports are there from the start. A port is dim until a corridor uses it. *(Claude recommends)*
-- B) It starts with 1 IN and 2 OUT, one for Components and one for Waste. Research opens the third OUT and the other two IN.
-
-A is what is built.
 
 ## Parked for v2 and Phase 3
 
