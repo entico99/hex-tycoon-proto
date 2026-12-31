@@ -4,13 +4,15 @@ import type { ResourceId, StructureKind } from '@hex/sim';
 /**
  * Which file shows what. To add a picture, put a WebP or PNG with a transparent background in
  * `public/art/` and name it here instead of a null. Everything that is null is drawn as a shape.
- * Hexes on the map have a corner at the top, so a picture shows only the machine, without a hex below it.
+ * It should have about 1024 pixels for each side: at the closest zoom the edge of a hex is 200 pixels
+ * long, and twice that on a screen with double density.
+ * A picture of a building includes the hex it stands on, with a flat top like the hexes of the map (D57).
  */
 
 const file = (name: string): string => `art/${name}.webp`;
 
-/** Both sheets were cut at the same scale, so that the machines fit each other. */
-const MACHINE_SIZE = 1.78;
+/** With this size the hex on both pictures is 0.97 of a hex on the map. */
+const PICTURE_SIZE = 1.964;
 
 /** No channel has a picture yet. A tier is one more of these. */
 const NO_CHANNEL: Readonly<Record<ChannelShape, Sprite | null>> = {
@@ -25,17 +27,17 @@ export const ART: ArtManifest = {
     extractor: {
       tiers: [{
         base: {
-          src: file('extractor'), size: MACHINE_SIZE,
-          motion: { src: file('extractor-arm'), frames: 8, ticks: 2, box: [401 / 512, 113 / 512, 103 / 512, 192 / 512] },
+          src: file('extractor'), size: PICTURE_SIZE,
+          motion: { src: file('extractor-arm'), frames: 8, ticks: 2, box: [793 / 1024, 263 / 1024, 187 / 1024, 347 / 1024] },
         },
-        // A state gets a picture of its own like this: states: { no_power: { src: file('extractor-no-power'), size: MACHINE_SIZE } }
+        // A state gets a picture of its own like this: states: { no_power: { src: file('extractor-no-power'), size: PICTURE_SIZE } }
       }],
     },
     smelter: {
       tiers: [{
         base: {
-          src: file('grinder'), size: MACHINE_SIZE,
-          motion: { src: file('grinder-rollers'), frames: 6, ticks: 1, box: [196 / 512, 177 / 512, 120 / 512, 89 / 512] },
+          src: file('grinder'), size: PICTURE_SIZE,
+          motion: { src: file('grinder-rollers'), frames: 6, ticks: 1, box: [404 / 1024, 354 / 1024, 218 / 1024, 161 / 1024] },
         },
       }],
     },

@@ -19,7 +19,7 @@ test('every set of two, three or four sides is one shape and a turn', () => {
 
 test('a corridor piece looks the same whichever way goods go', () => {
   expect(channelPiece([4, 0])).toEqual(channelPiece([0, 4]));
-  expect(channelPiece([4, 0])).toEqual({ shape: 'bend', turns: 4 });
+  expect(channelPiece([4, 0])).toEqual({ shape: 'bend', turns: 2 });
 });
 
 test('the state of a picture names the worst problem', () => {

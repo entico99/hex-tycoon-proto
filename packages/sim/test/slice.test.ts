@@ -20,7 +20,7 @@ function fiveChannels(): { state: SimState; id: (site: Site | 'yard') => number 
     structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, scrap: 200 * UNIT, metal: 60 * UNIT } })),
   };
   const kinds: Partial<Record<Site, StructureKind>> = { second: 'extractor', bin: 'yard' };
-  // The Grinder takes in from the east, the Recycler from the west.
+  // The Grinder takes in from the south-east, the Recycler from the north-west.
   const facings: Partial<Record<Site, number>> = { smelter: 5, recycler: 2 };
   const sites = Object.keys(SITES) as Site[];
   let state = settle(play(rich, ...sites.map((site) => (
