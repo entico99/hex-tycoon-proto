@@ -580,7 +580,7 @@ Marcin asked for this on 2026-12-31. It changes no game rule. Points marked (Cla
 - **Overview**: below zoom 0.7 buildings stay simple shapes (Claude).
 - **Closest zoom**: the edge of a hex is 200 pixels long there, as Marcin asked on 2026-12-31. Pictures are 1024 pixels wide, enough for screens with double density. Names, numbers and badges stop growing at zoom 3, so that they do not cover the art (Claude).
 - **States stay shared**: one picture for each building, with the same tints, badges and lenses over all of them. No state needs a picture of its own.
-- **Vector art** (Marcin, 2026-12-31): all pictures become SVG for now, for exact geometry and tiles that link. Done are the Salvage Extractor, the Grinder, the Vent Clamp and the Exploration Depot. They have no ground of their own, so that the machine can stand on any tile (Marcin). Rails end at the middle of the walls, and the light of D66 runs on them. Import takes off the ground and the drawn arrows, fits the ways in and out to the sides of an unturned building, and puts moving parts in files of their own (Claude). An SVG is drawn once for each size and look and then kept, like any picture.
+- **Vector art** (Marcin, 2026-12-31): all pictures become SVG for now, for exact geometry and tiles that link. The Vent Clamp and the Exploration Depot are Marcin's drawings. Claude drew everything else in their style, and Marcin reviewed it on 2026-12-31: a new Extractor (also used on Basalt Rock) and Grinder, an atom under a magnifying glass for the Research Studio, one container in the Storage Yard and three in the Supply Depot. Still drawn by code are the ground, water, vents, seams and marks of states. Buildings and tracks have no ground of their own, so that the machine can stand on any tile (Marcin). Rails end at the middle of the walls, only where a building has a way in or out, and the light of D66 runs on them. Import takes off the ground and the drawn arrows, fits the ways in and out to the sides of an unturned building, and puts moving parts in files of their own (Claude). An SVG is drawn once for each size and look and then kept, like any picture.
 - **A source under its tap is not drawn**, because the picture of the tap shows it (Claude). A building without a recipe, such as a depot, never counts as paused (Claude).
 - **Lenses** mute every picture alike, so that their colours and the badges stand out. Badges, numbers and names are always above the art. The robot is above buildings, because pictures fill their hex (Claude).
 
@@ -697,9 +697,9 @@ Marcin's prompt of 2026-12-31, with a sheet of tracks and a sheet of mites. It r
 - **Pace** (Claude): 1.85 seconds for each hex on a Haul, 1.7 on a Belt, 1.5 on a Trunk.
 - **Drought**: no mite sets out, and those on the way walk on until the track is empty.
 - **Jam**: if the far end takes nothing for a second, the last two mites wait at the dock and the others go in. If it still takes a little, mites keep coming, one for each unit.
-- **Legs** go by the distance walked, so slow mites do not slide. A mite that waits stands on all legs. The four stances on the sheet are nearly alike, so the frames were made by moving the legs of the first one (Claude).
+- **Legs** go by the distance walked, so slow mites do not slide. A mite that waits stands on all legs. Three legs step while the other three push (Claude).
 - **Zoom**: mites from zoom 1 on, dots in the colour of the good from 0.7, and only lines in the overview. Mites off the screen are not drawn, and none are if the system asks for less motion.
-- **Tracks** cover their hex, for Solids and Waste. The colour of the status runs along the rack in the middle. All tiers share one picture (Claude).
+- **Tracks** lie on their hex from wall to wall, for Solids and Waste, and the ground shows beside them (D56). The colour of the status runs along the rack in the middle. All tiers share one picture (Claude).
 - **Water** has no carrier on the sheet, so its corridors keep the line and the light. **Buildings side by side** have no track between them, so there only the bays light up and move, as always (D62). Mites do not walk back empty (Claude).
 - Saves have version 26, for `moved`. No other result of the sim changes.
 
@@ -720,7 +720,7 @@ Marcin, 2026-12-31, after the first vector pictures: the icons that marked activ
 
 - **No icons on gates**, in use or not (Marcin). The rails and gates of the pictures show where goods go in and out.
 - **Any transfer still moves the bays, always** (D62). While goods pass, the rails at both ends of the link are tinted, amber out of a building and cyan into one, and a soft light runs along them the way the goods go. A rail at rest has no light (Claude).
-- **Buildings without a picture** get rails of the same kind, with a blue gate in and a brown one out, wherever they had a collar (Claude).
+- **Buildings without a picture** get rails of the same kind, with a blue gate in and a brown one out, wherever they had a collar (Claude). A Junction gets rails of this kind too, one for each corridor, because its ways depend on what is joined to it (Claude).
 - What a turn does still shows at each wall: green rails, a dashed box with a cross, a red wall. A side that the player forced keeps its bar, and in the overview a used side stays an arrow (Claude).
 
 ## Rules and numbers

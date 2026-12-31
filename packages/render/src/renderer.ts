@@ -1,7 +1,7 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals, hexKey,
   isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, resourceDef, structureDef, survey,
-  canRotate, FIXED_STEP_MS, hasPorts, jobSite, linkChanges, openJobs, portViews, siteById, totalOf,
+  canRotate, FIXED_STEP_MS, hasPorts, isRelay, jobSite, linkChanges, openJobs, portViews, siteById, totalOf,
   type AnyLink, type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type DepositDef, type Drift, type SimState, type Strain, type StructureKind,
   type Bend, type PortView, type PortWay, type Sides, type Structure, 
   RESOURCES, type ResourceId, type TerrainId,
@@ -1161,7 +1161,10 @@ export function createRenderer(
     ctx.setTransform(scale, 0, 0, scale, e, f);
   }
 
-  /** The rails of a building without a picture, to go under its shape. Pictures bring their own. */
+  /** Pictures bring their own rails, but not that of a Junction: which of its walls have one depends on its corridors. */
+  const needsRails = (kind: StructureKind, picture: unknown): boolean => !picture || isRelay(kind);
+
+  /** The rails of such a building, to go under its shape or picture. */
   function drawRails(views: readonly (PortView | null)[], center: Point) {
     stampWalls(center, views.map((view) => view && `rail ${view.way}`).map((key) => key ?? undefined), (side) => drawRail(views[side]!.way));
   }
@@ -1348,7 +1351,7 @@ export function createRenderer(
       const isOn = isShown(structure, lens);
       const picture = pictureOf(structure, artState(structure), detail);
       ctx.globalAlpha = isOn ? 1 : FADED;
-      if (!picture && detail && structureDef(structure.kind).slots.length > 0) drawRails(ports.views(current, structure.id), center);
+      if (needsRails(structure.kind, picture) && detail && structureDef(structure.kind).slots.length > 0) drawRails(ports.views(current, structure.id), center);
       if (picture) {
         drawSprite(picture.sprite, center, picture.look);
         if (!moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, 0);
@@ -1693,7 +1696,7 @@ export function createRenderer(
     ctx.fill();
     const picture = pictureOf(site, 'working', detail);
     const [views, old] = [after, state!].map((s) => portViews(s, id, openJobs(s).filter((j) => !j.staged)));
-    if (!picture && detail) drawRails(views!, center);
+    if (needsRails(site.kind, picture) && detail) drawRails(views!, center);
     if (picture) {
       drawSprite(picture.sprite, center, picture.look);
       drawMotion(picture.sprite, center, picture.look, 0);

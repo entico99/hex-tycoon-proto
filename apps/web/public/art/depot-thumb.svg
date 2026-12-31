@@ -45,6 +45,9 @@
         <g transform="rotate(180 125 125)"><polygon points="125.00,125.00 136.88,119.71 169.00,125.00" fill="#74f0e4" stroke="#121c20" stroke-width="1.1" stroke-linejoin="miter"/><polygon points="125.00,125.00 169.00,125.00 136.88,130.29" fill="#258691" stroke="#121c20" stroke-width="1.1" stroke-linejoin="miter"/></g>
         <g transform="rotate(240 125 125)"><polygon points="125.00,125.00 136.88,119.71 169.00,125.00" fill="#74f0e4" stroke="#121c20" stroke-width="1.1" stroke-linejoin="miter"/><polygon points="125.00,125.00 169.00,125.00 136.88,130.29" fill="#258691" stroke="#121c20" stroke-width="1.1" stroke-linejoin="miter"/></g>
         <g transform="rotate(300 125 125)"><polygon points="125.00,125.00 136.88,119.71 169.00,125.00" fill="#74f0e4" stroke="#121c20" stroke-width="1.1" stroke-linejoin="miter"/><polygon points="125.00,125.00 169.00,125.00 136.88,130.29" fill="#258691" stroke="#121c20" stroke-width="1.1" stroke-linejoin="miter"/></g>
+      <!-- A cap over the middle, because the file ended before it -->
+      <circle cx="125" cy="125" r="6" fill="#252d32" stroke="#4fd1c5" stroke-width="1.8"/>
+      <circle cx="125" cy="125" r="2.2" fill="#74f0e4"/>
       </g>
     </g>
   </g>
