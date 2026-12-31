@@ -75,7 +75,7 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
     ecology: neutralEcology(map),
     structures,
     pieces: [],
-    corridors: [],
+    corridors: [], unlinked: [],
     bots: Array.from({ length: FLEET.startingBots }, () => newBot(ORIGIN)),
     jobs: [],
     tooling: 0,

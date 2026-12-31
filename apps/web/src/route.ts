@@ -96,7 +96,8 @@ export function describeRoute(state: SimState, { mode, problem }: Route, hex: Ax
   return {
     tooltip: {
       title: `${site ? structureDef(site.kind).label : 'Corridor'} → ${nameAt(state, end)}`,
-      lines: [channel ? `${pieces}, ${cargoLabel(channel)}` : pieces, planning ? 'Let go to add it to the plan' : 'Let go to build it'],
+      // What goes on from an open end may still switch its cargo when it joins (D62).
+      lines: [channel && site ? `${pieces}, ${cargoLabel(channel)}` : pieces, planning ? 'Let go to add it to the plan' : 'Let go to build it'],
     },
     refused: false,
   };

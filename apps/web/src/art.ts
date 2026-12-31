@@ -11,7 +11,7 @@ import type { ResourceId, StructureKind } from '@hex/sim';
 
 const file = (name: string): string => `art/${name}.webp`;
 
-/** With this size the hex on both pictures is 0.97 of a hex on the map. */
+/** With this size the hex on both pictures is 0.97 of a hex on the map. It is exactly regular, so it fits however it is turned. */
 const PICTURE_SIZE = 1.964;
 
 /** No channel has a picture yet. A tier is one more of these. */
@@ -28,7 +28,7 @@ export const ART: ArtManifest = {
       tiers: [{
         base: {
           src: file('extractor'), size: PICTURE_SIZE,
-          motion: { src: file('extractor-arm'), frames: 8, ticks: 2, box: [793 / 1024, 263 / 1024, 187 / 1024, 347 / 1024] },
+          motion: { src: file('extractor-arm'), frames: 8, ticks: 2, box: [792 / 1024, 259 / 1024, 186 / 1024, 336 / 1024] },
         },
         // A state gets a picture of its own like this: states: { no_power: { src: file('extractor-no-power'), size: PICTURE_SIZE } }
       }],
@@ -37,7 +37,7 @@ export const ART: ArtManifest = {
       tiers: [{
         base: {
           src: file('grinder'), size: PICTURE_SIZE,
-          motion: { src: file('grinder-rollers'), frames: 6, ticks: 1, box: [404 / 1024, 354 / 1024, 218 / 1024, 161 / 1024] },
+          motion: { src: file('grinder-rollers'), frames: 6, ticks: 1, box: [403 / 1024, 346 / 1024, 219 / 1024, 157 / 1024] },
         },
       }],
     },

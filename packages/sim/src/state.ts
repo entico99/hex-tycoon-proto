@@ -194,6 +194,8 @@ export interface SimState {
   readonly pieces: readonly Piece[];
   /** In id order. */
   readonly corridors: readonly Corridor[];
+  /** Pairs of buildings side by side that the player unlinked, the lower id first. Turning one never links them again (D61). */
+  readonly unlinked: readonly (readonly [number, number])[];
   readonly bots: readonly Bot[];
   /** Jobs no bot has started, in order. */
   readonly jobs: readonly Job[];

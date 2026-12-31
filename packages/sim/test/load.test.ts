@@ -6,7 +6,7 @@ import {
   slotsTaken, sumAmounts, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Amounts, Axial, Command, ResourceId, SimState, StructureKind } from '../src/index.ts';
-import { base, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { base, ownAll, play, reasonFor, run, SEED, settle, units, inFrom } from './helpers.ts';
 
 // Load from and unload into any building that gives or takes the good (D55)
 
@@ -162,7 +162,7 @@ test('a save keeps a load, and version 22 goes on with its orders to unload', ()
   const before = JSON.parse(text).state as SimState;
   const { state, version } = deserialize(text);
   expect(version).toBe(SAVE_VERSION);
-  expect(state.structures).toEqual(before.structures.map((x) => ({ ...x, source: null })));
+  expect(state.structures).toEqual(before.structures.map((x) => ({ ...x, source: null, facing: x.kind === 'smelter' ? inFrom(x.facing) : x.kind === 'extractor' ? expect.any(Number) : x.facing })));
   expect(state.bots).toEqual(before.bots);
   expect(state.jobs).toEqual(before.jobs.map((j) => (j.type === 'unload' ? { ...j, amount: null } : j)));
   const done = settle(state);

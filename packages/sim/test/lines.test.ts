@@ -4,7 +4,7 @@ import {
   nextShape, openJobs, PIECE_SHAPES, pieceAt, serialize, shapeOf, survey, tick, turnBend, UNIT, portsOf,
 } from '../src/index.ts';
 import type { Axial, ChannelId, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, ownAll, play, reasonFor, run, SEED, settle, turned, units, researched } from './helpers.ts';
+import { banked, base, ownAll, play, reasonFor, run, SEED, settle, turned, units, researched, aimed, inFrom } from './helpers.ts';
 
 // Corridor pieces on the hex grid (D42)
 
@@ -155,7 +155,7 @@ test('an upgrade goes when its line opens', () => {
 });
 
 test('10. an Extractor that gives to a building already gets no second line', () => {
-  const s = play(field(['yard', h(0, -1)], ['extractor', h(0, 0)], ['yard', h(3, 0)]), { type: 'link', from: 2, to: 1 });
+  const s = aimed(play(field(['yard', h(0, -1)], ['extractor', h(0, 0)], ['yard', h(3, 0)]), { type: 'link', from: 2, to: 1 }), 2, h(1, 0));
   expect(reasonFor(s, lay(2, [h(1, 0), h(2, 0)], h(3, 0)))).toMatch(/gives to one building only/);
   expect(reasonFor(s, lay(2, [h(1, 0)], null))).toMatch(/gives to one building only/);
   // Laid piece by piece it stays open.
@@ -178,9 +178,16 @@ test('11. a yard for another good, a forced side and a wrong Grinder side are re
   expect(reasonFor(s, lay(1, [h(-2, 0)], null, 'waste'))).toBe('Storage Yard gives nothing of that kind');
 });
 
-test('a building at the end of a line is not turned or forced against it, and the reason names the line', () => {
+test('a line comes apart when the building at its end is turned away, joins again when it is turned back, and stops a forced side', () => {
   const s = settle(play(turned(field(['yard', h(-3, 0), { scrap: 100 }], ['smelter', h(0, 0)]), 2, 2), lay(1, row(h(-2, 0), 2), h(0, 0))));
-  expect(reasonFor(s, { type: 'rotate', structure: 2, facing: 5 })).toBe('Storage Yard (-3,0) → Grinder (0,0) would not fit its sides. Unlink it first');
+  // The player has laid it, so it goes only if the player agrees (Q2-B, D62).
+  const turn = { type: 'rotate', structure: 2, facing: inFrom(5) } as const;
+  expect(reasonFor(s, turn)).toBe('It would break Storage Yard (-3,0) → Grinder (0,0). Unlink it first');
+  const away = play(s, { ...turn, cut: true });
+  expect(away.corridors).toEqual([]);
+  // The pieces stay where they lie.
+  expect(away.pieces).toEqual(s.pieces);
+  expect(ends(play(away, { type: 'rotate', structure: 2, facing: inFrom(2) }))).toEqual([[1, 2]]);
   expect(reasonFor(s, { type: 'side', structure: 1, side: 0, way: 'in' })).toMatch(/would not fit its sides/);
   // Both ends use the very side that a piece lies at.
   const id = s.corridors[0]!.id;
@@ -303,4 +310,27 @@ test('18. a map full of pieces gives the same result twice and stays fast', () =
   for (let i = 0; i < 100; i++) applyCommand(s, build);
   expect((performance.now() - asked) / 100).toBeLessThan(10);
   expect(checkLine(s, linesOf(s)[0]!, [])).toBeUndefined();
+});
+
+test('a line laid for goods carries waste once a processor stands at its end, however it got there (D62)', () => {
+  // Laid as goods from a Grinder, and left open.
+  const open = settle(play(aimed(field(['smelter', h(0, 0), { slag: 20 }], ['yard', h(-4, 0), { scrap: 200, metal: 200 }]), 1, h(1, 0)), lay(1, row(h(1, 0), 2), null)));
+  expect(open.pieces.map((p) => p.channel)).toEqual(['solids', 'solids']);
+  // The processor comes later.
+  const built = settle(play(open, { type: 'build', kind: 'processor', hex: h(3, 0) }));
+  const processor = built.structures.find((s) => s.kind === 'processor')!.id;
+  expect(built.corridors).toMatchObject([{ from: 1, to: processor, channel: 'waste', pieces: { length: 2 } }]);
+  expect(built.pieces.every((p) => p.channel === 'waste')).toBe(true);
+  expect(run(built, 50).corridors[0]!.flow).toBeGreaterThan(0);
+
+  // Or the line goes on to one that stands there.
+  const stands = settle(play(open, { type: 'build', kind: 'processor', hex: h(4, 0) }));
+  const joined = settle(play(stands, lay(piece(stands, h(2, 0)).id, [h(3, 0)], h(4, 0))));
+  expect(joined.corridors).toMatchObject([{ from: 1, channel: 'waste', pieces: { length: 3 } }]);
+});
+
+test('a line keeps its cargo where the other end takes both, and where it fits already (D62)', () => {
+  const start = aimed(field(['smelter', h(0, 0)], ['hub', h(2, 0)]), 1, h(1, 0));
+  expect(settle(play(start, lay(1, [h(1, 0)], h(2, 0)))).corridors).toMatchObject([{ channel: 'solids' }]);
+  expect(settle(play(start, lay(1, [h(1, 0)], h(2, 0), 'waste'))).corridors).toMatchObject([{ channel: 'waste' }]);
 });

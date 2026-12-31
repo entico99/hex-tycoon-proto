@@ -1,12 +1,12 @@
 import {
-  absorptionAt, addJob, applyCommand, autoConnect, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, BACKPACK_SLOTS, HAND_GRIND, isHaulGround, ORIGIN, packBeside, slotsTaken, ECOLOGY, ecologyAt, entries,
+  absorptionAt, addJob, applyCommand, autoConnect, linkChanges, reconnect, cutByTurn, type FixedSides, type AnyLink, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, BACKPACK_SLOTS, HAND_GRIND, isHaulGround, ORIGIN, packBeside, slotsTaken, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
   amountOf, gives, homeFor, loadAmount, reservedAt, lacksRoom, leftOutNote, nextJob, packSlots, reliefFor, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
   isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   canResearch, RESEARCH, researchProgress, workDef, type TechId,
   makesOf, sourceAt, tapFor, terrainAt, type DepositDef,
   stacksOf, stageOf, sumAmounts, type Stack, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
-  type Amounts, type PortWay, type Sides, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
+  type Amounts, type PortWay, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type GridReport, type Job, type JobOrder, type ResourceId, type SimState, type Structure,
   lockOf, type StructureKind, type StructureStatus, type Bend, type Line, type Piece,
 } from '@hex/sim';
@@ -41,6 +41,8 @@ export type Mode =
       /** The player turned it, so it keeps its rotation on the way. */
       readonly turned?: true;
     }
+  /** A building that stands, shown as it would be turned. A click on it turns it, one elsewhere leaves it (D61). */
+  | { readonly type: 'turn'; readonly structure: number; readonly facing: number }
   /** The six sides of storage. A tap on the map leaves it. */
   | { readonly type: 'sides'; readonly structure: number }
   /** Stays on, so that several hexes can be claimed in a row. */
@@ -59,6 +61,8 @@ export interface Focus {
   /** The player is asked whether to start over. */
   readonly restart?: boolean;
 }
+
+type TurnMode = Extract<Mode, { type: 'turn' }>;
 
 export const NO_FOCUS: Focus = { hex: null, mode: null, jobs: false };
 
@@ -236,6 +240,10 @@ export function tapCommand(state: SimState, mode: Mode, hex: Axial, planning = f
   if (mode.type === 'stamp') return { type: 'stamp', blueprint: mode.blueprint, hex };
   if (mode.type === 'claim') return { type: 'claim', hex };
   if (mode.type === 'relocate') return { type: 'relocate', structure: mode.structure, hex };
+  if (mode.type === 'turn') {
+    const structure = structureById(state, mode.structure)!;
+    return equals(structure.hex, hex) && structure.facing !== mode.facing ? turnOf(state, mode).command : undefined;
+  }
   return mode.type === 'link' ? tapLine(state, mode, hex, planning).command : undefined;
 }
 
@@ -244,7 +252,7 @@ export const plannedAt = (state: SimState, hex: Axial) =>
 
 /** Hexes where a tap would work in this mode, or would if there were enough to pay for it. */
 export function modeTargets(state: SimState, mode: Mode, planning = false): Axial[] {
-  if (mode.type === 'place' || mode.type === 'piece' || mode.type === 'sides') return [];
+  if (mode.type === 'place' || mode.type === 'piece' || mode.type === 'sides' || mode.type === 'turn') return [];
   if (mode.type === 'claim') return claimFrontier(state).map(({ hex }) => hex);
   const jobs = openJobs(state);
   const hexesFor = (type: Job['type']) =>
@@ -400,7 +408,7 @@ function describeYard({ id, kind, stores, stock }: Structure, actions: Actions):
   ];
 }
 
-const sideList = (sides: Sides, way: PortWay): string =>
+const sideList = (sides: FixedSides, way: PortWay): string =>
   sides.flatMap((s, i) => (s === way ? [SIDE_NAMES[i]!] : [])).join(', ');
 
 const WAY_LABEL: Readonly<Record<PortWay, string>> = { in: 'IN', out: 'OUT' };
@@ -418,17 +426,65 @@ function describeSides(state: SimState, { id, forced }: Structure, actions: Acti
   ];
 }
 
-/** The sides of a building that can be turned, with a button that turns it as its corridors allow. */
+/** By one side, clockwise as seen on the screen with 1 (D62). `facing` counts the other way. */
+const turned = (facing: number, way: 1 | -1): number => (facing + 6 - way) % 6;
+
+/** What a turn would do, as the order itself works it out, and the laid corridors that stop it until the player agrees (D62). */
+function turnOf(state: SimState, { structure: id, facing }: TurnMode) {
+  const command = { type: 'rotate', structure: id, facing } as const;
+  const result = applyCommand(state, { ...command, cut: true });
+  const after = result.ok ? result.state : state;
+  return { command, after, blocking: cutByTurn(state, after, id) };
+}
+
+/** How many corridors a turn keeps, adds and drops, in a few words. */
+export function turnSummary(state: SimState, mode: TurnMode): string {
+  const { kept, added, dropped } = linkChanges(state, turnOf(state, mode).after, mode.structure);
+  const parts = [[kept.length, 'stay'], [added.length, 'join'], [dropped.length, 'detach']] as const;
+  return parts.flatMap(([n, verb]) => (n > 0 ? [`${n} ${verb}${n === 1 ? (verb === 'detach' ? 'es' : 's') : ''}`] : [])).join(', ') || 'No corridors change';
+}
+
+/** The first step of turning a building that stands. Nothing happens before the player says so (D61). */
+const startTurn = ({ id, facing }: Structure, way: 1 | -1): TurnMode => ({ type: 'turn', structure: id, facing: turned(facing, way) });
+
+/** The sides of a building that can be turned, with a button that shows what a turn would do. */
 function describeRotation(state: SimState, structure: Structure, actions: Actions): string[] {
-  const { next, open } = turnsOf(state, structure, 1);
-  const blocker = next.result.ok ? undefined : next.result.reason;
-  const detail = !blocker ? 'Free' : open ? `Free. Skips a turn: ${blocker}` : blocker;
-  actions.add('Rotate', (open ?? next).command, open !== undefined, detail);
+  const mode = startTurn(structure, 1);
+  actions.add('Rotate', { type: 'mode', mode }, true, `Shows it first. ${turnSummary(state, mode)}`);
   return describeFixed(fixedSides(structure));
 }
 
-const describeFixed = (sides: Sides): string[] =>
-  [`Takes in: ${sideList(sides, 'in')}.`, `Gives out: ${sideList(sides, 'out')}.`];
+/** A building that is being turned: what stays, what joins and what is dropped (D61). */
+function describeTurning(state: SimState, mode: TurnMode, actions: Actions): string[] {
+  const structure = structureById(state, mode.structure)!;
+  const { command, after, blocking } = turnOf(state, mode);
+  const isSame = structure.facing === mode.facing;
+  if (blocking.length > 0) {
+    actions.add('Disconnect and turn', { ...command, cut: true }, true, `Free. The pieces stay. ${turnSummary(state, mode)}`);
+  } else actions.add('Turn it', command, !isSame, isSame ? 'It stands that way already' : `Free. ${turnSummary(state, mode)}`);
+  actions.add('Rotate', { type: 'mode', mode: { ...mode, facing: turned(mode.facing, 1) } }, true, 'Turns by one side');
+  const name = ({ from, to, channel, ...link }: AnyLink) => {
+    const isIn = to === mode.structure;
+    const pieces = 'pieces' in link ? link.pieces.length : 0;
+    return `${isIn ? '←' : '→'} ${structureName(state, isIn ? from : to)}, ${cargoLabel(channel)}${pieces > 0 ? `, ${count(pieces, 'piece')}` : ''}`;
+  };
+  const { kept, added, dropped } = linkChanges(state, after, mode.structure);
+  return [
+    blocking.length > 0
+      ? `Blocked by ${blocking.length === 1 ? 'a laid corridor' : `${blocking.length} laid corridors`}. Disconnect and turn, or press R to rotate on. Esc leaves it as it is.`
+      : 'Click the building to turn it like this. R rotates on, Esc or right click leaves it as it is.',
+    ...dropped.map((l) => `${blocking.some((c) => c.id === l.id) ? '⚠ Blocked by' : '✕ Detaches'} ${name(l)}`),
+    ...added.map((l) => `+ Joins ${name(l)}`),
+    ...kept.map((l) => `Stays ${name(l)}`),
+    // What is dropped is listed already.
+    ...reconnect(after, mode.structure).skipped.filter((s) => !dropped.some((l) => l.from === s.neighbor || l.to === s.neighbor)).map((s) => `Not connected: ${structureName(state, s.neighbor)}. ${s.reason}.`),
+    ...describeFixed(fixedSides({ ...structure, facing: mode.facing })),
+  ];
+}
+
+const describeFixed = (sides: FixedSides): string[] =>
+  ([['in', 'Takes in'], ['out', 'Gives out']] as const).flatMap(([way, verb]) =>
+    (sides.includes(way) ? [`${verb}: ${sideList(sides, way)}.`] : []));
 
 /** One button for each side. It steps from Auto to IN to OUT, and passes over what a corridor rules out. */
 function describeSideSettings(state: SimState, { id, forced }: Structure, actions: Actions): string[] {
@@ -865,7 +921,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
       ...describeShare(state, structure));
   }
   lines.push(...describePower(state, structure));
-  if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
+  if (venting) lines.push(`⚠ Venting: ${wasteJam(state, id)}. It clears slowly by itself.`);
   if (structure.cutOff) {
     lines.push('⚠ A corridor here did not fit the rules any more and was cut. Link it again if you need it.');
     actions.command('Hide the warning', { type: 'dismiss', structure: id });
@@ -981,8 +1037,13 @@ function offerUpgrade(state: SimState, corridor: Corridor, name: string, actions
 export const isJoined = (state: SimState, { pieces }: Line): boolean =>
   state.corridors.some((c) => c.pieces.includes(pieces[0]!.id));
 
+/** Why the waste of a building backs up: nothing takes it away, or what does cannot keep up. */
+export const wasteJam = (state: SimState, id: number): string =>
+  (state.corridors.some((c) => c.from === id && c.channel === 'waste')
+    ? 'waste is backing up faster than its corridor takes it' : 'waste is backing up, because no corridor takes it away');
+
 /** Lines of pieces that touch a building but carry nothing yet, and why. */
-const describeOpenLines = (state: SimState, id: number): string[] =>
+export const describeOpenLines = (state: SimState, id: number): string[] =>
   linesOf(state).filter((l) => (l.from === id || l.to === id) && !isJoined(state, l)).map((l) =>
     `${l.from === id ? '→' : '←'} Unfinished corridor, ${count(l.pieces.length, 'piece')}. ${lineProblem(state, l) ?? ''}.`);
 
@@ -1014,7 +1075,7 @@ function describePiece(state: SimState, piece: Piece, actions: Actions, planning
   }
   const reshape = (bend: Bend, cargo = channel) => ({ type: 'reshape', piece: id, in: bend.in, out: bend.out, channel: cargo }) as const;
   const effect = corridor ? 'Free. Breaks this corridor' : 'Free, at once';
-  actions.command('Rotate', reshape(turnBend(piece)), effect);
+  actions.command('Rotate', reshape(turnPiece(piece, 1)), effect);
   actions.command('Shape', reshape(nextShape(piece)), `${effect}. Next: ${shapeOf(nextShape(piece)).label}`);
   if (!corridor) actions.command(`Carries ${cargoLabel(channel)}`, reshape(piece, nextCargo(channel)), `Click for ${cargoLabel(nextCargo(channel))}`);
   actions.command('Remove this piece', { type: 'lift', pieces: [id] }, corridor ? 'Stops this flow' : 'At once');
@@ -1040,7 +1101,7 @@ function describeLaying(mode: PieceMode, actions: Actions, planning: boolean): s
   const { channel } = mode;
   actions.order(planning ? 'Add to the plan' : 'Build', layOrder(mode));
   const to = (change: Partial<PieceMode>): Intent => ({ type: 'mode', mode: { ...mode, ...change } });
-  actions.add('Rotate', to(turnBend(mode)), true, 'Turns by one side');
+  actions.add('Rotate', to({ ...mode, ...turnPiece(mode, 1) }), true, 'Turns by one side');
   actions.add('Shape', to(nextShape(mode)), true, `Next: ${shapeOf(nextShape(mode)).label}`);
   actions.add(`Carries ${cargoLabel(channel)}`, to({ channel: nextCargo(channel) }), true, `Click for ${cargoLabel(nextCargo(channel))}`);
   return [...describeBend(mode, channel), MOVE_HINT];
@@ -1087,29 +1148,22 @@ export const buildItems = (state: SimState, mode: Mode | null): BuildItem[] =>
     };
   });
 
-/** Turning a building that stands, by one side or on to the next one that its corridors allow. */
-function turnsOf(state: SimState, { id, facing }: Structure, way: 1 | -1) {
-  const turns = [1, 2, 3, 4, 5].map((by) => {
-    const command = { type: 'rotate', structure: id, facing: (facing + 6 + by * way) % 6 } as const;
-    return { command, result: applyCommand(state, command) };
-  });
-  return { next: turns[0]!, open: turns.find(({ result }) => result.ok) };
-}
+/** Clockwise on the screen with 1, like buildings. */
+const turnPiece = (bend: Bend, way: 1 | -1): Bend => (way === -1 ? turnBend(bend) : [1, 2, 3, 4, 5].reduce(turnBend, bend));
 
-const turnPiece = (bend: Bend, way: 1 | -1): Bend => (way === 1 ? turnBend(bend) : [1, 2, 3, 4, 5].reduce(turnBend, bend));
-
-/** What the rotate key does: it turns the ghost, or else the building or piece on a hex. */
+/** What the rotate key does: it turns the ghost, or shows the building on a hex turned, or turns the piece there. */
 export function rotateAt(state: SimState, mode: Mode | null, hex: Axial | null, way: 1 | -1): Tap {
   if (mode?.type === 'place') {
     if (!canRotate(mode.kind)) return { type: 'refused', reason: 'Turning it makes no difference' };
-    return { type: 'mode', mode: { ...mode, facing: (mode.facing + 6 + way) % 6, turned: true } };
+    return { type: 'mode', mode: { ...mode, facing: turned(mode.facing, way), turned: true } };
   }
   if (mode?.type === 'piece') return { type: 'mode', mode: { ...mode, ...turnPiece(mode, way) } };
+  if (mode?.type === 'turn') return { type: 'mode', mode: { ...mode, facing: turned(mode.facing, way) } };
   if (mode || !hex) return { type: 'none' };
   const structure = buildingAt(state, hex);
   if (structure) {
-    const { next, open } = turnsOf(state, structure, way);
-    return { type: 'command', command: (open ?? next).command };
+    return canRotate(structure.kind) ? { type: 'mode', mode: startTurn(structure, way) }
+      : { type: 'refused', reason: 'Turning it makes no difference' };
   }
   const piece = pieceAt(state, hex);
   if (!piece) return { type: 'none' };
@@ -1142,6 +1196,7 @@ export function shownState(state: SimState, { mode }: Focus, planning = false): 
     if (typeof added === 'string' || ('ok' in added && !added.ok)) return state;
     return { ...added.state, jobs: added.state.jobs.map((j) => (isNew(j) ? { ...j, staged: true } : j)) };
   }
+  if (mode?.type === 'turn') return turnOf(state, mode).after;
   if (mode?.type !== 'place') return state;
   const { preview } = connectionsOf(state, mode, planning);
   if (!preview) return state;
@@ -1195,7 +1250,7 @@ function describePlacing(state: SimState, mode: PlaceMode, actions: Actions, pla
   // On the way to a button the mouse would drag the ghost along, so a click on the map builds it.
   if (!mode.follows) actions.add(planning ? 'Add to the plan' : 'Build', command, result.ok, result.ok ? cost : result.reason);
   if (canRotate(kind)) {
-    actions.add('Rotate', { type: 'mode', mode: { ...mode, facing: (facing + 1) % 6, ...(mode.follows ? { turned: true } : {}) } }, true, 'Turns by one side');
+    actions.add('Rotate', { type: 'mode', mode: { ...mode, facing: turned(facing, 1), ...(mode.follows ? { turned: true } : {}) } }, true, 'Turns by one side');
   }
   if (structureDef(kind).slots.length > 0) {
     actions.add(`Auto-connect: ${connect ? 'on' : 'off'}`, { type: 'mode', mode: { ...mode, connect: !connect } }, true,
@@ -1241,6 +1296,10 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     if (type === 'piece') return buttonsFirst(panel('Place corridor piece', describeLaying(focus.mode, actions, planning)));
     const any = modeTargets(state, focus.mode, planning).length > 0;
     if (type === 'place') return buttonsFirst(panel(`Place ${structureDef(focus.mode.kind).label}`, describePlacing(state, focus.mode, actions, planning)));
+    if (type === 'turn') {
+      const { kind } = structureById(state, focus.mode.structure)!;
+      return buttonsFirst(panel(`Turn ${structureDef(kind).label}`, describeTurning(state, focus.mode, actions)));
+    }
     if (type === 'sides') {
       const storage = structureById(state, focus.mode.structure)!;
       return buttonsFirst(panel(`Sides of ${structureDef(storage.kind).label}`, describeSideSettings(state, storage, actions)));

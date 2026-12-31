@@ -4,7 +4,7 @@ import {
   structureById, structureDef, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, lit, play, run, settle, units, via, opened, seamed } from './helpers.ts';
+import { banked, base, link, lit, play, run, settle, units, via, opened, seamed, inFrom, outTo } from './helpers.ts';
 
 // The starter base and what it draws (D40)
 
@@ -30,7 +30,7 @@ const funded = (seed: number): SimState => {
 const starter = (seed: number): SimState => {
   const s = play(
     seamed(funded(seed), FIELD_3),
-    build('focus', FIELD_3), build('extractor', FIELD_1), build('smelter', HOME, 5), build('extractor', FIELD_2), build('processor', FREE), build('depot', OUTSIDE),
+    build('focus', FIELD_3), build('extractor', FIELD_1, outTo(3)), build('smelter', HOME, inFrom(5)), build('extractor', FIELD_2, outTo(2)), build('processor', FREE), build('depot', OUTSIDE),
   );
   const site = (hex: Axial) => s.jobs.flatMap((j) => (j.type === 'build' && equals(j.hex, hex) ? [j.id] : []))[0]!;
   // The depot stands outside the ring, 2 hexes from the Grinder, so one piece joins them (D42).
@@ -97,7 +97,7 @@ test('the first loop fits around the first vent, in reach of its clamp, with no 
     }
     let s: SimState = { ...fresh, bots: [{ ...fresh.bots[0]!, cargo: { scrap: 180 * UNIT } }], structures: [newStructure(500, 'hub', { q: 1, r: -3 }, { metal: 30 })], nextId: 501 };
     for (const [kind, hex, facing] of [
-      ['clamp', VENT], ['smelter', HOME, 5], ['extractor', FIELD_1], ['extractor', FIELD_2], ['processor', FREE], ['yard', WEST], ['depot', { q: -2, r: 0 }],
+      ['clamp', VENT], ['smelter', HOME, inFrom(5)], ['extractor', FIELD_1, outTo(3)], ['extractor', FIELD_2, outTo(2)], ['processor', FREE], ['yard', WEST], ['depot', { q: -2, r: 0 }],
     ] as [StructureKind, Axial, number?][]) s = settle(play(s, build(kind, hex, facing ?? 0)), seed);
     s = play(s, { type: 'link', from: at(s, WEST).id, to: at(s, { q: -2, r: 0 }).id });
     s = run(s, 60 * SECOND, seed);
@@ -138,7 +138,7 @@ test('from nothing: buildings out of reach stand still, and the first fields bri
   for (let i = 0; i < 4; i++) s = settle(play(s, { type: 'gather', hex: FIELD_3 }));
   for (let i = 0; i < 3; i++) s = settle(play(s, { type: 'grind', hex: HOME }));
   s = settle(play(seamed(s, HOME), build('focus', HOME)));
-  s = play(s, { type: 'build', kind: 'extractor', hex: FIELD_3 });
+  s = play(s, { type: 'build', kind: 'extractor', hex: FIELD_3, facing: outTo(3) });
   s = play(s, { type: 'link', from: s.nextId - 1, to: 1 });
   s = run(settle(s), 60 * SECOND);
   expect(units(s, 1, 'scrap')).toBeGreaterThan(30);

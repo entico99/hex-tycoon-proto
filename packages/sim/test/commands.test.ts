@@ -4,7 +4,7 @@ import {
   funds, hasHaulPath, hexesOf, isClaimed, isSeen, neighbors, reveal, structureById, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, lit, litBase, ownAll, play, reasonFor, run, SEED, settle, units, opened, researched } from './helpers.ts';
+import { banked, base, link, lit, litBase, ownAll, play, reasonFor, run, SEED, settle, units, opened, researched, inFrom, outTo } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -20,8 +20,8 @@ test('the whole loop from the first 60 Scrap: extract, grind, convert, spend to 
   // Build jobs pass their ids on, so corridors can be ordered before anything stands.
   let s = play(
     lit(opened(SEED)),
-    build('extractor', SCRAP), // 2
-    { type: 'build', kind: 'smelter', hex: HOME, facing: 0 }, // 3
+    { ...build('extractor', SCRAP), facing: outTo(3) }, // 2
+    { type: 'build', kind: 'smelter', hex: HOME, facing: inFrom(0) }, // 3
     { type: 'link', from: 2, to: 3 },
   );
   // The last 10 Scrap are too little for a depot. The robot gathers the rest by hand.
@@ -112,7 +112,7 @@ test('link: one channel, no duplicates, and no price', () => {
 
 test('undoing returns everything that was paid', () => {
   const start = researched(base(['yard', YARD, { scrap: 200 }], ['yard', HOME, { metal: 200 }]), 'logistic-channel');
-  const started = run(play(start, { ...build('smelter', FREE), facing: 3 }), 1);
+  const started = run(play(start, { ...build('smelter', FREE), facing: inFrom(3) }), 1);
   expect(funds(started).scrap).toBe(170 * UNIT);
   const job = started.bots[0]!.job!.id;
   expect(funds(play(started, { type: 'cancel', job }))).toEqual(funds(start));

@@ -5,7 +5,7 @@ import {
   structureDef, tick, ticksLeft, TOOL_TIERS, toolTicks, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, Job, SimState, StructureKind } from '../src/index.ts';
-import { base, link, lit, networked, ownAll, play, reasonFor, run, SEED, settle, turned, units, opened } from './helpers.ts';
+import { base, link, lit, networked, ownAll, play, reasonFor, run, SEED, settle, turned, units, opened, aimed, inFrom } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -190,7 +190,7 @@ test('a blueprint repeats a layout with its corridors, or nothing at all', () =>
   const site = turned(link(base(['yard', HOME, { scrap: 200 }], ['smelter', FREE]), 2, 1), 2, 3);
   const blueprint = captureBlueprint(site, HOME, 1);
   expect(blueprint).toEqual({
-    structures: [{ kind: 'yard', hex: HOME, facing: 0 }, { kind: 'smelter', hex: FREE, facing: 3 }],
+    structures: [{ kind: 'yard', hex: HOME, facing: 0 }, { kind: 'smelter', hex: FREE, facing: inFrom(3) }],
     pieces: [],
     links: [{ from: 1, to: 0, channel: 'solids' }],
   });
@@ -306,7 +306,7 @@ test('fleet: two bots never pull at the same corridor and building', () => {
 });
 
 test('a yard that waits for land to be moved to keeps working', () => {
-  const start = { ...link(lit(base(['yard', YARD, { scrap: 10 }], ['extractor', { q: 1, r: 0 }])), 2, 1), jobs: [] };
+  const start = { ...aimed(link(lit(base(['yard', YARD, { scrap: 10 }], ['extractor', { q: 1, r: 0 }])), 2, 1), 2, { q: 2, r: 0 }), jobs: [] };
   const far = { ...start, bots: [{ ...start.bots[0]!, hex: { q: 12, r: 12 } }] };
   const s = run(play(
     far, { type: 'claim', hex: { q: 2, r: 0 } }, { type: 'relocate', structure: 1, hex: { q: 2, r: 0 } },

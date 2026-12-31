@@ -3,7 +3,7 @@ import {
   buildingAt, createInitialState, distance, funds, haulReach, hexesOf, isClaimed, ORIGIN, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, networked, play, reasonFor, run, settle, units } from './helpers.ts';
+import { banked, base, networked, play, reasonFor, run, settle, units, outTo } from './helpers.ts';
 
 // No building is free, and still no base can get stuck (D46)
 
@@ -35,7 +35,7 @@ test('from nothing to a running Grinder and a Waste Processor on the first land,
     s = settle(play(s, build('clamp', VENT)), seed);
     for (const [kind, hex] of [['yard', YARD], ['extractor', FIELD]] as const) {
       s = settle(play(s, gather(FIELD)), seed);
-      s = settle(play(s, build(kind, hex)), seed);
+      s = settle(play(s, { ...build(kind, hex), facing: kind === 'extractor' ? outTo(3) : 0 }), seed);
     }
     s = run(play(s, { type: 'link', from: idAt(s, FIELD), to: idAt(s, YARD) }), 400, seed);
     s = settle(play(s, build('smelter', GRINDER)), seed);

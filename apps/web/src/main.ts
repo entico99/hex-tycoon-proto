@@ -157,8 +157,10 @@ function pickBuilding(kind: StructureKind) {
 }
 
 function rotate(way: 1 | -1) {
-  const turn = rotateAt(state, focus.mode, hover?.hex ?? focus.hex, way);
-  if (turn.type === 'mode') focus = { ...focus, mode: turn.mode };
+  const at = hover?.hex ?? focus.hex;
+  const turn = rotateAt(state, focus.mode, at, way);
+  // Turning a building opens its panel, which says what happens to each corridor.
+  if (turn.type === 'mode') focus = turn.mode.type === 'turn' && !focus.mode ? { ...NO_FOCUS, hex: at, mode: turn.mode } : { ...focus, mode: turn.mode };
   else if (turn.type === 'command') run(turn.command);
   else if (turn.type === 'refused') hud.notify(turn.reason);
   refresh();
@@ -310,10 +312,11 @@ function refresh() {
   renderer.setLens(lens, driftOf(seed));
   const shown = shownState(state, focus, planning);
   // Ghosts of buildings and pieces have a layer of their own, so moving one never redraws the map.
-  const isGhost = focus.mode?.type === 'place' || focus.mode?.type === 'piece' || focus.mode?.type === 'link';
+  const isGhost = focus.mode?.type === 'place' || focus.mode?.type === 'piece' || focus.mode?.type === 'link' || focus.mode?.type === 'turn';
   // A line can turn the piece that it goes on from, and that one lies on the map.
   renderer.setState(!isGhost ? shown : focus.mode?.type === 'link' ? { ...state, pieces: shown.pieces } : state);
-  renderer.setGhost(isGhost && shown !== state && !(justPlaced && focus.mode?.type === 'place' && equals(focus.mode.hex, justPlaced)) ? shown : null, state.nextId);
+  renderer.setGhost(isGhost && shown !== state && !(justPlaced && focus.mode?.type === 'place' && equals(focus.mode.hex, justPlaced)) ? shown : null, state.nextId,
+    focus.mode?.type === 'turn' ? focus.mode.structure : undefined);
   const claiming = focus.mode?.type === 'claim';
   renderer.setSelection({
     hex: panel.view ? focus.hex : null,

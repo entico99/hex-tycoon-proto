@@ -1,4 +1,4 @@
-import { portsOf, type Piece, type Ports, type SimState, type Structure } from '@hex/sim';
+import { portsOf, portViews, type Piece, type Ports, type PortView, type SimState, type Structure } from '@hex/sim';
 
 type Layout = Pick<SimState, 'structures' | 'corridors' | 'pieces'>;
 
@@ -26,6 +26,8 @@ export function sameLayout(a: Layout, b: Layout): boolean {
 
 export interface PortCache {
   of(state: SimState, id: number): Ports;
+  /** What its sides show. */
+  views(state: SimState, id: number): readonly (PortView | null)[];
   /** The building with this id. */
   site(state: SimState, id: number): Structure;
 }
@@ -34,10 +36,11 @@ export interface PortCache {
 export function createPortCache(): PortCache {
   let last: SimState | undefined;
   let known = new Map<number, Ports>();
+  let seen = new Map<number, readonly (PortView | null)[]>();
   let sites: ReadonlyMap<number, Structure> = new Map();
   const look = (state: SimState) => {
     if (state === last) return;
-    if (!last || !sameLayout(last, state)) known = new Map();
+    if (!last || !sameLayout(last, state)) [known, seen] = [new Map(), new Map()];
     if (state.structures !== last?.structures) sites = new Map(state.structures.map((s) => [s.id, s]));
     last = state;
   };
@@ -47,6 +50,12 @@ export function createPortCache(): PortCache {
       let ports = known.get(id);
       if (!ports) known.set(id, ports = portsOf(state, id));
       return ports;
+    },
+    views(state, id) {
+      look(state);
+      let views = seen.get(id);
+      if (!views) seen.set(id, views = portViews(state, id));
+      return views;
     },
     site(state, id) {
       look(state);

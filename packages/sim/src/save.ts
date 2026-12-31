@@ -1,7 +1,7 @@
 import { CHANNELS } from './channels.ts';
 import { CORRIDOR_TIERS } from './corridors.ts';
 import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
-import { dropLongOrders, layLongLinks, resolveSides } from './resolve.ts';
+import { dropLongOrders, keepSides, layLongLinks, resolveSides } from './resolve.ts';
 import { isStorage } from './ports.ts';
 import { ECOLOGY, type EcologyField } from './ecology.ts';
 import { FLEET, JOB_TICK_MS, TOOL_TIERS } from './fleet.ts';
@@ -18,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN, sourceAt } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 24;
+export const SAVE_VERSION = 25;
 
 /**
  * Older regions have no sources of power (D58), so nothing in them could be powered any more. They still
@@ -529,6 +529,13 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     if (!isObject(state) || !isListOf(state['structures'], isObject)) throw new SaveError(DAMAGED);
     return { ...save, state: { ...state, structures: state['structures'].map((s) => ({ ...s, source: null })) } };
   },
+  // Pairs that the player unlinked are remembered (D61). Older saves do not know them.
+  24: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state)) throw new SaveError(DAMAGED);
+    return { ...save, state: { ...state, unlinked: [] } };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -610,6 +617,8 @@ export function deserialize(json: string): SaveFile {
   if (version < 13) loaded = pruneJobs(loaded);
   // Before version 14 buildings had no fixed sides (D33). This runs once: the next save is a new one.
   if (version < 14) loaded = resolveSides(loaded);
+  // Before version 25 Grinders and Extractors had other sides (D62).
+  else if (version < 25) loaded = keepSides(loaded);
   // Links side by side come first, so that they do not hide the warning of one that is cut.
   if (version < 17) loaded = layLongLinks(joinUp(loaded));
   loaded = joinUp(loaded);
@@ -762,6 +771,8 @@ function isState(state: unknown): state is SimState {
         isCount(c['flow']) && isKey(CORRIDOR_STATUS, c['status'])
       );
     }) &&
+    Array.isArray(state['unlinked']) && state['unlinked'].every((pair: unknown) =>
+      Array.isArray(pair) && pair.length === 2 && pair[0] < pair[1] && pair.every((id) => structureIds.has(id))) &&
     isObject(state['pickup']) && Object.entries(state['pickup']).every(([kind, mode]) =>
       isStructureKind(kind) && PICKUP_MODES.some((m) => m === mode)) &&
     isListOf(techs, isTechId) && new Set(techs).size === techs.length && isResearch(state['research'], techs) &&

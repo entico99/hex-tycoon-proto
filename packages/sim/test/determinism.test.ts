@@ -2,11 +2,11 @@ import { expect, test } from 'vitest';
 import { deserialize, FIXED_STEP_MS, mix32, serialize, buildingAt, tick, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
-import { lit, play, run, via, opened } from './helpers.ts';
+import { lit, play, run, via, opened, inFrom, outTo } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 95020335;
+const GOLDEN = 3481885349;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {
@@ -19,9 +19,9 @@ function scenario(seed: number): SimState {
       expansion: { claims: 0, bankedEu: 400 * UNIT },
       structures: start.structures.map((x) => ({ ...x, stock: { ...x.stock, ...stock } })),
     },
-    { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 } },
+    { type: 'build', kind: 'extractor', hex: { q: 1, r: 0 }, facing: outTo(3) },
     { type: 'build', kind: 'yard', hex: { q: -1, r: 1 } },
-    { type: 'build', kind: 'smelter', hex: { q: 0, r: 0 } },
+    { type: 'build', kind: 'smelter', hex: { q: 0, r: 0 }, facing: inFrom(0) },
     { type: 'build', kind: 'processor', hex: { q: -1, r: 0 } },
   );
   s = run(s, 400, seed);
