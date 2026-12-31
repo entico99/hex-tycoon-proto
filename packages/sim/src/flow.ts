@@ -76,6 +76,22 @@ function settleStores(
   });
 }
 
+/** The Junctions that lead to a depot, also through other Junctions. Storage keeps its reserve from them too (D63). */
+function euRelays(structures: readonly Structure[], corridors: readonly Corridor[]): ReadonlySet<number> {
+  const relays = new Set(structures.filter((s) => structureDef(s.kind).relay).map((s) => s.id));
+  const found = new Set<number>();
+  if (relays.size === 0) return found;
+  const next = structures.filter((s) => structureDef(s.kind).convertsToEu).map((s) => s.id);
+  for (let id = next.pop(); id !== undefined; id = next.pop()) {
+    for (const { from, to } of corridors) {
+      if (to !== id || !relays.has(from) || found.has(from)) continue;
+      found.add(from);
+      next.push(from);
+    }
+  }
+  return found;
+}
+
 /**
  * Moves cargo along every corridor at once. All corridors see the stock from before the move,
  * so nothing crosses two corridors in one tick and the order of corridors gives no advantage. The
@@ -108,10 +124,11 @@ export function runCorridors(
   }
   const capacity = corridors.map((c) => CORRIDOR_TIERS[c.tier]!.capacity * dt);
   const spare = [...capacity];
+  const paysOut = euRelays(structures, corridors);
   const lanes: Lane[] = corridors.flatMap((c, corridor) =>
     sharedResources(byId.get(c.from)!.kind, byId.get(c.to)!.kind, c.channel).map((resource) => {
       const [from, to] = [byId.get(c.from)!, byId.get(c.to)!];
-      const guarded = structureDef(from.kind).bank && structureDef(to.kind).convertsToEu;
+      const guarded = structureDef(from.kind).bank && (structureDef(to.kind).convertsToEu || paysOut.has(to.id));
       return {
         corridor, source: key(c.from, resource), target: key(c.to, resource), to: c.to, resource,
         reserve: guarded ? reserveOf(resource) * UNIT : 0,

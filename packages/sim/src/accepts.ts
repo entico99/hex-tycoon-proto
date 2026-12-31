@@ -29,7 +29,8 @@ export const linkGoods = (from: Keeps, to: Keeps, channel?: ChannelId): Resource
 export function refusedGoods(state: SimState, { from, to, channel }: Corridor): ResourceId[] {
   const [source, target] = [from, to].map((id) => state.structures.find((s) => s.id === id)!);
   return sharedResources(source!.kind, target!.kind, channel).filter(
-    (r) => canOffer(source!, r) && !takes(target!, r),
+    // A Junction gives only what comes in, so what never does is not worth a word (D63).
+    (r) => canOffer(source!, r) && !takes(target!, r) && !(structureDef(source!.kind).relay && !source!.stock[r]),
   );
 }
 

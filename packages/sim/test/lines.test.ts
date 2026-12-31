@@ -76,7 +76,7 @@ test('4. a second line into a piece in use is refused, or stays open, and never 
   const start = field(['yard', h(-4, 0), { scrap: 100 }], ['yard', h(0, 0)], ['yard', h(-1, -2), { scrap: 100 }]);
   const s = settle(play(start, lay(1, row(h(-3, 0), 3), h(0, 0))));
   const side = h(-1, -1);
-  expect(reasonFor(s, lay(3, [side], h(-1, 0)))).toBe('Nothing there takes these goods in on that side');
+  expect(reasonFor(s, lay(3, [side], h(-1, 0)))).toBe('That corridor takes nothing in on that side. Build a Junction on it to join them');
   const open = settle(play(s, { type: 'lay', hex: side, in: 2, out: 5, channel: 'solids' }));
   expect(ends(open)).toEqual([[1, 2]]);
   expect(units(run(open, 50), 3, 'scrap')).toBe(100);

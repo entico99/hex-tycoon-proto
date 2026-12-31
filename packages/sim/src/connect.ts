@@ -1,9 +1,9 @@
 import { linkGoods, storesOneGood } from './accepts.ts';
 import { DIRECTIONS, add, equals, type Axial } from './hex.ts';
-import { lineProblem, linesAt, linesOf, openJobs, orderedJobs, siteById, UNPAID } from './jobs.ts';
+import { lineProblem, linksOf, linesAt, linesOf, openJobs, orderedJobs, siteById, UNPAID } from './jobs.ts';
 import { PIECE_SHAPES, type Bend, type JoinedLine } from './lines.ts';
 import { addJob, type JobOrder } from './orders.ts';
-import { fixedSides, isStorage, type Sited } from './ports.ts';
+import { fixedSides, isRelay, isStorage, type Sited } from './ports.ts';
 import { resourceDef, type ResourceId } from './resources.ts';
 import type { Job, SimState } from './state.ts';
 import { structureDef } from './structures.ts';
@@ -53,6 +53,8 @@ function goodToCome(state: SimState, yard: Site, jobs: readonly Job[]): Resource
 
 /** Why goods never go this way by themselves, though the player may link it (D36). */
 function neverAlone(from: Site, to: Site, channel: ChannelId): string | undefined {
+  const isOpen = ({ kind }: Site) => isStorage(kind) || isRelay(kind);
+  if (isOpen(from) && isOpen(to) && !(isStorage(from.kind) && isStorage(to.kind))) return 'Goods could go either way. Link it yourself';
   if (isStorage(from.kind) && isStorage(to.kind)) return 'Storage to storage. Link it yourself, one way or the other';
   const { autoFrom, convertsToEu } = structureDef(to.kind);
   if (autoFrom && !autoFrom.includes(from.kind)) {
@@ -90,7 +92,7 @@ function joinNeighbors(state: SimState, id: number, staged: boolean): Pick<Conne
   const jobsNow = () => (staged ? openJobs(state) : orderedJobs(state));
 
   const { hex, kind } = siteById(state, id, jobsNow())!;
-  const linked = [...state.corridors, ...jobsNow().filter((j) => j.type === 'link')]
+  const linked = linksOf(state, jobsNow())
     .flatMap(({ from, to }) => (from === id ? [to] : to === id ? [from] : []));
   const siteIds = [...state.structures, ...jobsNow().filter((j) => j.type === 'build')].map((s) => s.id);
   const sites = siteIds.filter((n) => n !== id && !linked.includes(n)).map((n) => siteById(state, n, jobsNow())!);

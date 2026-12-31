@@ -4,7 +4,7 @@ import {
   structureDef, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
-import { banked, base, link, lit, networked, ownAll, play, reasonFor, run, settle, units, seamed, withSource } from './helpers.ts';
+import { banked, base, link, lit, networked, ownAll, play, reasonFor, researched, run, settle, units, seamed, withSource } from './helpers.ts';
 
 /** Away from the start. */
 const HOME = { q: 8, r: 2 };
@@ -221,7 +221,7 @@ test('a Crystal Focus runs anywhere and powers 2 hexes around it, and joins ring
 });
 
 test('building never needs power: everything but a tap can be ordered where none reaches, and stands idle until it does (D43)', () => {
-  const s = networked(ownAll(base(['yard', { q: 0, r: -1 }, { scrap: 500, metal: 500 }])));
+  const s = researched(networked(ownAll(base(['yard', { q: 0, r: -1 }, { scrap: 500, metal: 500 }]))), 'logistic-channel');
   const chunks = s.map.chunks.map((c) => ({ ...c, terrain: 's'.repeat(64), deposits: '.'.repeat(64), seen: '1'.repeat(64) }));
   const dry = { ...s, map: { ...s.map, chunks } };
   for (const { id } of STRUCTURES) {
@@ -298,10 +298,10 @@ test('waste, water and power stay out of depots and yards', () => {
   expect(play(s, { type: 'link', from: 1, to: 4 }).corridors[0]).toMatchObject({ channel: 'solids' });
 });
 
-test('any two buildings share at most one channel, except at a hub, where the link says which', () => {
+test('any two buildings share at most one channel, except at a hub or a Junction, where the link says which', () => {
   for (const a of STRUCTURES) {
     for (const b of STRUCTURES) {
-      if (a.id === 'hub' || b.id === 'hub') continue;
+      if ([a.id, b.id].some((id) => id === 'hub' || id === 'junction')) continue;
       const channels = new Set(sharedResources(a.id, b.id).map((r) => RESOURCES.find((x) => x.id === r)!.channel));
       expect(channels.size, `${a.id} to ${b.id}`).toBeLessThanOrEqual(1);
     }

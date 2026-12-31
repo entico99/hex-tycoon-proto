@@ -2,7 +2,7 @@ import {
   absorptionAt, addJob, applyCommand, autoConnect, linkChanges, reconnect, cutByTurn, type FixedSides, type AnyLink, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, BACKPACK_SLOTS, HAND_GRIND, isHaulGround, ORIGIN, packBeside, slotsTaken, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
   amountOf, gives, homeFor, loadAmount, reservedAt, lacksRoom, leftOutNote, nextJob, packSlots, reliefFor, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
-  isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
+  isShort, isThrottled, junctionCargo, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   canResearch, RESEARCH, researchProgress, workDef, type TechId,
   makesOf, sourceAt, tapFor, terrainAt, type DepositDef,
   stacksOf, stageOf, sumAmounts, type Stack, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
@@ -162,6 +162,8 @@ export const startOf = (state: SimState, { from }: LinkMode): Axial | undefined 
 function channelOf(state: SimState, { from, channel }: LinkMode): ChannelId {
   if (channel) return channel;
   const site = siteById(state, from, openJobs(state));
+  const cargo = junctionCargo(state, from, openJobs(state));
+  if (cargo) return cargo;
   const offered = site && structureDef(site.kind).slots.find((s) => s.offers);
   return offered ? resourceDef(offered.resource).channel : (state.pieces.find((p) => p.id === from)?.channel ?? 'solids');
 }
@@ -536,7 +538,8 @@ function offerLinks(
   state: SimState, from: number, kind: StructureKind, stock: Amounts, actions: Actions, planning: boolean, detail: string,
 ) {
   const taken = outTaken(state, from, planning ? openJobs(state) : orderedJobs(state));
-  const offers = offersOf({ kind, stock });
+  const cargo = junctionCargo(state, from);
+  const offers = offersOf({ kind, stock }).filter((o) => !cargo || o.channel === cargo);
   for (const { channel, goods, isBare } of offers) {
     const what = offers.length === 1 ? '' : goods.length === 1 ? `${goods[0]!.label} ` : 'goods ';
     const mode: Mode = { type: 'link', from, ...(offers.length > 1 ? { channel } : {}) };
@@ -899,6 +902,20 @@ function describeEcology(state: SimState, hex: Axial): string {
   return `Ecology: ${Math.round((level * 100) / ECOLOGY.max)} of 100. Waste clears at ${percent}% of the normal rate here.`;
 }
 
+/** What goes through a Junction, and what it does with it (D63). */
+function describeJunction(state: SimState, { id, stock }: Structure): string[] {
+  const cargo = junctionCargo(state, id);
+  const [ins, outs] = [state.corridors.filter((c) => c.to === id), state.corridors.filter((c) => c.from === id)];
+  const flow = (list: readonly Corridor[]) => `${rate(list.reduce((sum, c) => sum + c.flow, 0))} per s`;
+  return [
+    'Joins corridors and splits them. What comes in is shared out evenly, and what one corridor cannot take goes to the others.',
+    cargo ? `Carries: ${cargoLabel(cargo)}. In: ${count(ins.length, 'corridor')}, ${flow(ins)}. Out: ${count(outs.length, 'corridor')}, ${flow(outs)}.`
+      : 'Carries nothing yet. Its first corridor decides what it carries.',
+    ...(ins.length > 0 && outs.length === 0 ? ['⚠ Nothing leads on from here. Drag a corridor from it to a building.'] : []),
+    ...(goodsList(stock) ? [`On the way: ${goodsList(stock)}`] : []),
+  ];
+}
+
 /** What a building does right now, or undefined if it only stores or hands on. */
 export function describeWork(structure: Structure): string | undefined {
   const { kind, status, speed } = structure;
@@ -929,6 +946,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   if (storesOneGood(structure)) lines.push(...describeYard(structure, actions));
   if (def.convertsToEu) lines.push(...describeDepot(state, structure, actions));
   else if (def.storageSlots) lines.push(...describeHub(structure));
+  else if (def.relay) lines.push(...describeJunction(state, structure));
   else {
     for (const { resource, capacity } of def.slots) {
       if (storesOneGood(structure) && structure.stores !== resource && !stock[resource]) continue;
@@ -1078,6 +1096,8 @@ function describePiece(state: SimState, piece: Piece, actions: Actions, planning
   actions.command('Rotate', reshape(turnPiece(piece, 1)), effect);
   actions.command('Shape', reshape(nextShape(piece)), `${effect}. Next: ${shapeOf(nextShape(piece)).label}`);
   if (!corridor) actions.command(`Carries ${cargoLabel(channel)}`, reshape(piece, nextCargo(channel)), `Click for ${cargoLabel(nextCargo(channel))}`);
+  const junction = { kind: 'junction', hex: piece.hex, facing: 0 } as const;
+  actions.order(`${structureDef('junction').label} here`, { type: 'build', ...junction }, '. Join or split corridors here', { type: 'place', ...junction, connect: true });
   actions.command('Remove this piece', { type: 'lift', pieces: [id] }, corridor ? 'Stops this flow' : 'At once');
   if (line.pieces.length > 1) {
     actions.command('Remove the whole corridor', { type: 'lift', pieces: line.pieces.map((p) => p.id) }, count(line.pieces.length, 'piece'));
@@ -1136,7 +1156,7 @@ export function moveGhost<T extends PlaceMode | PieceMode>(state: SimState, mode
 }
 
 /** The kinds of buildings with their keys, for the bar below the map. */
-const BUILD_KEYS = '1234567890-=[]';
+const BUILD_KEYS = '1234567890-=[]\\';
 
 export const buildItems = (state: SimState, mode: Mode | null): BuildItem[] =>
   STRUCTURES.map(({ id, label }, i) => {
