@@ -19,7 +19,7 @@ test('each state has a mark of its own, and only a machine that runs shows the g
 
 test('a turn is green where a link joins or stays, a cross where one detaches, and red where a laid corridor is cut', () => {
   const side = (...links: number[]): PortView => ({ way: 'in', links });
-  const link = (id: number, pieces: number[] = []) => ({ id, from: 1, to: 2, channel: 'solids', tier: 0, flow: 0, status: 'idle', pieces }) as AnyLink;
+  const link = (id: number, pieces: number[] = []) => ({ id, from: 1, to: 2, channel: 'solids', tier: 0, flow: 0, moved: {}, status: 'idle', pieces }) as AnyLink;
   const before = [side(1), side(2), side(3), side(), null, side(4)];
   const after = [side(1), side(), null, side(5), side(), side(6)];
   expect(cuesOf(before, after, { kept: [link(1)], added: [link(5), link(6)], dropped: [link(2), link(3, [9]), link(4)] }))

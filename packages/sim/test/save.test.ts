@@ -36,7 +36,7 @@ const stocked = (state: SimState, units: number): SimState => ({
   )),
 });
 
-/** A game without what versions 24 and 25 note, sources and unlinked pairs, to compare it with older saves. */
+/** A game without what versions 24 to 26 note, sources, unlinked pairs and what moved, to compare it with older saves. */
 const bare = ({ unlinked: _, ...state }: SimState, before: OldState) => {
   // Version 25 also turns Grinders and Extractors, which has a test of its own (D62).
   const was = <T extends { id: number }>(x: T): T => {
@@ -46,6 +46,7 @@ const bare = ({ unlinked: _, ...state }: SimState, before: OldState) => {
   return {
     ...state, structures: state.structures.map((x) => ({ ...was(x), source: undefined })), jobs: state.jobs.map(was),
     bots: state.bots.map((b) => ({ ...b, job: b.job && was(b.job) })),
+    corridors: state.corridors.map((c) => ({ ...c, moved: undefined })),
   };
 };
 

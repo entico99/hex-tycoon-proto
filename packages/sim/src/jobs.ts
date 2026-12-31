@@ -10,6 +10,7 @@ import type { TapKind } from './deposits.ts';
 import { distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
 import {
   hasBothEnds, hexAfter, hexBefore, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
+  bendReason,
 } from './lines.ts';
 import { hasHaulPath, haulReach, NO_CLAIMED_PATH } from './paths.ts';
 import {
@@ -774,7 +775,7 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
 
   lay: {
     check(state, { hex, in: takes, out }, others) {
-      return takes === out ? 'IN and OUT need two different sides' : checkPiecePlace(state, hex, others);
+      return bendReason({ in: takes, out }) ?? checkPiecePlace(state, hex, others);
     },
     site: (_, { hex }) => hex,
     cost: () => FREE,
@@ -801,7 +802,7 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
         s.cutOff && (s.id === from || s.id === to) ? { ...s, cutOff: false } : s,
       ),
       corridors: byId([
-        ...state.corridors, { id, from, to, channel, pieces: [], tier: 0, flow: 0, status: 'idle' },
+        ...state.corridors, { id, from, to, channel, pieces: [], tier: 0, flow: 0, moved: {}, status: 'idle' },
       ]),
     }),
   },
@@ -1100,7 +1101,7 @@ function joinLines(state: SimState): SimState {
   for (const line of lines) {
     if (corridorOf.get(line) || joinReason(next, line, [])) continue;
     const { from, to, channel } = line;
-    const corridor = refresh({ id: next.nextId, from, to, channel, pieces: [], tier: 0, flow: 0, status: 'idle' }, line);
+    const corridor = refresh({ id: next.nextId, from, to, channel, pieces: [], tier: 0, flow: 0, moved: {}, status: 'idle' }, line);
     next = {
       ...next,
       nextId: next.nextId + 1,

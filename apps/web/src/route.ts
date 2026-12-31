@@ -1,5 +1,5 @@
 import {
-  applyCommand, buildingAt, checkPiecePlace, equals, linesOf, openJobs, pieceAt, pieceWay, siteById, structureDef, survey,
+  applyCommand, buildingAt, checkPiecePlace, equals, hexBefore, linesOf, openJobs, pieceAt, pieceWay, siteById, structureDef, survey,
   type Axial, type ChannelId, type SimState,
 } from '@hex/sim';
 import type { HoverInfo } from './hover.ts';
@@ -45,15 +45,45 @@ export function dragRoute(state: SimState, mode: LinkMode, hex: Axial, planning 
   const isEnd = canEnd(state, hex);
   const blocked = isEnd ? undefined : checkPiecePlace(state, hex, openJobs(state));
   if (blocked) return { mode: open, problem: blocked };
-  const way = pieceWay(state, hexes.at(-1) ?? start, hex, [start, ...hexes]);
-  if (!way) return { mode: open, problem: 'No free way there over your land' };
-  const next: LinkMode = { ...open, hexes: [...hexes, ...way] };
-  if (isEnd) {
-    const reason = refusal(state, { ...next, end: hex }, planning);
-    return reason ? { mode: next, problem: reason } : { mode: { ...next, end: hex } };
-  }
-  const reason = refusal(state, next, planning);
-  return reason ? { mode: open, problem: reason } : { mode: next };
+  const routes = waysOn(state, mode, start, hex);
+  if (!routes) return { mode: open, problem: 'No free way there over your land' };
+  const tried = routes.ways.map((way) => {
+    const next: LinkMode = { ...open, hexes: way };
+    return { next, reason: refusal(state, isEnd ? { ...next, end: hex } : next, planning) };
+  });
+  const fit = tried.find(({ reason }) => !reason);
+  if (fit) return { mode: isEnd ? { ...fit.next, end: hex } : fit.next };
+  const [first] = tried;
+  if (routes.isSharp || !first) return { mode: open, problem: TOO_SHARP };
+  return { mode: isEnd ? first.next : open, problem: first.reason! };
+}
+
+const TOO_SHARP = 'Too sharp a turn. Go one hex further before you turn back';
+/** How many of the last hexes a drag may take back to get around a turn. */
+const TAKE_BACK = 2;
+/** A way around that is longer than this is a loop that nobody asked for. */
+const MAX_DETOUR = 2;
+
+/**
+ * The corridor drawn on to a hex. Where the mouse turns more sharply than a piece can (D64), the last
+ * hexes may go again, so that the corridor cuts the corner. The shortest comes first. Undefined if
+ * other things are in the way, and not only the turn.
+ */
+function waysOn(state: SimState, { from, hexes = [] }: LinkMode, start: Axial, hex: Axial): { readonly ways: readonly Axial[][]; readonly isSharp: boolean } | undefined {
+  const laid = state.pieces.find((p) => p.id === from);
+  const wayFrom = (kept: readonly Axial[]): Axial[] | undefined => {
+    const before = kept.length > 1 ? kept.at(-2) : kept.length === 1 ? start : laid && hexBefore(laid);
+    const way = pieceWay(state, kept.at(-1) ?? start, hex, [start, ...kept], before);
+    return way && [...kept, ...way];
+  };
+  const whole = wayFrom(hexes);
+  const free = pieceWay(state, hexes.at(-1) ?? start, hex, [start, ...hexes]);
+  if (!free) return undefined;
+  const direct = hexes.length + free.length;
+  if (whole?.length === direct) return { ways: [whole!], isSharp: false };
+  const cut = Array.from({ length: Math.min(TAKE_BACK, hexes.length) }, (_, i) => wayFrom(hexes.slice(0, -1 - i)));
+  const ways = [whole, ...cut].flatMap((way) => (way && way.length <= direct + MAX_DETOUR ? [way] : []));
+  return { ways: ways.sort((a, b) => a.length - b.length), isSharp: true };
 }
 
 /** The order that a corridor gives when the mouse lets go of it at its end. */

@@ -15,27 +15,34 @@ export interface PieceShape {
   readonly turn: number;
 }
 
-/** Every way that OUT can lie from IN (D42). "Shape" steps through them in this order. */
+/**
+ * Every way that OUT can lie from IN (D42). A corridor turns by 60 degrees at most on one hex, so a
+ * sharper turn takes two bends (D64). "Shape" steps through them in this order.
+ */
 export const PIECE_SHAPES: readonly PieceShape[] = [
   { id: 'straight', label: 'Straight', turn: 3 },
-  { id: 'wide-left', label: 'Wide bend left', turn: 2 },
-  { id: 'wide-right', label: 'Wide bend right', turn: 4 },
-  { id: 'sharp-left', label: 'Sharp bend left', turn: 1 },
-  { id: 'sharp-right', label: 'Sharp bend right', turn: 5 },
+  { id: 'wide-left', label: 'Bend left', turn: 2 },
+  { id: 'wide-right', label: 'Bend right', turn: 4 },
 ];
 
 /** The two sides of a piece. */
 export type Bend = Pick<Piece, 'in' | 'out'>;
 
-export const shapeOf = (bend: Bend): PieceShape =>
-  PIECE_SHAPES.find((s) => s.turn === (bend.out - bend.in + 6) % 6)!;
+/** Undefined for a sharp bend, which only games from before D64 can have. */
+export const shapeOf = (bend: Bend): PieceShape | undefined =>
+  PIECE_SHAPES.find((s) => s.turn === (bend.out - bend.in + 6) % 6);
+
+/** Why no piece can be made that way. */
+export const bendReason = (bend: Bend): string | undefined =>
+  (bend.in === bend.out ? 'IN and OUT need two different sides'
+    : shapeOf(bend) ? undefined : 'A corridor turns by 60° at most on one hex. Take two hexes for a sharper turn');
 
 /** The same shape, turned by one side. */
 export const turnBend = (bend: Bend): Bend => ({ in: (bend.in + 1) % 6, out: (bend.out + 1) % 6 });
 
 /** The next shape, with IN where it was. */
 export function nextShape(bend: Bend): Bend {
-  const next = PIECE_SHAPES[(PIECE_SHAPES.indexOf(shapeOf(bend)) + 1) % PIECE_SHAPES.length]!;
+  const next = PIECE_SHAPES[(PIECE_SHAPES.findIndex((s) => s === shapeOf(bend)) + 1) % PIECE_SHAPES.length]!;
   return { in: bend.in, out: (bend.in + next.turn) % 6 };
 }
 

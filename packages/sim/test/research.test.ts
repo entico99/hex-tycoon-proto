@@ -169,7 +169,7 @@ function slowest(grinders: number, minutes: number, ...techs: TechId[]): number 
   const start = knows(base(['processor', HOME], ...Array.from({ length: grinders }, (_, i): ['smelter', Axial] => ['smelter', DIRECTIONS[i]!]),
     ...Array.from({ length: 5 }, (): ['focus', Axial] => ['focus', { q: 0.2, r: 0.2 }])), ...techs);
   let s: SimState = { ...start, corridors: Array.from({ length: grinders }, (_, i) =>
-    ({ id: 100 + i, from: 2 + i, to: 1, channel: 'waste', pieces: [], tier: 0, flow: 0, status: 'idle' })) };
+    ({ id: 100 + i, from: 2 + i, to: 1, channel: 'waste', pieces: [], tier: 0, flow: 0, moved: {}, status: 'idle' })) };
   let least = 1000;
   for (let i = 0; i < minutes * MINUTE; i++) {
     s = tick({ ...s, structures: s.structures.map((x) => (x.kind === 'smelter' ? { ...x, stock: { ...x.stock, scrap: 20 * UNIT, metal: 0 } } : x)) }, 100, 7);

@@ -5,11 +5,16 @@ import { artState, CHANNEL_SHAPES, channelPiece, frameAt, isMoving, spriteOf, ty
 const building = (change: Partial<ReturnType<typeof newStructure>>) =>
   ({ ...newStructure(1, 'smelter', { q: 0, r: 0 }), ...change });
 
-test('every set of two, three or four sides is one shape and a turn', () => {
+test('every set of two, three or four sides is one shape and a turn, but for sharp bends', () => {
   const seen = new Set<ChannelShape>();
   for (let mask = 0; mask < 64; mask++) {
     const sides = [0, 1, 2, 3, 4, 5].filter((i) => mask & (1 << i));
     if (sides.length < 2 || sides.length > 4) continue;
+    // Two sides next to each other: no piece turns that sharply (D64).
+    if (sides.length === 2 && [1, 5].includes(sides[1]! - sides[0]!)) {
+      expect(channelPiece(sides)).toBeUndefined();
+      continue;
+    }
     const { shape, turns } = channelPiece(sides)!;
     seen.add(shape);
     expect(CHANNEL_SHAPES[shape].map((s) => (s + turns) % 6).sort()).toEqual(sides);

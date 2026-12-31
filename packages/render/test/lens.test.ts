@@ -80,7 +80,7 @@ test('a vent steams more the more power it gives, also after its numbers change'
 
 test('any transfer lights both bays of its link, whatever its state or speed, and nothing else does (D62)', () => {
   const link = (id: number, status: Corridor['status'], flow: number): Corridor =>
-    ({ id, from: 1, to: 2, channel: 'waste', tier: 0, flow, status, pieces: [] });
+    ({ id, from: 1, to: 2, channel: 'waste', tier: 0, flow, moved: {}, status, pieces: [] });
   const all = (['flowing', 'limited', 'blocked', 'filtered', 'idle'] as const).flatMap((s, i) => [link(2 * i, s, 1), link(2 * i + 1, s, 0)]);
   const lit = litCorridors(new Map(), all, 100);
   expect([...lit.keys()]).toEqual([0, 2, 4, 6, 8]);

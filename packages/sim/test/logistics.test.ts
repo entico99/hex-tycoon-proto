@@ -164,3 +164,23 @@ test('the flow of a corridor is above 0 whenever goods move, however little and 
   expect(flowOf(gap(1))).toMatchObject({ flow: 1, status: 'blocked' });
   expect(flowOf(gap(5000))).toMatchObject({ flow: 50, status: 'blocked' });
 });
+
+test('a corridor notes how much of each good it moved, and the map can count on it (D64)', () => {
+  const start = base(['hub', { q: 0, r: 0 }, { scrap: 40, metal: 40 }], ['hub', { q: 1, r: 0 }]);
+  let s = play(start, { type: 'link', from: 1, to: 2 });
+  s = settle(s);
+  const before = s.structures[1]!.stock;
+  const sum = { scrap: 0, metal: 0 };
+  for (let i = 0; i < 20; i++) {
+    s = run(s, 1);
+    const { moved } = s.corridors[0]!;
+    sum.scrap += moved.scrap ?? 0;
+    sum.metal += moved.metal ?? 0;
+  }
+  expect(sum.scrap).toBeGreaterThan(0);
+  expect(sum.metal).toBeGreaterThan(0);
+  expect(s.structures[1]!.stock).toMatchObject({ scrap: before.scrap! + sum.scrap, metal: before.metal! + sum.metal });
+  // Nothing left to move.
+  s = { ...s, structures: s.structures.map((x) => (x.id === 1 ? { ...x, stock: { ...x.stock, scrap: 0, metal: 0 } } : x)) };
+  expect(run(s, 1).corridors[0]!.moved).toEqual({});
+});

@@ -13,7 +13,7 @@ function base(list: [StructureKind, number, number, Amounts?][], links: [number,
     ...start, nextId: 100,
     structures: list.map(([kind, q, r, units], i) => newStructure(i + 1, kind, { q, r }, units)),
     corridors: links.map(([from, to, channel = 'solids'], i) => (
-      { id: 50 + i, from, to, channel, tier: 0, flow: 0, status: 'idle', pieces: [] } as const
+      { id: 50 + i, from, to, channel, tier: 0, flow: 0, moved: {}, status: 'idle', pieces: [] } as const
     )),
   }, 100, SEED);
 }

@@ -8,7 +8,7 @@ import {
   blockedByReserve, blockedByWaste, cancelJob, cargoBetween, checkLine, checkSides, corridorName, cutByTurn, isCovered, joinUp, linesOf, mendSources, moveToFront, openJobs, orderedJobs, payForJob,
   priceReason, pruneJobs, quoteJob, siteById, sumQuotes, turnTo, type Quote,
 } from './jobs.ts';
-import { hasBothEnds, hexAfter, oppositeSide, pieceAt, sideToward } from './lines.ts';
+import { bendReason, hasBothEnds, hexAfter, oppositeSide, pieceAt, sideToward } from './lines.ts';
 import { addJob, checkAll, type JobOrder } from './orders.ts';
 import { canRotate, isStorage } from './ports.ts';
 import { sumAmounts, type ResourceId } from './resources.ts';
@@ -187,6 +187,8 @@ const HANDLERS: Handlers = {
       if (out === piece.in) return refuse('Goods come in on that side');
       if (piece.channel !== channel) return refuse('One corridor carries one kind of goods');
       if (out !== piece.out) {
+        const bent = bendReason({ in: piece.in, out });
+        if (bent) return refuse(bent);
         // Turning a piece that lies there takes effect at once, so a plan cannot do it.
         if (staged) return refuse('Turn that piece first');
         state = { ...state, pieces: state.pieces.map((p) => (p === piece ? { ...p, out } : p)) };
@@ -214,8 +216,11 @@ const HANDLERS: Handlers = {
     const piece = state.pieces.find((p) => p.id === id);
     if (!piece) return refuse('That piece is gone');
     const isSide = (side: number) => Number.isInteger(side) && side >= 0 && side <= 5;
-    if (!isSide(takes) || !isSide(out) || takes === out) return refuse('IN and OUT need two different sides');
+    if (!isSide(takes) || !isSide(out)) return refuse('There is no such side');
     if (piece.in === takes && piece.out === out && piece.channel === channel) return refuse('It lies that way already');
+    // One from before D64 may still change its cargo.
+    const bent = piece.in === takes && piece.out === out ? undefined : bendReason({ in: takes, out });
+    if (bent) return refuse(bent);
     return ok({ ...state, pieces: state.pieces.map((p) => (p === piece ? { ...p, in: takes, out, channel } : p)) });
   },
 

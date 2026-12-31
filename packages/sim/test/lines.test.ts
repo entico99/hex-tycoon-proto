@@ -37,8 +37,27 @@ test('1. every shape has one IN and one OUT side in all six rotations, and the s
     }
     bend = nextShape(bend);
   }
-  expect(seen.size).toBe(30);
+  expect(seen.size).toBe(18);
   expect(bend).toEqual({ in: 3, out: 0 });
+});
+
+test('no order turns a corridor by more than 60 degrees on one hex (D64)', () => {
+  const start = field(['yard', h(-2, 0), { scrap: 100 }], ['yard', h(0, -2)]);
+  const sharp = 'A corridor turns by 60° at most on one hex. Take two hexes for a sharper turn';
+  // (-2,1) and (-1,0) both touch the yard and each other.
+  expect(reasonFor(start, lay(1, [h(-2, 1), h(-1, 0), h(0, -1)], h(0, -2)))).toBe(sharp);
+  expect(reasonFor(start, { type: 'lay', hex: h(0, 0), in: 3, out: 2, channel: 'solids' })).toBe(sharp);
+  const one = settle(play(start, lay(1, [h(-1, 0)], null)));
+  const { id } = piece(one, h(-1, 0));
+  expect(reasonFor(one, { type: 'reshape', piece: id, in: 3, out: 4, channel: 'solids' })).toBe(sharp);
+  expect(reasonFor(one, lay(id, [h(-1, -1)], null))).toBe(sharp);
+  // Two hexes make the same turn.
+  expect(applyCommand(one, lay(id, [h(0, -1)], h(0, -2))).ok).toBe(true);
+  // One from an older game goes on working, and can change its shape.
+  const old = { ...one, pieces: one.pieces.map((p) => ({ ...p, out: 2 })) };
+  expect(shapeOf(old.pieces[0]!)).toBeUndefined();
+  expect(nextShape(old.pieces[0]!)).toEqual({ in: 3, out: 0 });
+  expect(applyCommand(old, { type: 'reshape', piece: id, in: 3, out: 2, channel: 'waste' }).ok).toBe(true);
 });
 
 test('2. goods arrive at the same rate over 1, 3 and 8 pieces', () => {
@@ -209,7 +228,7 @@ test('12. Components and Waste on two lines from one Grinder never mix', () => {
 
 test('13. a line back to its start and a ring carry nothing, and nothing hangs', () => {
   const yard = field(['yard', h(0, 0), { scrap: 100 }]);
-  expect(reasonFor(yard, lay(1, [h(1, 0), h(1, -1)], h(0, 0)))).toBe('Pick another structure');
+  expect(reasonFor(yard, lay(1, [h(1, 0), h(2, -1), h(2, -2), h(1, -2), h(0, -1)], h(0, 0)))).toBe('Pick another structure');
   const hub = h(4, 0);
   const ring = DIRECTIONS.map((d) => add(hub, d));
   const s = settle(play(yard, ...ring.map((hex, i): Command => ({

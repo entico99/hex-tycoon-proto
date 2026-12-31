@@ -68,6 +68,16 @@ test('going back over the corridor takes it back, and the start clears it', () =
   expect(past.end).toBeUndefined();
 });
 
+test('a corner that is too sharp for a piece is cut, or refused where it cannot be (D64)', () => {
+  const state = field(['yard', 3, 0], ['smelter', -2, 0]);
+  const stocked = { ...state, structures: state.structures.map((s) => ({ ...s, stores: s.kind === 'yard' ? 'scrap' as const : null })) };
+  // (1,0) to (0,1) to (0,0) turns back on itself. The corridor goes straight on instead.
+  expect(drag(stocked, hex(3, 0), hex(2, 0), hex(1, 0), hex(0, 1), hex(0, 0)).mode.hexes).toEqual([hex(2, 0), hex(1, 0), hex(0, 0)]);
+  // An Extractor gives out on one side only, so there is nothing to cut here.
+  const tight = drag(PAIR, hex(2, 0), hex(1, 0), hex(1, 1));
+  expect(tight).toMatchObject({ mode: { hexes: [hex(1, 0)] }, problem: 'Too sharp a turn. Go one hex further before you turn back' });
+});
+
 test('a hex that takes no piece keeps the corridor as it was, and says why', () => {
   const state = { ...PAIR, map: { ...PAIR.map, chunks: PAIR.map.chunks.map((c) => ({ ...c, claimed: c.claimed.replace(/1/g, '0') })) } };
   expect(drag(state, hex(2, 0), hex(1, 0))).toMatchObject({ mode: { hexes: [] }, problem: 'Claim this hex first' });
@@ -77,8 +87,8 @@ test('a hex that takes no piece keeps the corridor as it was, and says why', () 
 });
 
 test('an end that does not fit is refused with the reason of the sim, and nothing is ordered', () => {
-  // The Grinder takes nothing in on its west side.
-  const route = drag(PAIR, hex(2, 0), hex(1, 0), hex(0, 1), hex(-1, 1), hex(-2, 1), hex(-3, 1), hex(-3, 0), hex(-2, 0));
+  // The Grinder takes nothing in on its south side.
+  const route = drag(PAIR, hex(2, 0), hex(1, 0), hex(0, 1), hex(-1, 1), hex(-2, 1), hex(-2, 0));
   expect(route.problem).toMatch(/Grinder.*OUT/);
   expect(route.mode.end).toBeUndefined();
   expect(routeOrder(PAIR, route.mode, false)).toBeUndefined();
