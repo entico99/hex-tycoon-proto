@@ -53,8 +53,10 @@ function goodToCome(state: SimState, yard: Site, jobs: readonly Job[]): Resource
 /** Why goods never go this way by themselves, though the player may link it (D36). */
 function neverAlone(from: Site, to: Site, channel: ChannelId): string | undefined {
   if (isStorage(from.kind) && isStorage(to.kind)) return 'Storage to storage. Link it yourself, one way or the other';
-  const { autoFrom } = structureDef(to.kind);
-  if (autoFrom && !autoFrom.includes(from.kind)) return 'Goods there turn into EU for good. Link it yourself';
+  const { autoFrom, convertsToEu } = structureDef(to.kind);
+  if (autoFrom && !autoFrom.includes(from.kind)) {
+    return `Goods there ${convertsToEu ? 'turn into EU for good' : 'are used up for research'}. Link it yourself`;
+  }
   if (channel !== 'waste') return undefined;
   if (isStorage(to.kind)) return 'Waste does not go into storage by itself. Link it yourself';
   const holdsWaste = sharedResources(from.kind, to.kind, channel).some((r) => (from.stock?.[r] ?? 0) > 0);

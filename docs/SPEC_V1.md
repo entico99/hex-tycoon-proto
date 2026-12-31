@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D51 followed on 2026-12-30, and D53 on 2026-12-31. D52 belongs to the open pull request for smooth panning. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D51 followed on 2026-12-30, and D53 and D54 on 2026-12-31. D52 belongs to the open pull request for smooth panning. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -510,11 +510,10 @@ With the old numbers, the same player with both unlocks got to distance 9 after 
 
 Marcin asked for it on 2026-12-31 and chose the four options below. The numbers are Claude's placeholders. It replaces the three waste unlocks of D51.
 
-- **The Research Studio is a building**: 10 Components, no power, no goods and no corridors. Research opens once one stands. Moving or removing it keeps everything that is known.
-- **Research is paid from the EU bank**, in any order. Each technology works at once and for good.
-- **Waste Relief** (600 EU) is Better Processing and Better Venting in one: Basic Waste Processors clear four times as much Waste, and every building loses its Waste 50% faster by itself. High-flow Recycling is parked.
-- **Logistic Channel** (400 EU) unlocks the upgrades to Belt and Trunk. Until then every corridor is a Haul (1.5 per second), less than one Extractor makes. The lock is data on the tier (`CORRIDOR_TIERS`). Laying, turning, unlinking and moving corridors stay as they were, and what was upgraded before keeps its speed.
-- **Basalt Extractor** (800 EU) unlocks a building of that name, on Basalt Rock only. It gives Scrap, so Grinders, yards, corridors, pickup switches and lenses treat it like any other machine.
+- **The Research Studio is a building** for 10 Components. Research opens once one stands, in any order, and each technology works for good. How it is paid is in D54. Moving or removing the Studio keeps everything that is known.
+- **Waste Relief** is Better Processing and Better Venting in one: Basic Waste Processors clear four times as much Waste, and every building loses its Waste 50% faster by itself. High-flow Recycling is parked.
+- **Logistic Channel** unlocks the upgrades to Belt and Trunk. Until then every corridor is a Haul (1.5 per second), less than one Extractor makes. The lock is data on the tier (`CORRIDOR_TIERS`). Laying, turning, unlinking and moving corridors stay as they were, and what was upgraded before keeps its speed.
+- **Basalt Extractor** unlocks a building of that name, on Basalt Rock only. It gives Scrap, so Grinders, yards, corridors, pickup switches and lenses treat it like any other machine.
 - The Research button at the top, or the key T, opens the panel. The Studio shows the same. The research buttons are gone from Jobs and from other buildings.
 - Older saves: Better Processing or Better Venting becomes Waste Relief, even if only one was known. High-flow Recycling is paid back with 1,200 EU. A save with a faster corridor, or an upgrade ordered or planned, gets the Logistic Channel for free. No save gets a Studio.
 
@@ -524,10 +523,22 @@ Measured like in D51, with at most four Grinder lines:
 |---|---|---|
 | Scrap straight into a depot | 17 to 19 min | Not within the hour, 8 after about 51 min |
 | No research | 14 to 23 min | 32 to 39 min |
-| Waste Relief only | 14 to 23 min | 25 to 30 min |
-| All three technologies | 15 to 25 min | 25 to 30 min |
+| Waste Relief only | 15 to 20 min | 23 to 28 min |
+| All three technologies | 17 to 20 min | 23 to 27 min |
 
-The scripted player found Scrap Fields for all its lines and built no Basalt Extractor, so its worth is not measured yet.
+The first two were measured before D54, which does not touch them. The scripted player found Scrap Fields for all its lines and built no Basalt Extractor, so its worth is not measured yet.
+
+### D54. Research uses up Components in the Studio
+
+Marcin decided this on 2026-12-31, after trying D53. Research no longer takes EU. Points marked (Claude) are Claude's readings, and the numbers are placeholders.
+
+- **The Studio needs power and Components**: 1 Power per second, and 1 Component per second while it researches. In a shortage it slows like any other user, and without either it stands still.
+- **Components have to be brought to it**, like to an Exploration Depot. It holds 20. A Grinder beside it joins by itself. A Storage Yard or Supply Depot feeds it only if the player links it, so research never draws on storage by itself.
+- **Prices**: Logistic Channel 40 Components, Waste Relief 60, Basalt Extractor 80. That is what the old EU prices were worth.
+- The player picks one technology at a time (Claude). Without one the Studio uses nothing. Pausing, or picking another, keeps what was used so far (Claude).
+- Several Studios work on the same technology, and together never use more than its price (Claude).
+- Components become EU only in an Exploration Depot. Depots and claim prices stay as they were.
+- The refund of 1,200 EU for High-flow Recycling in older saves stays, because it was bought with EU. What was bought in version 21 stays known.
 
 ## Rules and numbers
 
@@ -546,7 +557,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Water Pump | 10 Components | 1 Power into 2 Water per second, on land next to water |
 | Recycler | 20 Components | 0.5 Waste, 1 Water and 1 Power into 0.25 Scrap per second. |
 | Wetland | 10 Components | Uses 1 Water per second |
-| Research Studio | 10 Components | Opens research (D53) |
+| Research Studio | 10 Components | 1 Component and 1 Power per second into research (D54) |
 | Basalt Extractor | 15 Components, and its research | 1.5 Power into 2 Scrap per second, on Basalt Rock only (D53) |
 
 | Ecology | Value |
@@ -590,7 +601,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 - Terrain sets the walking time and scales the claim price: Ash Flat 100%, Scrap Field 150%, Basalt Rock and Water 80%.
 - EU of one unit: Scrap 1, Components 10.
 - Distance curve, where x is the distance beyond 2: 50 + 86x² EU. That is 50 at distance 2, 136 at 3, 394 at 4, 824 at 5, 1,426 at 6, 2,200 at 7, 3,146 at 8 and 4,264 at 9.
-- Research (D53): Logistic Channel 400 EU, Waste Relief 600 EU (the trickle removes 0.15 instead of 0.1), Basalt Extractor 800 EU.
+- Research (D54): Logistic Channel 40 Components, Waste Relief 60 (the trickle removes 0.15 instead of 0.1), Basalt Extractor 80.
 - Volume factor: +300% x claims / (claims + 200). That is +33% after 25 claims, +100% after 100 and +214% after 500.
 - A Uranium deposit doubles the price of its hex. It covers up to 4% of the region.
 - Every region starts the same way: 9 claimed hexes (D40), no buildings and no goods (D45), at least three Scrap Fields, and two water tiles in sight.
@@ -640,4 +651,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Version 20 adds the order to unload the robot (D50), and changes nothing in older saves. Version 21 turns the first research into the technologies of D53. Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Version 20 adds the order to unload the robot (D50), and changes nothing in older saves. Version 21 turns the first research into the technologies of D53. Version 22 adds what the Studio works on and the Components used so far (D54). Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.

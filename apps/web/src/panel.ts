@@ -3,7 +3,7 @@ import {
   distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
   amountOf, homeFor, lacksRoom, leftOutNote, nextJob, packSlots, reliefFor, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
   isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
-  canResearch, RESEARCH, workDef,
+  canResearch, RESEARCH, researchProgress, workDef, type TechId,
   stacksOf, stageOf, sumAmounts, type Stack, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type PortWay, type Sides, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type GridReport, type Job, type JobOrder, type ResourceId, type SimState, type Structure,
@@ -277,20 +277,37 @@ function offerPickup(state: SimState, kind: StructureKind, actions: Actions, lab
       : `Robots take nothing for building from any ${structureDef(kind).label}`);
 }
 
-/** What was researched, and a button for each technology that still can be (D53). */
+/** What is known and worked on, and a button for each technology that still can be researched (D53, D54). */
 function describeResearch(state: SimState, actions: Actions): string[] {
+  const { active } = state.research;
   const known = RESEARCH.filter((t) => state.techs.includes(t));
   for (const tech of RESEARCH.filter((t) => !known.includes(t))) {
-    const { label, eu, effect } = techDef(tech);
+    const { label, components, effect = '' } = techDef(tech);
+    const { used } = researchProgress(state, tech);
+    if (tech === active) {
+      actions.command(`Pause ${label}`, { type: 'research', tech: null }, 'What was used so far stays counted');
+      continue;
+    }
     const command = { type: 'research', tech } as const;
     const result = applyCommand(state, command);
-    actions.add(`Research ${label}: ${eu} EU`, command, result.ok, result.ok ? effect : `${effect}. ${result.reason}`);
+    const so = used > 0 ? `${number(used)} used so far. ` : '';
+    actions.add(`Research ${label}: ${price({ metal: components! })}`, command, result.ok, `${so}${effect}${result.ok ? '' : `. ${result.reason}`}`);
   }
   return [
     ...(known.length === RESEARCH.length ? ['Everything is researched.']
-      : canResearch(state) ? [`Research is paid from the bank: ${bankedEu(state)} EU.`]
-        : ['Research opens once a Research Studio stands. It needs no power and no corridors.']),
+      : !canResearch(state) ? ['Research opens once a Research Studio stands. It uses up Components from a corridor, and needs power.']
+        : active ? describeProgress(state, active) : ['Pick what the Research Studio should work on.']),
     ...known.map((t) => `Researched: ${techDef(t).label}. ${techDef(t).effect}.`),
+  ];
+}
+
+/** How far the research is, and what every Studio does right now. */
+function describeProgress(state: SimState, tech: TechId): string[] {
+  const { used, total } = researchProgress(state, tech);
+  const studios = state.structures.filter((s) => structureDef(s.kind).opensResearch);
+  return [
+    `Researching ${techDef(tech).label}: ${number(used)} of ${total / UNIT} Components used.`,
+    ...studios.map((s) => `${structureName(state, s.id)}: ${describeWork(s)}`),
   ];
 }
 
@@ -757,8 +774,8 @@ function describeThrottle({ techs }: SimState, { kind, speed, wants, venting }: 
 export function discoveryNote(before: SimState, after: SimState): string | undefined {
   const found = after.techs.filter((t) => !before.techs.includes(t));
   if (found.length === 0) return undefined;
-  const bought = found.filter((t) => techDef(t).eu !== undefined);
-  if (bought.length > 0) return `Researched: ${bought.map((t) => `${techDef(t).label}. ${techDef(t).effect}`).join('. ')}.`;
+  const researched = found.filter((t) => techDef(t).components !== undefined);
+  if (researched.length > 0) return `Researched: ${researched.map((t) => `${techDef(t).label}. ${techDef(t).effect}`).join('. ')}.`;
   const names = found.map((t) => techDef(t).label).join(', ');
   const unlocked = STRUCTURES.map((s) => structureDef(s.id)).filter((s) => s.tech && found.includes(s.tech));
   const build = unlocked.length > 0 ? ` You can now build: ${unlocked.map((s) => s.label).join(', ')}.` : '';
@@ -778,6 +795,7 @@ export function describeWork(structure: Structure): string | undefined {
   const { recipe, power } = structureDef(kind);
   if (!recipe) return undefined;
   if (power?.makes) return describeMaker(structure, power.makes);
+  if (structureDef(kind).opensResearch && status === 'idle') return 'Waits for a technology to research (0% speed)';
   const now = status === 'short-power' && speed === 0 ? 'Stopped: no power on its grid'
     : status === 'short-input' ? missingInput(structure) : STRUCTURE_STATUS[status];
   return `${now} (${Math.round(speed / 10)}% speed)`;

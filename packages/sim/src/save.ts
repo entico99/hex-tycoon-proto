@@ -13,12 +13,12 @@ import type {
   CorridorStatus, GameMap, JobType, SimState, StructureStatus,
 } from './state.ts';
 import { isStructureKind, PICKUP_MODES, structureDef, type StructureKind } from './structures.ts';
-import { isTechId } from './techs.ts';
+import { isTechId, RESEARCH, techDef, type TechId } from './techs.ts';
 import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 21;
+export const SAVE_VERSION = 22;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -487,6 +487,20 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // Studios use up Components, and one technology at a time is worked on (D54). What was bought stays known.
+  21: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['structures'], isObject)) throw new SaveError(DAMAGED);
+    return {
+      ...save,
+      state: {
+        ...state,
+        research: { active: null, progress: {} },
+        structures: state['structures'].map((s) => (s['kind'] === 'studio' ? { ...s, stock: { metal: 0 } } : s)),
+      },
+    };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -638,6 +652,14 @@ const isForced = (kind: StructureKind, sides: unknown): boolean =>
   Array.isArray(sides) && sides.length === (isStorage(kind) ? 6 : 0) &&
   sides.every((way) => way === null || way === 'in' || way === 'out');
 
+/** Only what can be researched and is not known yet, with less used up than it needs. */
+const isResearch = (research: unknown, techs: readonly unknown[]): boolean => {
+  const isOpen = (id: unknown): id is TechId => RESEARCH.some((t) => t === id) && !techs.includes(id);
+  return isObject(research) && (research['active'] === null || isOpen(research['active'])) &&
+    isObject(research['progress']) && Object.entries(research['progress']).every(([id, used]) =>
+    isOpen(id) && isCount(used) && used < techDef(id).components! * UNIT);
+};
+
 const isTier = (value: unknown): boolean => isCount(value) && value < CORRIDOR_TIERS.length;
 
 const isChannel = (value: unknown): boolean => CHANNELS.some(({ id }) => id === value);
@@ -700,7 +722,7 @@ function isState(state: unknown): state is SimState {
     }) &&
     isObject(state['pickup']) && Object.entries(state['pickup']).every(([kind, mode]) =>
       isStructureKind(kind) && PICKUP_MODES.some((m) => m === mode)) &&
-    isListOf(techs, isTechId) && new Set(techs).size === techs.length &&
+    isListOf(techs, isTechId) && new Set(techs).size === techs.length && isResearch(state['research'], techs) &&
     isObject(expansion) && isCount(expansion['claims']) && isCount(expansion['bankedEu']) &&
     isCount(tooling) && tooling < TOOL_TIERS.length &&
     isListOf(bots, isObject) && bots.length >= 1 && bots.length <= FLEET.maxBots &&

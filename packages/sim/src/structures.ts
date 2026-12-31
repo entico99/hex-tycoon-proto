@@ -76,7 +76,7 @@ export interface StructureDef {
   readonly storageSlots?: number;
   /** Whatever arrives becomes EU in the same tick (D22). It never holds goods. */
   readonly convertsToEu?: boolean;
-  /** While one stands, technologies can be bought from the EU bank (D53). */
+  /** A Studio: it uses up Components for the technology that the player picked, and only for that (D54). */
   readonly opensResearch?: boolean;
 }
 
@@ -242,12 +242,15 @@ export const STRUCTURES = [
     ecology: 1500,
   },
   {
-    // No power, no goods and no corridors: it only opens research (D53).
+    // Works only on a technology that the player picked (D54).
     id: 'studio',
     label: 'Research Studio',
     cost: { metal: 10 },
     buildTicks: 40,
-    slots: [],
+    slots: [{ resource: 'metal', capacity: 20, accepts: true, offers: false }],
+    recipe: { consumes: { metal: 1000 }, produces: {} },
+    power: { uses: 1000 },
+    autoFrom: ['smelter'], // like the Exploration Depot: from storage only if the player links it
     opensResearch: true,
   },
   {

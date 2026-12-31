@@ -893,32 +893,51 @@ test('a new game leads to the first power, then to storage, one step at a time',
   expect(openingHint(state)).toBeUndefined();
 });
 
-test('research has a panel of its own, opens with a Studio, and shows in the rates (D53)', () => {
+const wait = (s: SimState, ticks: number) => {
+  for (let i = 0; i < ticks; i++) s = tick(s, 100, SEED);
+  return s;
+};
+
+test('research has a panel of its own, needs a Studio, and shows how far it is (D53, D54)', () => {
   const start = opened(SEED);
   const before: SimState = {
-    ...start, nextId: 3, expansion: { claims: 0, bankedEu: 650 * UNIT },
-    structures: [...start.structures, newStructure(2, 'processor', { q: 0, r: 0 })],
+    ...start, nextId: 3, structures: [...start.structures, newStructure(2, 'processor', { q: 0, r: 0 })],
   };
   const open = { ...NO_FOCUS, research: true };
-  const offers = (s: SimState, focus: Focus) =>
-    describePanel(s, focus).view!.actions.filter((a) => a.label.startsWith('Research ')).map((a) => [a.label, a.enabled]);
-  const [channel, waste, basalt] = ['Research Logistic Channel: 400 EU', 'Research Waste Relief: 600 EU', 'Research Basalt Extractor: 800 EU'];
-  expect(offers(before, open)).toEqual([[channel, false], [waste, false], [basalt, false]]);
-  expect(describePanel(before, open).view!.lines).toEqual(['Research opens once a Research Studio stands. It needs no power and no corridors.']);
-  expect(describePanel(before, open).view!.actions[0]!.detail).toMatch(/Build a Research Studio first$/);
+  const lines = (s: SimState, focus: Focus = open) => describePanel(s, focus).view!.lines;
+  const offers = (s: SimState, focus: Focus = open) =>
+    describePanel(s, focus).view!.actions.filter((a) => /^(Research|Pause) /.test(a.label)).map((a) => [a.label, a.enabled]);
+  const [channel, waste, basalt] = ['Research Logistic Channel: 40 Components', 'Research Waste Relief: 60 Components', 'Research Basalt Extractor: 80 Components'];
+  expect(offers(before)).toEqual([[channel, false], [waste, false], [basalt, false]]);
+  expect(lines(before)).toEqual(['Research opens once a Research Studio stands. It uses up Components from a corridor, and needs power.']);
+  expect(describePanel(before, open).view!.actions[0]!.detail).toBe('Corridors can be upgraded to Belt, then to Trunk. Build a Research Studio first');
 
-  const state = { ...before, nextId: 4, structures: [...before.structures, newStructure(3, 'studio', { q: -1, r: 0 })] };
+  const state: SimState = {
+    ...before, nextId: 5,
+    structures: [...before.structures, newStructure(3, 'studio', { q: -1, r: 0 }, { metal: 20 }), newStructure(4, 'focus', { q: -1, r: 1 })],
+  };
   for (const focus of [open, at(-1, 0)]) {
-    expect(offers(state, focus)).toEqual([[channel, true], [waste, true], [basalt, false]]);
-    expect(describePanel(state, focus).view!.lines).toContain('Research is paid from the bank: 650 EU.');
+    expect(offers(state, focus)).toEqual([[channel, true], [waste, true], [basalt, true]]);
+    expect(lines(state, focus)).toContain('Pick what the Research Studio should work on.');
   }
-  expect(describePanel(state, open).view!.actions[2]!.detail).toBe('Unlocks a building that gets Scrap out of Basalt Rock. Costs 800 EU. Missing: 150 EU');
   for (const focus of [at(0, 0), at(0, -1), { ...NO_FOCUS, jobs: true }]) expect(offers(state, focus)).toEqual([]);
 
-  const done = press(state, open, waste!);
-  expect(discoveryNote(state, done)).toMatch(/^Researched: Waste Relief\. Basic Waste Processors clear four times/);
-  expect(offers(done, open)).toEqual([[channel, false], [basalt, false]]);
-  expect(describePanel(done, open).view!.lines[1]).toMatch(/^Researched: Waste Relief\./);
-  expect(describePanel(state, at(0, 0)).view!.lines).toContain('Needs 0.05 Waste, 0.5 Power per s.');
-  expect(describePanel(done, at(0, 0)).view!.lines).toContain('Needs 0.2 Waste, 0.5 Power per s.');
+  const some = wait(press(state, open, waste!), 50);
+  expect(lines(some)).toEqual(['Researching Waste Relief: 5.0 of 60 Components used.', 'Research Studio (-1,0): Running (100% speed)']);
+  expect(lines(some, at(-1, 0))).toEqual(expect.arrayContaining(['Needs 1 Components, 1 Power per s.', 'Components: 15.0 / 20']));
+  expect(offers(some)).toEqual([[channel, true], ['Pause Waste Relief', true], [basalt, true]]);
+  const paused = wait(press(some, open, 'Pause Waste Relief'), 10);
+  expect(offers(paused)).toEqual([[channel, true], [waste, true], [basalt, true]]);
+  expect(describePanel(paused, open).view!.actions[1]!.detail).toMatch(/^5\.0 used so far\. Basic Waste/);
+  expect(lines(paused, at(-1, 0))[0]).toBe('Waits for a technology to research (0% speed)');
+  // What it holds runs out, and nothing brings more.
+  expect(lines(wait(some, 300))[1]).toBe('Research Studio (-1,0): Short of Components (0% speed)');
+
+  const fed = { ...some, research: { active: 'waste-relief' as const, progress: { 'waste-relief': 59_900_000 } } };
+  const done = wait(fed, 1);
+  expect(discoveryNote(fed, done)).toMatch(/^Researched: Waste Relief\. Basic Waste Processors clear four times/);
+  expect(offers(done)).toEqual([[channel, true], [basalt, true]]);
+  expect(lines(done)[1]).toMatch(/^Researched: Waste Relief\./);
+  expect(lines(state, at(0, 0))).toContain('Needs 0.05 Waste, 0.5 Power per s.');
+  expect(lines(done, at(0, 0))).toContain('Needs 0.2 Waste, 0.5 Power per s.');
 });

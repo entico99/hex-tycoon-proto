@@ -420,8 +420,8 @@ export const lockOf = (state: SimState, kind: StructureKind): string | undefined
 
 function missingTech({ techs, expansion }: SimState, tech: TechId | undefined): string | undefined {
   if (!tech || techs.includes(tech)) return undefined;
-  const { label, claims, eu } = techDef(tech);
-  if (eu !== undefined) return `Research ${label} first`;
+  const { label, claims, components } = techDef(tech);
+  if (components !== undefined) return `Research ${label} first`;
   if (claims === undefined) return `Needs ${label}`;
   const left = claims - expansion.claims;
   return `Needs ${label}: claim ${left} more ${left === 1 ? 'hex' : 'hexes'}`;

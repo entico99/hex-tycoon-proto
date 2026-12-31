@@ -18,7 +18,7 @@ interface Plan {
 }
 
 /** Works out how far inputs and free room allow it to run. Packed structures only lose waste. */
-function planWork({ stock: held }: Structure, { slots, recipe }: StructureDef, dt: number, packed: boolean, ecology: number): Plan {
+function planWork({ stock: held }: Structure, { slots, recipe }: StructureDef, dt: number, packed: boolean, ecology: number, most: number): Plan {
   const stock: Stock = { ...held };
 
   // Absorption comes first and is never zero, so waste always clears in the end (D11).
@@ -28,9 +28,9 @@ function planWork({ stock: held }: Structure, { slots, recipe }: StructureDef, d
     }
   }
   if (packed) return { stock, ms: 0, status: 'packed', venting: false };
-  if (!recipe) return { stock, ms: 0, status: 'idle', venting: false };
+  if (!recipe || most === 0) return { stock, ms: 0, status: 'idle', venting: false };
 
-  let ms = dt;
+  let ms = most;
   let status: StructureStatus = 'running';
   const limit = (most: number, reason: StructureStatus) => {
     if (most < ms) [ms, status] = [most, reason];
@@ -43,7 +43,7 @@ function planWork({ stock: held }: Structure, { slots, recipe }: StructureDef, d
     const slot = slots.find((s) => s.resource === id)!;
     const room = Math.floor(Math.max(0, slot.capacity * UNIT - stock[id]!) / rate);
     limit(room, slot.warnsWhenFull ? 'waste-full' : 'output-full');
-    if (slot.warnsWhenFull && room < dt) venting = true;
+    if (slot.warnsWhenFull && room < most) venting = true;
   }
   return { stock, ms, status, venting };
 }
@@ -69,9 +69,11 @@ export function runProduction(
   /** Ecology of the hex a structure stands on. */
   ecologyOf: (structure: Structure) => number,
   techs: readonly TechId[] = [],
+  /** The longest a Research Studio may work, in milliseconds (D54). */
+  studioMs = 0,
 ): readonly Structure[] {
   const defs = structures.map((s) => workDef(s.kind, techs));
-  const plans = structures.map((s, i) => planWork(s, defs[i]!, dt, packed.has(s.id), ecologyOf(s)));
+  const plans = structures.map((s, i) => planWork(s, defs[i]!, dt, packed.has(s.id), ecologyOf(s), defs[i]!.opensResearch ? studioMs : dt));
   const work = new Map(structures.map((s, i) => [s.id, plans[i]!.ms]));
   const shared = sharePower(structures.filter((s) => !packed.has(s.id)), work);
 

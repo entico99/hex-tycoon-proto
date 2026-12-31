@@ -1,6 +1,6 @@
 # Hex Tycoon (working codename)
 
-Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), corridor pieces and the ring of the Focus (D42, D43), build sourcing without free buildings (D45, D46), slots, grinding by hand and power from nothing (D48), cargo that stays on the robot (D50), the pace (D51), and the Research Studio (D53). The next piece of work starts when Marcin says so.
+Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), corridor pieces and the ring of the Focus (D42, D43), build sourcing without free buildings (D45, D46), slots, grinding by hand and power from nothing (D48), cargo that stays on the robot (D50), the pace (D51), and the Research Studio (D53, D54). The next piece of work starts when Marcin says so.
 
 Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and the Parking Lot. `docs/SPEC_V1.md` holds the design and its open decisions (TBD).
 
@@ -39,7 +39,7 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - A slot holds one `stack` of one good, for the robot (`BACKPACK_SLOTS`), the yard (`YARD_SLOTS`) and the Supply Depot. What else is in the backpack comes from `packBeside`, and takes slots too (D48).
 - Goods on a robot stay there (`Bot.cargo`) until an order uses them, an `unload` job puts them down, or `lacksRoom` says that the next job needs the slots. Where they go comes from `homeFor`, what the slots show from `packSlots` (D50).
 - A move that would break a corridor is refused (Q2-B, `brokenByMove` in `jobs.ts`).
-- Rates of a building come from `workDef(kind, techs)`, which adds what was researched (`IMPROVEMENTS`), never from `structureDef` (D51). Research is a `TECHS` entry with a price in `eu`, bought while a building with `opensResearch` stands (D53). What a technology unlocks is the `tech` of a building, a tool or a corridor tier.
+- Rates of a building come from `workDef(kind, techs)`, which adds what was researched (`IMPROVEMENTS`), never from `structureDef` (D51). Research is a `TECHS` entry with a price in `components`, used up by the buildings with `opensResearch`; its rules are in `research.ts` (D54). Components become EU only in an Exploration Depot. What a technology unlocks is the `tech` of a building, a tool or a corridor tier.
 - What fits in storage comes only from `roomFor`, and which side a corridor uses from `portsOf`. Neither is saved. Saved are only `facing` and the sides the player `forced`.
 - Whether a corridor fits the sides comes only from `wrongEnd` in `ports.ts`. What a new building connects to comes only from `autoConnect`, for the ghost and for the order.
 - What a player may know about a hex comes only from `survey`. Never show the type or the technology of an unreadable deposit (D16).
