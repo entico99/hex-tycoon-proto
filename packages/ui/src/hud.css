@@ -1,6 +1,7 @@
 .hud {
   position: fixed;
   inset: 0;
+  contain: layout style;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -156,6 +157,9 @@
   position: fixed;
   top: 0;
   left: 0;
+  /* A new text or place concerns nothing else on the page. */
+  contain: layout paint style;
+  will-change: transform;
   max-width: 340px;
   padding: 8px 10px;
   border: 1px solid #55615a;

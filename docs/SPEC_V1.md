@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D51 followed on 2026-12-30, and D53 and D54 on 2026-12-31. D52 belongs to the open pull request for smooth panning. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 and D54 on 2026-12-31. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -505,6 +505,17 @@ Measured with scripted players from a new game, regions 1 to 3, 60 minutes. A sc
 | Four Grinder lines, both waste unlocks | 14 to 20 min | 25 to 29 min |
 
 With the old numbers, the same player with both unlocks got to distance 9 after 16 to 24 minutes, at most 2.3 minutes after distance 5.
+
+### D52. Smooth panning and hover
+
+Marcin asked for this on 2026-12-30. It changes no game rule and no picture. How it works is Claude's choice.
+
+- **Layers.** Land, flows (rings, prices, corridors, wires), buildings and the overlay are canvases 192 pixels larger than the screen on each side. Panning moves them. Only the strips that come into sight are painted, and at most one layer gets a large painting per frame, unless a part of the screen would stay empty.
+- **Changes.** After a game step, only the places that look different are painted again. The robot is a small picture of its own, so its walk repaints nothing.
+- **Zoom.** While zooming, the layers are scaled. They are painted sharp 120 ms after the last turn of the wheel.
+- **Supply rings** are worked out again only when buildings or explored land change.
+- **Hover** is looked up at most once per frame. A tooltip is worked out once per hex and game step, and moving it never makes the browser lay out the page.
+- **Timing readout** for development: frames per second, late frames, and milliseconds for the sim, the panel, the map and the overlay over the last two seconds. It shows in `npm run dev`, and in a build only with `?perf` in the address. F3 hides it. Its times are script only: what the graphics card does shows as late frames.
 
 ### D53. The Research Studio and its three technologies
 

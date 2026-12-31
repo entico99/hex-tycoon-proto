@@ -1,21 +1,23 @@
 import {
-  botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals,
-  isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, powerReports, resourceDef, structureDef, survey,
+  botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals, hexKey,
+  isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, resourceDef, structureDef, survey,
   canRotate, fixedSides, hasPorts, jobSite, openJobs, siteById, totalOf,
   type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
-  type Bend, type PortWay, type PowerNode, type Sides, type Structure, type StructureStatus,
+  type Bend, type PortWay, type Sides, type Structure, type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
 import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
 import { badgeStyle, compactEu, updateFrontier, type BadgeStyle, type Frontier } from './frontier.ts';
 import { attachCameraInput } from './input.ts';
+import { changedAt, createLayer, type Layer, type Part, type Within } from './layers.ts';
 import {
-  BLOCKER_MARKS, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, isShown, shortShares, shownFlow, shownSpeed, showsFlow, type Lens,
+  BLOCKER_MARKS, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, isShown, reportsOf, shortShares, shownFlow, shownSpeed, showsFlow, type Lens, type RingHex,
 } from './lens.ts';
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
 } from './layout.ts';
-import { createPortCache } from './ports.ts';
+import { createPortCache, sameLayout } from './ports.ts';
+import { remember } from './remember.ts';
 
 /** Colours are the hook for cosmetic themes later. Themes never touch the sim. */
 export interface Theme {
@@ -169,7 +171,7 @@ export interface Hover {
 
 export interface MapEvents {
   onTap(hex: Axial): void;
-  /** The hex under the mouse, and where the mouse is on the canvas. Null once it left or drags the map. */
+  /** The hex under the mouse, and where the mouse is on the canvas, at most once per frame. Null once it left or drags the map. */
   onHover(hex: Axial | null, at: Point): void;
   /** Right click. */
   onCancel(): void;
@@ -178,6 +180,16 @@ export interface MapEvents {
   /** The hex under the mouse during a drag that was taken. */
   onDrag(hex: Axial, at: Point): void;
   onDrop(isDone: boolean): void;
+  /** After every frame that was drawn. For the timing readout only. */
+  onFrame?(times: FrameTimes): void;
+}
+
+/** Milliseconds of script in one frame. */
+export interface FrameTimes {
+  /** Moving and painting the map. */
+  readonly map: number;
+  /** Finding the hex under the mouse, its tooltip, hover and ghosts. */
+  readonly overlay: number;
 }
 
 export interface Renderer {
@@ -228,19 +240,13 @@ const buildCells = (state: SimState): Cell[] => {
   );
 };
 
-/** Everything drawn that is not the map. Stock levels are not drawn, so they are left out. */
-const picture = ({ structures, corridors, pieces, bots, jobs, ecology }: SimState, lens: Lens): string =>
-  JSON.stringify([
-    [...shortShares(structures)],
-    lens === 'ecology' ? ecology.map((levels) => levels.map(ecologyPoints)) : null,
-    lens === 'throughput' ? structures.map(shownSpeed) : null,
-    structures.map((s) => [s.id, s.hex, s.status, s.venting, s.stores, s.cutOff, s.speed > 0, s.facing, s.forced]),
-    corridors.map((c) => [c.id, c.from, c.to, c.tier, c.status, shownFlow(c.flow), c.pieces]),
-    pieces,
-    bots.map((b) => [b.hex, b.next, b.stepTicks, b.job?.id, b.job?.carried, b.cargo]),
-    jobs.map((j) => [j.id, j.staged, 
-      j.type === 'build' ? [j.kind, j.hex, j.facing] : j.type === 'lay' ? [j.hex, j.in, j.out, j.channel] : 0]),
-  ]);
+/** The jobs that show on the map, as far as they are drawn. Their progress is not. */
+const jobsLook = (state: SimState, fromId = 0): string =>
+  JSON.stringify(openJobs(state).filter((j) => j.id >= fromId).map((j) => [
+    j.id, j.type, j.staged,
+    j.type === 'link' ? [j.from, j.to] : j.type === 'upgrade' ? j.corridor : 'hex' in j ? j.hex : 0,
+    j.type === 'build' ? [j.kind, j.facing] : j.type === 'lay' ? [j.in, j.out, j.channel] : j.type === 'relocate' ? j.structure : 0,
+  ]));
 
 /** Whether a bot has any goods in its backpack, for its job or left over. */
 const isLoaded = (bot: Bot | undefined): boolean => totalOf(bot?.job?.carried ?? {}) + totalOf(bot?.cargo ?? {}) > 0;
@@ -254,27 +260,37 @@ function botPosition(state: SimState, bot: Bot): Point {
   return { x: at.x + (to.x - at.x) * share, y: at.y + (to.y - at.y) * share };
 }
 
-/** Draws only when something changed, so an idle map costs no battery. */
+/** How long the wheel or a pinch rests before the map is painted sharp at its new size. */
+const ZOOM_REST_MS = 120;
+/** Half the size of the picture of a bot, in world units. */
+const BOT_REACH = HEX_SIZE * 1.25;
+
+/**
+ * Draws only when something changed. The map is a stack of layers larger than the screen, so moving
+ * the camera moves them and paints no more than the strips that come into sight (D52).
+ */
 export function createRenderer(
   canvas: HTMLCanvasElement,
   events: MapEvents,
   theme: Theme = DEFAULT_THEME,
 ): Renderer {
-  const context = canvas.getContext('2d', { alpha: false });
-  if (!context) throw new Error('Canvas 2D is not available in this browser.');
-  // Hover and ghosts change with every move of the mouse, so they have a canvas above the map.
-  const overlay = document.createElement('canvas');
-  Object.assign(overlay.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none' });
-  canvas.after(overlay);
-  const overlayContext = overlay.getContext('2d')!;
-  /** The layer that is being drawn. */
-  let ctx = context;
+  // The canvas of the page takes the input. What is drawn lies above it.
+  const stack = document.createElement('div');
+  Object.assign(stack.style, {
+    position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none', contain: 'strict', background: theme.background,
+  });
+  canvas.after(stack);
+  /** The layer that is being drawn, its zoom, and what of it is due. */
+  let ctx: CanvasRenderingContext2D;
+  let zoom = 1;
+  let within: Within = () => true;
   const ports = createPortCache();
 
   let camera: Camera = HOME;
   let state: SimState | undefined;
   let cells: readonly Cell[] = [];
-  let shown = '';
+  /** Goes up whenever a building, a corridor or a piece is added, moved, turned or removed. */
+  let layout = 0;
   let selection: Selection = { hex: null, targets: [], claiming: false, rings: false };
   let frontier: Frontier | undefined;
   /** Drawn bot positions. They glide after the sim, which only moves ten times a second. */
@@ -283,40 +299,66 @@ export function createRenderer(
   let lens: Lens = null;
   let drift: Drift | undefined;
   let view = { width: 0, height: 0 };
+  let ratio = 1;
   let frame = 0;
-  let overlayFrame = 0;
+  let zoomedAt = -Infinity;
+  let zoomTimer: ReturnType<typeof setTimeout> | undefined;
   let hover: Hover | null = null;
-  let ghost: { readonly state: SimState; readonly fromId: number } | null = null;
+  let ghost: { readonly state: SimState; readonly fromId: number; readonly look: string } | null = null;
   let pointer: Point | null = null;
+  /** The mouse or the map moved since the hex under the mouse was last looked up. */
+  let isHoverDue = false;
+
+  /** Draws on a layer with the functions below. */
+  const layer = (draw: (current: SimState, detail: boolean, px: number) => void, options?: Parameters<typeof createLayer>[2]): Layer =>
+    createLayer(stack, (context, layerZoom, isWithin) => {
+      if (!state) return;
+      [ctx, zoom, within] = [context, layerZoom, isWithin];
+      draw(state, zoom >= DETAIL_ZOOM, 1 / zoom);
+    }, options);
+  const land = layer(drawLand, { background: theme.background });
+  const flows = layer(drawFlows);
+  const botStack = document.createElement('div');
+  stack.append(botStack);
+  const buildings = layer(drawBuildings);
+  // Hover and ghosts change with every move of the mouse, so they have a layer above the map.
+  const overlay = layer(drawOverlay, { isEmpty: () => !hover && !ghost });
+  const layers = [land, flows, buildings, overlay];
+  /** The layer that gets its turn first, so that none has to wait for long. */
+  let turn = 0;
+  const arrow = document.createElement('canvas');
+  Object.assign(arrow.style, { position: 'absolute', left: '0', top: '42%' });
+  arrow.hidden = true;
+  stack.append(arrow);
 
   const invalidate = () => {
     frame ||= requestAnimationFrame(draw);
   };
-  const invalidateOverlay = () => {
-    overlayFrame ||= requestAnimationFrame(drawOverlay);
-  };
   const hexUnder = (point: Point) => worldToHex(screenToWorld(camera, view, point));
   let isDragging = false;
   const reportHover = () => {
+    if (!isHoverDue) return;
+    isHoverDue = false;
     if (pointer) events[isDragging ? 'onDrag' : 'onHover'](hexUnder(pointer), pointer);
   };
   const setCamera = (next: Camera) => {
+    if (next.zoom !== camera.zoom) {
+      zoomedAt = performance.now();
+      clearTimeout(zoomTimer);
+      zoomTimer = setTimeout(invalidate, ZOOM_REST_MS);
+    }
     camera = next;
-    invalidate();
-    invalidateOverlay();
     // The map moved under a mouse that stands still.
-    reportHover();
+    isHoverDue = pointer !== null;
+    invalidate();
   };
 
   function resize() {
     view = { width: canvas.clientWidth, height: canvas.clientHeight };
-    const ratio = Math.min(devicePixelRatio || 1, MAX_PIXEL_RATIO);
-    for (const layer of [canvas, overlay]) {
-      layer.width = Math.round(view.width * ratio);
-      layer.height = Math.round(view.height * ratio);
-    }
+    ratio = Math.min(devicePixelRatio || 1, MAX_PIXEL_RATIO);
+    for (const each of layers) each.resize(view, ratio);
+    drawDrift();
     invalidate();
-    invalidateOverlay();
   }
 
   function tracePolygon(center: Point, points: readonly Point[], scale = 1) {
@@ -337,7 +379,8 @@ export function createRenderer(
     ctx.fillText(value, x, y);
   }
 
-  function drawMap(visible: readonly Cell[], detail: boolean, px: number) {
+  function drawLand(_: SimState, detail: boolean, px: number) {
+    const visible = cells.filter((c) => within(c.center));
     ctx.lineWidth = 1;
     ctx.strokeStyle = theme.grid;
     for (const { center, ground } of visible) {
@@ -412,6 +455,7 @@ export function createRenderer(
       const size = Math.min(HEX_SIZE * 0.62, Math.max(11, 11 * px));
       for (const { hex, eu, strain } of hexes) {
         const { x, y } = hexToWorld(hex);
+        if (!within({ x, y })) continue;
         text(compactEu(eu), x, y, size, theme.strain[strain]);
       }
       return;
@@ -425,6 +469,7 @@ export function createRenderer(
       for (const frontierHex of hexes) {
         if (frontierHex.strain !== strain) continue;
         const { x, y } = hexToWorld(frontierHex.hex);
+        if (!within({ x, y })) continue;
         for (let i = 0; i < count; i++) {
           const top = y - 4 + (i - (count - 1) / 2) * 9;
           ctx.moveTo(x - 9, top + 7);
@@ -454,9 +499,9 @@ export function createRenderer(
   }
 
   /** Tints land by its ecology. What lies under the fog stays hidden. */
-  function drawEcology(current: SimState, visible: readonly Cell[], detail: boolean) {
-    for (const { hex, center, ground } of visible) {
-      if (ground === 'fog') continue;
+  function drawEcology(current: SimState, detail: boolean) {
+    for (const { hex, center, ground } of cells) {
+      if (ground === 'fog' || !within(center)) continue;
       const level = ecologyAt(current, hex);
       const tint = ecologyTint(level);
       tracePolygon(center, HEX_CORNERS);
@@ -472,12 +517,18 @@ export function createRenderer(
     }
   }
 
-  /** One arrow at the left edge of the screen, in screen pixels. */
-  function drawDrift({ direction }: Drift) {
-    const to = hexToWorld(DIRECTIONS[direction]!);
-    const ratio = canvas.width / view.width;
+  /** One arrow at the left edge of the screen, in screen pixels. It has a small canvas of its own. */
+  function drawDrift() {
+    arrow.hidden = lens !== 'ecology' || !drift;
+    if (!drift || arrow.hidden) return;
+    const [width, height] = [80, 100];
+    arrow.width = Math.round(width * ratio);
+    arrow.height = Math.round(height * ratio);
+    Object.assign(arrow.style, { width: `${width}px`, height: `${height}px`, marginTop: `${-height / 2}px` });
+    ctx = arrow.getContext('2d')!;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const [x, y] = [40, view.height * 0.42];
+    const to = hexToWorld(DIRECTIONS[drift.direction]!);
+    const [x, y] = [width / 2, height / 2];
     text('Drift', x, y + 34, 13);
     ctx.translate(x, y);
     ctx.rotate(Math.atan2(to.y, to.x));
@@ -491,20 +542,30 @@ export function createRenderer(
     ctx.fill();
   }
 
+  /**
+   * What each grid reaches and its wires. They follow from where buildings stand and what is explored,
+   * so they are worked out again only when that changes. `packed` buildings are not part of a grid.
+   */
+  const ringsOf = remember((_layout: number, _packed: string, map: SimState['map'], isAll: boolean, at: string) =>
+    reportsOf(state!.structures).map(({ grid }) => {
+      const nodes = grid.nodes.filter((n) => isAll || hexKey(n.hex) === at);
+      return nodes.length > 0 ? powerRing(nodes, (hex) => isSeen(map, hex)) : [];
+    }));
+  const packedIds = ({ structures }: SimState): string => structures.filter((s) => s.status === 'packed').map((s) => s.id).join();
+  const showsAllRings = () => lens === 'power' || selection.rings;
+
   /** What pylons and Crystal Focuses reach: all of them on the power lens or for a new building, else only the selected one. */
-  function drawRings({ structures, map }: SimState, px: number) {
-    for (const report of powerReports(structures)) {
-      const nodes = report.grid.nodes
-        .filter((n) => lens === 'power' || selection.rings || (selection.hex && equals(n.hex, selection.hex)));
-      if (nodes.length > 0) drawRing(nodes, isShort(report) ? theme.powerShort : theme.power, px, (hex) => isSeen(map, hex));
-    }
+  function drawRings(current: SimState, px: number) {
+    const rings = ringsOf(layout, packedIds(current), current.map, showsAllRings(), selection.hex ? hexKey(selection.hex) : '');
+    reportsOf(current.structures).forEach((report, i) => drawRing(rings[i]!, isShort(report) ? theme.powerShort : theme.power, px));
   }
 
-  function drawRing(nodes: readonly PowerNode[], color: string, px: number, isKnown: (hex: Axial) => boolean) {
+  function drawRing(whole: readonly RingHex[], color: string, px: number) {
+    const ring = whole.filter(({ hex }) => within(hexToWorld(hex)));
+    if (ring.length === 0) return;
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
     ctx.lineWidth = 2 * px;
-    const ring = powerRing(nodes, isKnown);
     ctx.globalAlpha = 0.12;
     for (const { hex } of ring) {
       tracePolygon(hexToWorld(hex), HEX_CORNERS);
@@ -523,13 +584,17 @@ export function createRenderer(
     ctx.stroke();
   }
 
+  const wiresOf = remember(powerWires);
+
   /** Overhead wires hang a little, so they never look like a corridor. */
   function drawWires({ structures }: SimState, px: number) {
     ctx.globalAlpha = lens === null || lens === 'power' ? 1 : FADED;
     ctx.lineWidth = (lens === 'power' ? 2.5 : 1.5) * px;
     ctx.lineCap = 'round';
-    for (const { from, to, live, short } of powerWires(structures)) {
+    for (const { from, to, live, short } of wiresOf(structures)) {
       const [a, b] = [hexToWorld(from), hexToWorld(to)];
+      // A wire spans a few hexes, so part of it can be due while neither end is.
+      if (![0, 0.25, 0.5, 0.75, 1].some((t) => within({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }))) continue;
       ctx.strokeStyle = short ? theme.powerShort : live ? theme.power : theme.powerOff;
       ctx.setLineDash(short ? [7 * px, 5 * px] : []);
       ctx.beginPath();
@@ -561,14 +626,14 @@ export function createRenderer(
 
   /** The ends of a corridor: at the side it uses, or just short of a building without fixed ones. */
   function portEnds(current: SimState, corridor: Corridor): { a: Point; b: Point } {
-    const [from, to] = [corridor.from, corridor.to].map((id) => current.structures.find((s) => s.id === id)!);
+    const [from, to] = [corridor.from, corridor.to].map((id) => ports.site(current, id));
     const [start, end] = [hexToWorld(from!.hex), hexToWorld(to!.hex)];
     const angle = Math.atan2(end.y - start.y, end.x - start.x);
     const endAt = ({ id, kind }: Structure, center: Point, sign: 1 | -1): Point => {
       if (!hasPorts(kind)) {
         return { x: center.x + sign * Math.cos(angle) * END_GAP, y: center.y + sign * Math.sin(angle) * END_GAP };
       }
-      const edge = edgeMiddle(ports(current, id).byCorridor.get(corridor.id)!);
+      const edge = edgeMiddle(ports.of(current, id).byCorridor.get(corridor.id)!);
       return { x: center.x + edge.x * PORT_AT, y: center.y + edge.y * PORT_AT };
     };
     return { a: endAt(from!, start, 1), b: endAt(to!, end, -1) };
@@ -639,20 +704,25 @@ export function createRenderer(
     };
   }
 
+  /** Lines, and whether one that joins nothing has a problem to show. Both follow from what lies and stands where. */
+  const knownLines = remember((_layout: number) => linesOf(state!).map((line) => ({ line, isBroken: lineProblem(state!, line) !== undefined })));
+
   /** Pieces of longer corridors (D42). A ring marks each end that leads nowhere, so a gap is easy to find. */
   function drawPieces(current: SimState, px: number) {
     const corridorOf = new Map(current.corridors.flatMap((c) => c.pieces.map((id) => [id, c] as const)));
-    for (const line of linesOf(current)) {
+    for (const { line, isBroken } of knownLines(layout)) {
       const { pieces, channel } = line;
+      if (!pieces.some((p) => within(hexToWorld(p.hex)))) continue;
       const status = corridorOf.get(pieces[0]!.id)?.status;
       ctx.globalAlpha = showsFlow(channel, status, lens) ? 1 : FADED;
       const color = theme.corridor[status ?? 'idle'];
       const ways = pieces.map((p) => pieceWay(p.hex, p));
       ways.forEach((way, i) => {
+        if (!within(hexToWorld(pieces[i]!.hex))) return;
         const width = strokeCorridor(way.trace, channel, pieces[i]!.tier, color, px);
         drawDart(way.middle, way.angle, Math.min(width + 5 * px, HEX_SIZE * 0.3), color, px);
       });
-      if (line.isRing || corridorOf.has(pieces[0]!.id) || !lineProblem(current, line)) continue;
+      if (line.isRing || corridorOf.has(pieces[0]!.id) || !isBroken) continue;
       const open = [...(line.from === null ? [ways[0]!.a] : []), ...(line.to === null ? [ways.at(-1)!.b] : [])];
       // With a building at both ends, one of them does not fit.
       for (const { x, y } of open.length > 0 ? open : [ways[0]!.a, ways.at(-1)!.b]) {
@@ -671,7 +741,7 @@ export function createRenderer(
   /** Links between buildings side by side. Cargo itself is never drawn. */
   function drawCorridors(current: SimState, px: number) {
     for (const corridor of current.corridors) {
-      if (corridor.pieces.length > 0) continue;
+      if (corridor.pieces.length > 0 || !within(corridorAt(current, corridor))) continue;
       const { channel, tier, status } = corridor;
       ctx.globalAlpha = showsFlow(channel, status, lens) ? 1 : FADED;
       const { a, b } = corridorEnds(current, corridor);
@@ -687,11 +757,19 @@ export function createRenderer(
     ctx.globalAlpha = 1;
   }
 
+  /** Where a corridor counts as drawn: between two buildings side by side, or on the piece in its middle. */
+  function corridorAt(current: SimState, { from, to, pieces }: Corridor): Point {
+    const hexOf = (id: number) => hexToWorld(ports.site(current, id).hex);
+    if (pieces.length === 0) return middleOf({ a: hexOf(from), b: hexOf(to) });
+    const id = pieces[Math.floor(pieces.length / 2)];
+    return hexToWorld(current.pieces.find((p) => p.id === id)!.hex);
+  }
+
   /** Drawn last, so that no structure hides a number. */
   function drawFlowLabels(current: SimState) {
     for (const corridor of current.corridors) {
       const { from, to, channel, tier, status, flow } = corridor;
-      if (status === 'idle' || !showsFlow(channel, status, lens)) continue;
+      if (status === 'idle' || !showsFlow(channel, status, lens) || !within(corridorAt(current, corridor))) continue;
       const rate = `${flowPrefix(channel)}${shownFlow(flow)}/${CORRIDOR_TIERS[tier]!.capacity / 1000}`;
       if (corridor.pieces.length > 0) {
         const id = corridor.pieces[Math.floor(corridor.pieces.length / 2)];
@@ -801,12 +879,10 @@ export function createRenderer(
 
   function drawStructures(current: SimState, detail: boolean) {
     const shares = shortShares(current.structures);
-    const [min, max] = [{ x: 0, y: 0 }, { x: view.width, y: view.height }].map((p) => screenToWorld(camera, view, p)) as [Point, Point];
     for (const structure of current.structures) {
       const { id, hex, kind, status, venting, stores, cutOff, forced } = structure;
       const center = hexToWorld(hex);
-      const margin = 2 * HEX_SIZE; // names are wider than their hex
-      if (center.x < min.x - margin || center.x > max.x + margin || center.y < min.y - margin || center.y > max.y + margin) continue;
+      if (!within(center)) continue;
       const isOn = isShown(structure, lens);
       if (lens === 'blockers' && isOn) {
         tracePolygon(center, HEX_CORNERS, 0.94);
@@ -817,7 +893,7 @@ export function createRenderer(
       ctx.globalAlpha = isOn ? 1 : FADED;
       drawStructure(kind, center, detail);
       if (hasPorts(kind)) {
-        const { sides, byCorridor } = ports(current, id);
+        const { sides, byCorridor } = ports.of(current, id);
         const shown = fixedSides(structure).map((way, i) => way ?? sides[i]!);
         drawPorts(shown, new Set(byCorridor.values()), forced, center, detail);
       }
@@ -934,59 +1010,123 @@ export function createRenderer(
     ctx.strokeRect(at.x - 4 * scale, at.y - 4 * scale, 8 * scale, 8 * scale);
   }
 
-  /** From here on, everything is drawn in world units. */
-  function useCamera() {
-    const sx = canvas.width / view.width;
-    const sy = canvas.height / view.height;
-    ctx.setTransform(
-      sx * camera.zoom, 0, 0, sy * camera.zoom,
-      sx * (view.width / 2 - camera.x * camera.zoom),
-      sy * (view.height / 2 - camera.y * camera.zoom),
-    );
+  function drawOverlay(_: SimState, detail: boolean, px: number) {
+    if (ghost) drawJobs(ghost.state, px, detail, ghost.fromId);
+    if (!hover) return;
+    tracePolygon(hexToWorld(hover.hex), HEX_CORNERS, 0.97);
+    ctx.lineWidth = 2 * px;
+    ctx.strokeStyle = hover.refused ? theme.strain.short : theme.selection;
+    ctx.globalAlpha = hover.refused ? 1 : 0.6;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
-  function drawOverlay() {
-    overlayFrame = 0;
-    if (view.width === 0 || view.height === 0) return;
-    ctx = overlayContext;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
-    useCamera();
-    const px = 1 / camera.zoom;
-    if (ghost) drawJobs(ghost.state, px, camera.zoom >= DETAIL_ZOOM, ghost.fromId);
-    if (hover) {
-      tracePolygon(hexToWorld(hover.hex), HEX_CORNERS, 0.97);
-      ctx.lineWidth = 2 * px;
-      ctx.strokeStyle = hover.refused ? theme.strain.short : theme.selection;
-      ctx.globalAlpha = hover.refused ? 1 : 0.6;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+  /** Prices would only be in the way of what these lenses show. */
+  const showsPrices = () => selection.claiming || !(lens === 'ecology' || lens === 'throughput' || lens === 'blockers');
+
+  /** Everything below the bots that is not land. */
+  function drawFlows(current: SimState, detail: boolean, px: number) {
+    if (lens === 'ecology') drawEcology(current, detail);
+    drawRings(current, px);
+    if (frontier && showsPrices()) drawFrontier(frontier, badgeStyle(zoom, DETAIL_ZOOM, selection.claiming), px);
+    drawSelection(px);
+    drawPieces(current, px);
+    drawCorridors(current, px);
+    drawWires(current, px);
+  }
+
+  function drawBuildings(current: SimState, detail: boolean, px: number) {
+    drawStructures(current, detail);
+    drawJobs(current, px, detail);
+    if (!detail) return;
+    drawFlowLabels(current);
+    if (!debugCoords) return;
+    for (const { hex, center } of cells) {
+      if (within(center)) text(`${hex.q},${hex.r}`, center.x, center.y - HEX_SIZE * 0.68, 6);
     }
-    ctx = context!;
   }
 
-  function draw() {
-    frame = 0;
-    if (!state || view.width === 0 || view.height === 0) return;
+  /** How everything of a layer looks, place by place. What does not belong to one hex is in `rest`: any change there paints the whole layer. */
+  interface Looks {
+    readonly rest: string;
+    readonly parts: ReadonlyMap<string, Part>;
+  }
+  let landLooks: Looks | undefined;
+  let flowLooks: Looks | undefined;
+  let buildingLooks: Looks | undefined;
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = theme.background;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const looksOf = (rest: readonly unknown[], parts: Iterable<readonly [string, Point, string]>): Looks => {
+    const byId = new Map<string, Part>();
+    for (const [id, { x, y }, look] of parts) byId.set(id, { x, y, look });
+    return { rest: rest.join('|'), parts: byId };
+  };
 
-    useCamera();
+  const looksOfLand = (): Looks => looksOf([], cells.map(({ hex, center, ground, borders }) =>
+    [hexKey(hex), center, `${ground} ${borders.map((b) => EDGES.indexOf(b)).join()}`] as const));
 
-    const min = screenToWorld(camera, view, { x: 0, y: 0 });
-    const max = screenToWorld(camera, view, { x: view.width, y: view.height });
-    const visible = cells.filter(
-      ({ center: c }) =>
-        c.x > min.x - HEX_SIZE && c.x < max.x + HEX_SIZE &&
-        c.y > min.y - HEX_SIZE && c.y < max.y + HEX_SIZE,
-    );
-    const detail = camera.zoom >= DETAIL_ZOOM;
-    /** One screen pixel in world units, for lines that keep their width at any zoom. */
-    const px = 1 / camera.zoom;
+  function looksOfFlows(current: SimState): Looks {
+    const parts: [string, Point, string][] = [];
+    const lineLook = new Map<number, string>();
+    for (const c of current.corridors) {
+      if (c.pieces.length === 0) parts.push([`c${c.id}`, corridorAt(current, c), `${c.status} ${c.tier}`]);
+      else for (const id of c.pieces) lineLook.set(id, c.status);
+    }
+    for (const p of current.pieces) parts.push([`p${p.id}`, hexToWorld(p.hex), `${lineLook.get(p.id) ?? ''} ${p.tier}`]);
+    if (frontier && showsPrices()) {
+      for (const { hex, eu, strain } of frontier.hexes) parts.push([`e${hexKey(hex)}`, hexToWorld(hex), `${eu} ${strain}`]);
+    }
+    if (lens === 'ecology') {
+      for (const { hex, center, ground } of cells) {
+        if (ground !== 'fog') parts.push([`l${hexKey(hex)}`, center, String(ecologyPoints(ecologyAt(current, hex)))]);
+      }
+    }
+    const grids = reportsOf(current.structures).map((r) => `${Number(isShort(r))}${Number(r.used > 0)}`).join();
+    return looksOf([layout, packedIds(current), grids], parts);
+  }
 
-    const current = state;
+  /** Stock levels are not drawn, so they are left out. */
+  function looksOfBuildings(current: SimState): Looks {
+    const shares = shortShares(current.structures);
+    const parts: [string, Point, string][] = current.structures.map((s) => [
+      `s${s.id}`, hexToWorld(s.hex),
+      `${s.status} ${s.venting} ${s.stores} ${s.cutOff} ${shares.get(s.id)} ${lens === 'throughput' ? shownSpeed(s) : ''} ${isShown(s, lens)}`,
+    ]);
+    for (const c of current.corridors) {
+      parts.push([`f${c.id}`, corridorAt(current, c), c.status === 'idle' ? '' : `${c.status} ${c.tier} ${shownFlow(c.flow)}`]);
+    }
+    return looksOf([layout, jobsLook(current)], parts);
+  }
+
+  /** Marks what looks different. Returns the new looks, to compare with the next time. */
+  function mark(target: Layer, before: Looks | undefined, after: Looks): Looks {
+    if (!before || before.rest !== after.rest) {
+      target.changeAll();
+      invalidate();
+    } else {
+      const changed = changedAt(before.parts, after.parts);
+      if (changed.length > 0) {
+        target.changeAt(changed);
+        invalidate();
+      }
+    }
+    return after;
+  }
+
+  /** Something other than the state decides how the map looks, such as a lens. */
+  function changeMap() {
+    flows.changeAll();
+    buildings.changeAll();
+    if (state) {
+      flowLooks = looksOfFlows(state);
+      buildingLooks = looksOfBuildings(state);
+    }
+    invalidate();
+  }
+
+  const botPictures: { readonly canvas: HTMLCanvasElement; look: string }[] = [];
+
+  /** Moves the bots a bit closer to where they are. They are small pictures, so a walk paints nothing else. */
+  function moveBots(current: SimState) {
     botsAt = current.bots.map((bot, i) => {
       const target = botPosition(current, bot);
       const from = botsAt[i];
@@ -996,49 +1136,101 @@ export function createRenderer(
       invalidate();
       return at;
     });
-
-    drawMap(visible, detail, px);
-    if (lens === 'ecology') drawEcology(current, visible, detail);
-    drawRings(current, px);
-    // Prices would only be in the way of what these lenses show.
-    const isBusy = lens === 'ecology' || lens === 'throughput' || lens === 'blockers';
-    if (frontier && (!isBusy || selection.claiming)) {
-      drawFrontier(frontier, badgeStyle(camera.zoom, DETAIL_ZOOM, selection.claiming), px);
-    }
-    drawSelection(px);
-    drawPieces(state, px);
-    drawCorridors(state, px);
-    drawWires(state, px);
-    // Under the structures, so its legs show around the one it stands on.
-    botsAt.forEach((at, i) => drawBot(at, detail, isLoaded(current.bots[i])));
-    drawStructures(state, detail);
-    drawJobs(state, px, detail);
-    if (detail) drawFlowLabels(state);
-    if (debugCoords && detail) {
-      for (const { hex, center } of visible) {
-        text(`${hex.q},${hex.r}`, center.x, center.y - HEX_SIZE * 0.68, 6);
+    while (botPictures.length > botsAt.length) botPictures.pop()!.canvas.remove();
+    const scale = camera.zoom * ratio;
+    const reach = Math.ceil(BOT_REACH * scale);
+    const corner = screenToWorld(camera, view, { x: 0, y: 0 });
+    // Rounded like the layers, so that a bot never trembles over the ground.
+    const [left, top] = [Math.round(-corner.x * scale), Math.round(-corner.y * scale)];
+    botsAt.forEach((at, i) => {
+      let picture = botPictures[i];
+      if (!picture) {
+        picture = { canvas: document.createElement('canvas'), look: '' };
+        Object.assign(picture.canvas.style, { position: 'absolute', left: '0', top: '0', willChange: 'transform' });
+        botStack.append(picture.canvas);
+        botPictures.push(picture);
       }
+      const loaded = isLoaded(current.bots[i]);
+      const look = `${scale} ${loaded}`;
+      if (look !== picture.look) {
+        picture.look = look;
+        picture.canvas.width = picture.canvas.height = 2 * reach;
+        picture.canvas.style.width = picture.canvas.style.height = `${(2 * reach) / ratio}px`;
+        ctx = picture.canvas.getContext('2d')!;
+        ctx.setTransform(scale, 0, 0, scale, reach, reach);
+        drawBot({ x: 0, y: 0 }, camera.zoom >= DETAIL_ZOOM, loaded);
+      }
+      picture.canvas.style.transform = `translate(${(left + at.x * scale - reach) / ratio}px, ${(top + at.y * scale - reach) / ratio}px)`;
+    });
+  }
+
+  /** Paints a layer if it is its turn, and tells whether that took much. */
+  function updateLayer(target: Layer, isZooming: boolean, isBusy: boolean): boolean {
+    const need = target.needs(camera, isZooming);
+    if (need === 'nothing') return false;
+    // One large painting per frame. The others can wait, because they are larger than the screen.
+    if (need === 'much' && isBusy) {
+      invalidate();
+      return false;
     }
-    if (lens === 'ecology' && drift) drawDrift(drift);
+    target.update(camera, isZooming);
+    return need !== 'little';
+  }
+
+  function draw() {
+    const start = performance.now();
+    reportHover();
+    frame = 0;
+    if (!state || view.width === 0 || view.height === 0) return;
+    let overlayMs = performance.now() - start;
+    const isZooming = performance.now() - zoomedAt < ZOOM_REST_MS;
+    let isBusy = false;
+    let next = turn;
+    for (let i = 0; i < layers.length; i++) {
+      const at = (turn + i) % layers.length;
+      const before = performance.now();
+      if (updateLayer(layers[at]!, isZooming, isBusy)) {
+        isBusy = true;
+        next = (at + 1) % layers.length;
+      }
+      if (layers[at] === overlay) overlayMs += performance.now() - before;
+    }
+    turn = next;
+    for (const each of layers) each.place(camera);
+    moveBots(state);
+    events.onFrame?.({ map: performance.now() - start - overlayMs, overlay: overlayMs });
   }
 
   const detachInput = attachCameraInput(canvas, {
     onPan: (dx, dy) => setCamera(pan(camera, dx, dy)),
     onZoom: (anchor, factor) => setCamera(zoomAt(camera, view, anchor, factor)),
-    onTap: (point) => events.onTap(hexUnder(point)),
+    onTap(point) {
+      reportHover();
+      events.onTap(hexUnder(point));
+    },
     onHover(point) {
       const last = pointer;
       pointer = point;
-      if (point) reportHover();
+      isHoverDue = point !== null;
+      if (point) invalidate();
       else if (last) events.onHover(null, last);
     },
-    onCancel: () => events.onCancel(),
-    onGrab: (point) => (isDragging = events.onGrab(hexUnder(point))),
+    onCancel() {
+      reportHover();
+      events.onCancel();
+    },
+    onGrab(point) {
+      reportHover();
+      return (isDragging = events.onGrab(hexUnder(point)));
+    },
     onDrag(point) {
       pointer = point;
-      reportHover();
+      isHoverDue = true;
+      invalidate();
     },
     onDrop(isDone) {
+      // Where the mouse let go counts, even if no frame was drawn since.
+      reportHover();
       isDragging = false;
       events.onDrop(isDone);
     },
@@ -1050,21 +1242,26 @@ export function createRenderer(
   return {
     setState(next) {
       const mapChanged = next.map !== state?.map || next.techs !== state.techs;
-      const nextFrontier = updateFrontier(frontier, next);
-      const pricesChanged = nextFrontier.hexes !== frontier?.hexes;
-      frontier = nextFrontier;
-      const nextShown = picture(next, lens);
+      frontier = updateFrontier(frontier, next);
       // A loaded save can put the bot anywhere, so it jumps there instead of gliding.
       const jumped = next.bots.some((b, i) => {
         const before = state?.bots[i];
         return !before || distance(b.hex, before.hex) > 1;
       });
       if (jumped) botsAt = [];
+      if (!state || !sameLayout(state, next)) layout += 1;
+      const botsMoved = next.bots !== state?.bots;
       state = next;
-      if (mapChanged) cells = buildCells(next);
-      if (!mapChanged && !pricesChanged && nextShown === shown) return;
-      shown = nextShown;
-      invalidate();
+      if (mapChanged) {
+        cells = buildCells(next);
+        landLooks = mark(land, landLooks, looksOfLand());
+        // What a grid reaches ends at the fog.
+        if (showsAllRings() || selection.hex) flows.changeAll();
+        if (debugCoords) buildings.changeAll();
+      }
+      flowLooks = mark(flows, flowLooks, looksOfFlows(next));
+      buildingLooks = mark(buildings, buildingLooks, looksOfBuildings(next));
+      if (botsMoved) invalidate();
     },
     setSelection(next) {
       const same =
@@ -1073,17 +1270,24 @@ export function createRenderer(
         next.targets.length === selection.targets.length &&
         next.targets.every((t, i) => equals(t, selection.targets[i]!));
       selection = next;
-      if (!same) invalidate();
+      if (same) return;
+      flows.changeAll();
+      if (state) flowLooks = looksOfFlows(state);
+      invalidate();
     },
     setHover(next) {
       const same = next && hover ? equals(next.hex, hover.hex) && next.refused === hover.refused : next === hover;
+      if (same) return;
+      overlay.changeAt([hover, next].flatMap((h) => (h ? [hexToWorld(h.hex)] : [])));
       hover = next;
-      if (!same) invalidateOverlay();
+      invalidate();
     },
     setGhost(next, fromId) {
-      if (!next && !ghost) return;
-      ghost = next && { state: next, fromId };
-      invalidateOverlay();
+      const look = next ? jobsLook(next, fromId) : '';
+      if (look === (ghost?.look ?? '')) return;
+      ghost = next && { state: next, fromId, look };
+      overlay.changeAll();
+      invalidate();
     },
     bringIntoView(hex, area, around = 0) {
       const at = hexToWorld(hex);
@@ -1098,10 +1302,12 @@ export function createRenderer(
       if (next === lens && nextDrift.direction === drift?.direction) return;
       lens = next;
       drift = nextDrift;
-      invalidate();
+      drawDrift();
+      changeMap();
     },
     setDebugCoords(visible) {
       debugCoords = visible;
+      buildings.changeAll();
       invalidate();
     },
     zoomBy: (factor) =>
@@ -1110,8 +1316,8 @@ export function createRenderer(
     recenter: () => setCamera(HOME),
     destroy() {
       cancelAnimationFrame(frame);
-      cancelAnimationFrame(overlayFrame);
-      overlay.remove();
+      clearTimeout(zoomTimer);
+      stack.remove();
       observer.disconnect();
       detachInput();
     },

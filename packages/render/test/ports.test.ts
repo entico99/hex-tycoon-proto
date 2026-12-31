@@ -14,7 +14,7 @@ test('the remembered sides are always those that the sim gives, while a base is 
   const start = opened(SEED);
   let state: SimState = { ...start, structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, scrap: 100 * UNIT } })) };
   const check = () => {
-    for (const { id } of state.structures) expect(ports(state, id)).toEqual(portsOf(state, id));
+    for (const { id } of state.structures) expect(ports.of(state, id)).toEqual(portsOf(state, id));
   };
   state = order(state, { type: 'place', kind: 'smelter', hex: { q: 0, r: 0 }, facing: 5, connect: true });
   state = order(state, { type: 'place', kind: 'extractor', hex: { q: 1, r: 0 }, facing: 0, connect: true });

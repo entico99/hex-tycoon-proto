@@ -1,7 +1,7 @@
 import { applyCommand, buildingAt, tick, UNIT, type Command, type SimState } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { lit, opened } from '../../../packages/sim/test/helpers.ts';
-import { describeHover } from '../src/hover.ts';
+import { createHoverCache, describeHover } from '../src/hover.ts';
 import { buildItems, describePanel, moveGhost, NO_FOCUS, placeMode, rotateAt, tapMode, type Mode } from '../src/panel.ts';
 
 const SEED = 7;
@@ -89,4 +89,15 @@ test('the build bar has a key for every building, and says what is still locked'
   expect(items.every((i) => i.key !== '')).toBe(true);
   expect(items[0]).toMatchObject({ key: '1', label: 'Salvage Extractor', detail: '20 Scrap', enabled: true });
   expect(items.find((i) => i.id === 'pylon')).toMatchObject({ enabled: false, detail: 'Needs Power Network: claim 5 more hexes' });
+});
+
+test('a remembered tooltip is the same as a new one, also after a game step or in another mode', () => {
+  const remembered = createHoverCache();
+  const place: Mode = { ...placeMode(START, 'yard', HOME, false), follows: true };
+  for (const state of [START, run(START, 1)]) {
+    for (const mode of [null, place]) {
+      for (const hex of [HOME, YARD, FIELD, HOME]) expect(remembered(state, mode, hex)).toEqual(describeHover(state, mode, hex));
+    }
+  }
+  expect(remembered(START, null, HOME)).toBe(remembered(START, null, HOME));
 });

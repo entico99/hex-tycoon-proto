@@ -15,3 +15,19 @@ body {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* The timing readout for development. */
+.perf {
+  position: absolute;
+  bottom: 150px; /* above the build bar */
+  left: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(20 24 26 / 0.94);
+  font: 12px/1.4 ui-monospace, Consolas, monospace;
+}
+
+.perf[hidden] {
+  display: none;
+}
