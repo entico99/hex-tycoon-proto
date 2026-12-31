@@ -23,7 +23,8 @@ npm run open:android  # or open:ios
 | Mouse over a hex | Tells what is there |
 | 1 to 9, 0, - | Pick a building, then click the map |
 | R, Shift+R | Rotate the ghost, or what is under the mouse |
-| Esc, right click | Back |
+| Right click | Send the robot there, or leave what is being placed or drawn |
+| Esc | Back |
 | C | Claim land |
 | Z, X, V | Lenses: Power, Throughput, Blockers |
 | Drag from a building or an open corridor | Draw a corridor, let go at a building to order it |

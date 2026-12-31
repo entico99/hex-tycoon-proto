@@ -18,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN, sourceAt } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 26;
+export const SAVE_VERSION = 27;
 
 /**
  * Older regions have no sources of power (D58), so nothing in them could be powered any more. They still
@@ -543,6 +543,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     if (!isObject(state) || !isListOf(state['corridors'], isObject)) throw new SaveError(DAMAGED);
     return { ...save, state: { ...state, corridors: state['corridors'].map((c) => ({ ...c, moved: {} })) } };
   },
+  // There are orders to walk somewhere (D65). Nothing in an older save changes.
+  26: (save) => save,
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -685,6 +687,7 @@ const JOB_FIELDS: Readonly<
   gather: (job, is) => is.hex(job['hex']),
   grind: (job, is) => is.hex(job['hex']),
   claim: (job, is) => is.hex(job['hex']),
+  walk: (job, is) => is.hex(job['hex']),
   build: (job, is) => is.hex(job['hex']) && isStructureKind(job['kind']) && isSide(job['facing']),
   lay: ({ hex, in: takes, out, channel }, is) => is.hex(hex) && isBend(takes, out) && isChannel(channel),
   relocate: (job, is) => is.hex(job['hex']) && is.structure(job['structure']),
