@@ -580,7 +580,7 @@ Marcin asked for this on 2026-12-31. It changes no game rule. Points marked (Cla
 - **Overview**: below zoom 0.7 buildings stay simple shapes (Claude).
 - **Closest zoom**: the edge of a hex is 200 pixels long there, as Marcin asked on 2026-12-31. Pictures are 1024 pixels wide, enough for screens with double density. Names, numbers and badges stop growing at zoom 3, so that they do not cover the art (Claude).
 - **States stay shared**: one picture for each building, with the same tints, badges and lenses over all of them. No state needs a picture of its own.
-- **Vector art** (Marcin, 2026-12-31): all pictures become SVG for now, for exact geometry and tiles that link. Done are the Salvage Extractor, the Grinder, the Vent Clamp and the Exploration Depot. They have no ground of their own, so that the machine can stand on any tile (Marcin). Rails end at the middle of the walls, and the collars lie over them. Import takes off the ground and the drawn arrows, fits the ways in and out to the sides of an unturned building, and puts moving parts in files of their own (Claude). An SVG is drawn once for each size and look and then kept, like any picture.
+- **Vector art** (Marcin, 2026-12-31): all pictures become SVG for now, for exact geometry and tiles that link. Done are the Salvage Extractor, the Grinder, the Vent Clamp and the Exploration Depot. They have no ground of their own, so that the machine can stand on any tile (Marcin). Rails end at the middle of the walls, and the light of D65 runs on them. Import takes off the ground and the drawn arrows, fits the ways in and out to the sides of an unturned building, and puts moving parts in files of their own (Claude). An SVG is drawn once for each size and look and then kept, like any picture.
 - **A source under its tap is not drawn**, because the picture of the tap shows it (Claude). A building without a recipe, such as a depot, never counts as paused (Claude).
 - **Lenses** mute every picture alike, so that their colours and the badges stand out. Badges, numbers and names are always above the art. The robot is above buildings, because pictures fill their hex (Claude).
 
@@ -658,14 +658,14 @@ Marcin's prompt of 2026-12-31, with two hulls and a sheet of ports. It goes furt
   - green: a link stays or joins
   - dashed and faded, with a cross: a link between buildings side by side detaches
   - a red wall with a warning sign: a laid corridor is in the way (Q2-B). A click is refused, and the panel offers "Disconnect and turn". The pieces stay, and join again when a side fits.
-- **Layers.** The hull is turned and cached. Over it lie the port collars, flush with the middle of their walls, drawn and not part of any picture. The marks of states are on a layer above.
-- **Collars.** IN is a socket with cyan chevrons toward the middle, OUT a raised collar with amber ones outward. Dim without a corridor, rimmed when linked, and lit where goods flow. A wall without a port is plain. Storage and buildings that take in on any side show collars only where a corridor ends. In the overview a used side is an arrow.
+- **Layers.** The hull is turned and cached. Over it lies the light on the rails (D65), drawn and not part of any picture. The marks of states are on a layer above.
+- **Collars** with chevrons marked every port until D65. Now a port is the rail that leads out of the building.
 - **Any transfer moves the bays, always** (Marcin, 2026-12-31). While goods, resources or waste move through a link, the ports at both of its ends are lit and a light runs through them. That holds for links between buildings side by side and laid corridors alike, at any rate, and also while the link is held up and moves only a little. Only the flow decides, never the state of the link. So a flow is 0 only if nothing at all moved, and the map writes `<0.1` for one too small to show.
   - A link stays lit for 10 ticks after its last transfer, so that small batches do not flicker (Claude).
-  - The light runs wherever ports have collars (from zoom 0.7 on), on every lens. In the overview below that, a side in use is an arrow, and a larger one where goods move. The light stops while the map moves, and when the player's system asks for less motion. The ports stay lit then (Claude).
+  - The light runs from zoom 0.7 on, on every lens. In the overview below that, a side in use is an arrow, and a larger one where goods move. The light stops while the map moves, and when the player's system asks for less motion. The ports stay lit then (Claude).
 - **Marks of states** stand near the top of the middle and never cover a wall: a green check while it works, an orange triangle with the share of speed in a shortage, a blue bolt without power, an olive square with a W for a waste jam, two bars while it is packed. The sheet has the orange triangle for a jam, too, but a shortage and a jam must be told apart (D38), so the jam has its own (Claude). Missing input and full output keep `…` and `■`.
 - A hull is painted again only when its key changes: the kind, the rotation and the ports that are active. The ids of the flowing corridors stand for the bits of the walls, which follow from them and the layout.
-- The collars of a building are drawn once for each combination of its six walls, and copied from then on.
+- What lies on the walls of a building is drawn once for each combination of its six walls, and copied from then on.
 - **A laid corridor takes the cargo that both ends handle** (Claude). If it was laid for a kind that its two buildings do not share, and they share just one other, it switches to that. So a corridor from a Grinder that was laid open, as Goods, carries Waste once a Waste Processor stands at its end. Where both kinds fit, as at a Supply Depot, it keeps what it was laid for.
 - A building with a waste jam says whether nothing takes its waste away or its corridor is too slow, and names a corridor that is not finished.
 - An older save turns each Grinder and Extractor so that its corridors keep their sides.
@@ -702,6 +702,15 @@ Marcin's prompt of 2026-12-31, with a sheet of tracks and a sheet of mites. It r
 - **Tracks** cover their hex, for Solids and Waste. The colour of the status runs along the rack in the middle. All tiers share one picture (Claude).
 - **Water** has no carrier on the sheet, so its corridors keep the line and the light. **Buildings side by side** have no track between them, so there only the bays light up and move, as always (D62). Mites do not walk back empty (Claude).
 - Saves have version 26, for `moved`. No other result of the sim changes.
+
+### D65. Rails instead of icons on the gates
+
+Marcin, 2026-12-31, after the first vector pictures: the icons that marked active and idle gates are not needed. It replaces the collars of D62. Points marked (Claude) are Claude's readings.
+
+- **No icons on gates**, in use or not (Marcin). The rails and gates of the pictures show where goods go in and out.
+- **Any transfer still moves the bays, always** (D62). While goods pass, the rails at both ends of the link are tinted, amber out of a building and cyan into one, and a soft light runs along them the way the goods go. A rail at rest has no light (Claude).
+- **Buildings without a picture** get rails of the same kind, with a blue gate in and a brown one out, wherever they had a collar (Claude).
+- What a turn does still shows at each wall: green rails, a dashed box with a cross, a red wall. A side that the player forced keeps its bar, and in the overview a used side stays an arrow (Claude).
 
 ## Rules and numbers
 
