@@ -72,6 +72,54 @@ test('a corridor back leans on the one the other way, and only right next to tha
   expect(works).toEqual([0, 1, 3, 4]);
 });
 
+// One side, one neighbour (D60)
+
+test('no side serves two neighbours: the corridor that would share one is refused by name', () => {
+  const start = ownAll(base(['hub', EAST, { scrap: 50 }], ['smelter', HOME], ...[1, 2, 3, 4, 5].map((i): ['yard', Axial] => ['yard', DIRECTIONS[i]!])));
+  const forth: Command = { type: 'link', from: 1, to: 2 };
+  const back: Command = { type: 'link', from: 2, to: 1 };
+  let checked = 0;
+  for (let f = 0; f < 6; f++) {
+    // The depot feeds the Grinder and takes its Components back over the side next to it.
+    const first = applyCommand(turned(start, 2, f), forth);
+    const second = first.ok ? applyCommand(first.state, back) : first;
+    if (!first.ok || !second.ok) continue;
+    const { byCorridor } = portsOf(second.state, 2);
+    const leaned = byCorridor.get(second.state.corridors.find((c) => c.from === 2)!.id)!;
+    const other = 2 + leaned; // the yard on that side
+    expect(reasonFor(second.state, { type: 'link', from: 2, to: other })).toMatch(/side of Grinder \(0,0\) is taken by Grinder \(0,0\) → Supply Depot/);
+    // The other way round, too.
+    expect(reasonFor(play(first.state, { type: 'link', from: 2, to: other }), back)).toMatch(/is taken by Grinder \(0,0\) → Storage Yard/);
+    checked++;
+  }
+  expect(checked).toBe(2);
+});
+
+test('a corridor that leans on the side next to it leaves the sides of others alone', () => {
+  // Storage on Auto has free sides, so its way back to the Recycler goes round the one to the Grinder.
+  const s = link(link(link(base(['hub', HOME], ['recycler', EAST], ['smelter', NORTH_EAST], ['smelter', SOUTH_EAST]), 2, 1), 1, 2), 1, 3);
+  const { byCorridor } = portsOf(s, 1);
+  expect(new Set(byCorridor.values()).size).toBe(3);
+  expect(byCorridor.get(s.corridors[2]!.id)).toBe(1);
+});
+
+test('six Grinders reach one Waste Processor, each over a side of its own', () => {
+  // Three stand beside it, and three more send their Waste over a piece on the sides between them.
+  const beside = [0, 2, 4];
+  const spots = [...beside.map((i) => DIRECTIONS[i]!), ...[1, 3, 5].map((i) => ({ q: DIRECTIONS[i]!.q * 2, r: DIRECTIONS[i]!.r * 2 }))];
+  let s = ownAll(base(['processor', HOME], ...spots.map((hex): ['smelter', Axial] => ['smelter', hex])));
+  spots.forEach((_, n) => {
+    const id = n + 2;
+    const way = n < 3 ? { type: 'link', from: id, to: 1, channel: 'waste' } as const : via(id, [DIRECTIONS[[1, 3, 5][n - 3]!]!], HOME, 'waste');
+    const facing = [0, 1, 2, 3, 4, 5].find((f) => applyCommand(turned(s, id, f), way).ok)!;
+    s = settle(play(turned(s, id, facing), way));
+  });
+  expect(s.corridors).toHaveLength(6);
+  expect(new Set(portsOf(s, 1).byCorridor.values()).size).toBe(6);
+  s = { ...s, structures: s.structures.map((x) => (x.kind === 'smelter' ? { ...x, stock: { ...x.stock, slag: 5 * UNIT } } : x)) };
+  expect(run(s, 5).corridors.every((c) => c.flow > 0)).toBe(true);
+});
+
 // Sides that the player forces (D35)
 
 test('a yard has the same sides as a depot: they follow its corridors', () => {

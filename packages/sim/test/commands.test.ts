@@ -169,7 +169,7 @@ test('a processor in use is blocked too, a building that made no waste is not', 
   expect(reasonFor(s, { type: 'remove', structure: 2 })).toBe('Must be empty of Waste first');
   // Its present speed counts, because it now runs on power (D40): a Focus keeps it at full speed here.
   const busy = { ...s, structures: s.structures.map((x) => (x.id === 2 ? { ...x, speed: 1000 } : x)) };
-  expect(clearances(busy, structureById(busy, 2)!)[0]!.etaMs).toBe(20_000);
+  expect(clearances(busy, structureById(busy, 2)!)[0]!.etaMs).toBe(1875);
   expect(clearances(s, structureById(s, 2)!)[0]!.etaMs).toBe(30_000);
   expect(applyCommand(s, { type: 'remove', structure: 3 }).ok).toBe(true);
 });

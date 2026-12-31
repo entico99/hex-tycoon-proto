@@ -160,18 +160,19 @@ export const STRUCTURES = [
     storageSlots: HUB_SLOTS,
   },
   {
-    // It must stay slow (D10). Without it, or without power, waste still clears by absorption (D11).
+    // One clears what 3 Grinders make, so it is worth a corridor from each (D60). Without it, or without
+    // power, waste still clears by absorption (D11).
     id: 'processor',
     label: 'Basic Waste Processor',
     cost: { metal: 5 },
     buildTicks: 30,
     slots: [
       {
-        resource: 'slag', capacity: 30, accepts: true, offers: false,
+        resource: 'slag', capacity: 60, accepts: true, offers: false,
         absorption: WASTE_ABSORPTION, blocksRemoval: true,
       },
     ],
-    recipe: { consumes: { slag: 50 }, produces: {} },
+    recipe: { consumes: { slag: 1500 }, produces: {} },
     power: { uses: 500 },
   },
   {
@@ -307,7 +308,7 @@ interface Improvement {
 }
 
 export const IMPROVEMENTS: readonly Improvement[] = [
-  { tech: 'waste-relief', recipe: { kind: 'processor', percent: 400 }, absorption: 150 },
+  { tech: 'waste-relief', recipe: { kind: 'processor', percent: 200 }, absorption: 150 },
 ];
 
 const absorbs = (kind: StructureKind) => structureDef(kind).slots.some((s) => s.absorption);

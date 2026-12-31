@@ -94,6 +94,7 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] First concept art (D56): pictures of the Salvage Extractor and the Grinder on the map and on buttons, and a manifest with a place for all others
 - [x] Load and Unload at any building that has or takes the good (D55)
 - [ ] Trial (D58): power from heat vents and crystal seams that are tapped, and a first land of 15 hexes with a Fumarole on it (D59). Merged, waits for Marcin to play it and to tune the numbers
+- [x] One Basic Waste Processor for 3 Grinders, and one side for each neighbour (D60)
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
 - [ ] Marcin has played it for 30 to 60 minutes and approved it
 

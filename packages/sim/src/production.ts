@@ -1,6 +1,6 @@
 import { absorptionAt } from './ecology.ts';
 import { makesOf, sharePower } from './power.ts';
-import { entries, UNIT, type Amounts, type ResourceId } from './resources.ts';
+import { entries, resourceDef, UNIT, type Amounts, type ResourceId } from './resources.ts';
 import type { Structure, StructureStatus } from './state.ts';
 import { workDef, type StructureDef } from './structures.ts';
 import type { TechId } from './techs.ts';
@@ -37,7 +37,10 @@ function planWork({ stock: held }: Structure, { slots, recipe }: StructureDef, d
   };
   let venting = false;
   for (const [id, rate] of entries(recipe.consumes)) {
-    limit(Math.floor(stock[id]! / rate), 'short-input');
+    const possible = Math.floor(stock[id]! / rate);
+    // Less waste than it could clear is spare room, not something that holds it up (D60).
+    const isSpare = entries(recipe.produces).length === 0 && resourceDef(id).channel === 'waste';
+    limit(possible, !isSpare ? 'short-input' : possible > 0 ? 'running' : 'idle');
   }
   for (const [id, rate] of entries(recipe.produces)) {
     const slot = slots.find((s) => s.resource === id)!;

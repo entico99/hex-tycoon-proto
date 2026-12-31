@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  CORRIDOR_TIERS, evenSplit, structureDef, UNIT, WASTE_ABSORPTION,
+  blockersOf, CORRIDOR_TIERS, evenSplit, structureDef, UNIT, WASTE_ABSORPTION,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
 import { base as unlit, litBase as base, link, play, run, settle, units } from './helpers.ts';
@@ -67,8 +67,8 @@ test('absorption: a constant trickle that always empties the waste', () => {
 });
 
 test('the waste processor needs nothing but waste, and clears it faster than the trickle', () => {
-  const s = run(base(['processor', A, { slag: 30 }]), 100 * SECOND);
-  expect(units(s, 1, 'slag')).toBe(15);
+  const s = run(base(['processor', A, { slag: 30 }]), 10 * SECOND);
+  expect(units(s, 1, 'slag')).toBe(14);
   expect(structure(s, 1).status).toBe('running');
 });
 
@@ -86,19 +86,23 @@ test('deadlock recovery: a full smelter picks up speed once a processor is linke
   const relieved = run(linked, 5 * SECOND);
   expect(structure(relieved, 2)).toMatchObject({ status: 'running', speed: 1000, venting: false });
 
-  // Once the processor is full too, the smelter settles at half speed: a fallback, not a cure.
-  // A little less, because its own land is no longer neutral (D26).
-  const settled = structure(run(linked, 150 * SECOND), 2);
-  expect(settled.status).toBe('waste-full');
-  expect(settled.speed).toBeGreaterThan(450);
-  expect(settled.speed).toBeLessThanOrEqual(500);
+  // One processor is more than enough for one smelter, so the jam does not come back (D60).
+  expect(structure(run(linked, 150 * SECOND), 2)).toMatchObject({ status: 'running', speed: 1000, venting: false });
 });
 
-test('waste fallbacks are too slow to keep up with a smelter', () => {
+test('the trickle is too slow to keep up with a smelter, and one processor clears what 3 of them make', () => {
   const made = structureDef('smelter').recipe!.produces.slag!;
-  const processed = structureDef('processor').recipe!.consumes.slag!;
   expect(WASTE_ABSORPTION * 4).toBeLessThanOrEqual(made);
-  expect(2 * WASTE_ABSORPTION + processed).toBeLessThanOrEqual(made / 2);
+  expect(structureDef('processor').recipe!.consumes.slag!).toBe(3 * made);
+});
+
+test('a processor with room to spare is not held up by anything', () => {
+  const s = run(base(['processor', A, { slag: 0.05 }]), 1);
+  expect(structure(s, 1)).toMatchObject({ status: 'running' });
+  expect(structure(s, 1).speed).toBeLessThan(1000);
+  expect(blockersOf(structure(s, 1))).toEqual([]);
+  const empty = structure(run(s, 5 * SECOND), 1);
+  expect([empty.status, empty.speed, blockersOf(empty)]).toEqual(['idle', 0, []]);
 });
 
 test('evenSplit shares equally, overflows, and never loses a unit', () => {
