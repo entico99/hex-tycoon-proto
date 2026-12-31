@@ -1,7 +1,7 @@
 import {
   add, blockersOf, distance, equals, hexKey, isShort, isThrottled, isWired, neighbors, powerReports, resourceDef,
   RESOURCES, structureDef,
-  type Axial, type Blocker, type ChannelId, type CorridorStatus, type PowerNode, type Structure, type StructureKind,
+  type Axial, type Blocker, type ChannelId, type Corridor, type CorridorStatus, type PowerNode, type Structure, type StructureKind,
 } from '@hex/sim';
 import { remember } from './remember.ts';
 
@@ -43,7 +43,22 @@ export const flowPrefix = (channel: ChannelId): string =>
   channel === 'solids' ? '' : `${RESOURCES.find((r) => r.channel === channel)?.label ?? ''} `;
 
 /** A rate as the map writes it. Smaller changes are not worth a redraw. */
-export const shownFlow = (milli: number): string => (milli / 1000).toFixed(1);
+export const shownFlow = (milli: number): string => (milli > 0 && milli < 50 ? '<0.1' : (milli / 1000).toFixed(1));
+
+/** For how many game ticks a corridor stays lit after goods moved, so that small batches do not flicker. */
+export const LIT_TICKS = 10;
+
+/**
+ * The corridors where goods move, by the tick in which they last did (D62). Only the flow counts: a
+ * corridor that is held up may still move a little, and then its ports are lit like any others.
+ */
+export function litCorridors(before: ReadonlyMap<number, number>, corridors: readonly Corridor[], tick: number): ReadonlyMap<number, number> {
+  return new Map(corridors.flatMap(({ id, flow }): [number, number][] => {
+    const last = flow > 0 ? tick : before.get(id);
+    // A tick from the future is from another game.
+    return last !== undefined && last <= tick && tick - last < LIT_TICKS ? [[id, last]] : [];
+  }));
+}
 
 /** `powerReports`, worked out once for each list of buildings. The map asks for it several times. */
 export const reportsOf = remember(powerReports);

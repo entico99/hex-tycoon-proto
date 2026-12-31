@@ -1,6 +1,6 @@
-import { newStructure } from '@hex/sim';
+import { newStructure, type Corridor } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { concerns, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, shortShares, shownFlow } from '../src/lens.ts';
+import { concerns, ecologyPoints, ecologyTint, flowPrefix, LIT_TICKS, litCorridors, powerRing, powerWires, shortShares, shownFlow } from '../src/lens.ts';
 import { plumesOf } from '../src/renderer.ts';
 
 const at = (id: number, kind: Parameters<typeof newStructure>[1], q: number, r = 0) => newStructure(id, kind, { q, r });
@@ -76,4 +76,20 @@ test('ecology is shown in whole points, tinted both ways from neutral', () => {
 test('a vent steams more the more power it gives, also after its numbers change', () => {
   expect([2000, 1500, 1000].map(plumesOf)).toEqual([3, 2, 1]);
   expect([100, 9000].map(plumesOf)).toEqual([1, 4]);
+});
+
+test('any transfer lights both bays of its link, whatever its state or speed, and nothing else does (D62)', () => {
+  const link = (id: number, status: Corridor['status'], flow: number): Corridor =>
+    ({ id, from: 1, to: 2, channel: 'waste', tier: 0, flow, status, pieces: [] });
+  const all = (['flowing', 'limited', 'blocked', 'filtered', 'idle'] as const).flatMap((s, i) => [link(2 * i, s, 1), link(2 * i + 1, s, 0)]);
+  const lit = litCorridors(new Map(), all, 100);
+  expect([...lit.keys()]).toEqual([0, 2, 4, 6, 8]);
+  // Batches: it stays lit in between, and goes out once nothing moved for a while.
+  const still = [link(0, 'blocked', 0)];
+  expect(litCorridors(lit, still, 100 + LIT_TICKS - 1).has(0)).toBe(true);
+  expect(litCorridors(lit, still, 100 + LIT_TICKS).has(0)).toBe(false);
+  // Another game was loaded, or the corridor is gone.
+  expect(litCorridors(lit, still, 5).size).toBe(0);
+  expect(litCorridors(lit, [], 101).size).toBe(0);
+  expect([shownFlow(0), shownFlow(1), shownFlow(100)]).toEqual(['0.0', '<0.1', '0.1']);
 });
