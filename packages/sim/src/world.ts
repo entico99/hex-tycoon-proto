@@ -48,8 +48,8 @@ const START = {
   water: [{ q: -2, r: 1 }, { q: -2, r: 2 }],
   /** Nothing: the robot gathers its first Scrap by hand (D45), and there is no power before the first tap (D58). */
   structures: [],
-  /** EU in the bank, enough to claim the way to a second vent and the vent itself (D58). */
-  eu: 300,
+  /** EU in the bank. None: the first vent lies on the first land, and a depot earns what the next one costs (D59). */
+  eu: 0,
 } as const satisfies {
   sight: number;
   vent: Axial;

@@ -592,13 +592,13 @@ Marcin decided this on 2026-12-31, after the concept art. It replaces the hexes 
 
 ### D58. Heat vents and crystal seams (trial)
 
-Marcin decided the direction on 2026-12-31: power comes from places on the map that the player scouts and taps, not from generators that can stand anywhere. Heat vents come early, crystal seams late. This is a trial to play and to tune. The five points marked (open) are Claude's working assumptions, and Marcin has not decided them. All numbers and the points marked (Claude) are Claude's.
+Marcin decided the direction on 2026-12-31: power comes from places on the map that the player scouts and taps, not from generators that can stand anywhere. Heat vents come early, crystal seams late. This is a trial to play and to tune. The points marked (open) are Claude's working assumptions, and Marcin has not decided them. All numbers and the points marked (Claude) are Claude's.
 
 - **A source lies on one hex**, in the deposit layer. It never runs dry (Claude). Only its own tap can stand there: a Vent Clamp on a vent, a Crystal Focus on a seam. A tap can stand nowhere else.
 - **What a tap makes comes from its source**, not from the building: Fumarole 2.0, Hot Seep 1.5, Warm Basalt Shelf 1.0, Crystal Seam 2.0 Power per second. The numbers are `makes` in `DEPOSITS`. A change counts at once, in running games too.
 - **The Vent Clamp** costs 40 Scrap, which can be gathered by hand, and needs no Components and no discovery. It gives power to 2 hexes around it, like a pylon.
 - **Power goes on by Power Pylons.** Channels carry goods, water and waste only (open).
-- **A new game starts with 300 EU** and no goods, so that the land up to the second vent can be claimed at once (open, see D59). The number is `START.eu` in `world.ts`.
+- **A new game starts with no EU and no goods** (Marcin, D59). The trial first gave 300 EU for the claims up to the first vent.
 - **The first finished tap discovers the Power Network**, which unlocks the Power Pylon (open). It stays known if the tap goes. This replaces the 5 claims.
 - **Where sources lie** (`SOURCES` in `deposits.ts`): a Fumarole on the first land and another just outside it (D59), 1 more vent at 4 to 5 hexes, and 9 from 6 hexes on, each at least 4 hexes from the next. Three seams of 3 hexes each: one with its middle at 6 to 7 hexes, two from 8 on. Every region gets the same amounts, and the seed picks the places.
 - **Vents hide in the fog**, except the first one (D59). **Seams glow through the fog** from the first minute, but the terrain under them stays hidden (open).
@@ -615,7 +615,8 @@ Marcin asked for this on 2026-12-31, after playing the trial of D58: the first l
 - **The first land has 15 hexes** instead of 9. All of it can be built on, and at least 3 hexes are Scrap Fields. The first loop fits without a claim: Vent Clamp, two Extractors, Grinder, Storage Yard, Basic Waste Processor and Exploration Depot, with 8 hexes left for corridors.
 - **A Fumarole lies on it**, one hex north of the robot, so that the robot does not cover it (Claude). It is the same place in every region. Everything on the first land is within 2 hexes of it, so one Vent Clamp reaches all of it without a pylon (Claude).
 - **A second Fumarole lies just out of sight**, 3 hexes from the start and always with a dry way to it. It is the first thing to scout and claim. The first Fumarole alone runs a full loop at about half speed or a bit more, so the second one is wanted soon.
-- **The 300 EU at the start** were meant for the claims up to the first vent. They are still there, and now pay for the way to the second one. Claude recommends 0, because the first depot can earn them and Marcin wanted a start with nothing (D45). Marcin has not decided it.
+- **A new game starts with 0 EU** (Marcin). The first vent needs no claim any more, and the first depot earns what the way to the second one costs, 300 EU at most. The number is `START.eu` in `world.ts`.
+- Marcin leaves the power numbers as they are for now, and tunes the balance after more playing.
 - The places are `START.land` and `START.vent` in `world.ts`. Games that have begun keep their land, so this shows only in a new game.
 
 ## Rules and numbers

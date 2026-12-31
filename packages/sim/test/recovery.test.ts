@@ -47,8 +47,8 @@ test('from nothing to a running Grinder and a Waste Processor on the first land,
   }
 });
 
-test('whoever spends the first EU elsewhere earns more by hand (D58)', () => {
-  let s = banked(createInitialState(1), 0);
+test('the first EU can be earned by hand, without any power (D59)', () => {
+  let s = createInitialState(1);
   s = settle(play(s, gather(FIELDS[0]!)), 1);
   s = settle(play(s, build('depot', HOME)), 1);
   s = settle(play(s, gather(FIELDS[0]!)), 1);

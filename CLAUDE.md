@@ -1,6 +1,6 @@
 # Hex Tycoon (working codename)
 
-Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), corridor pieces and the ring of the Focus (D42, D43), build sourcing without free buildings (D45, D46), slots, grinding by hand and power from nothing (D48), cargo that stays on the robot (D50), the pace (D51), the Research Studio (D53, D54), and Load and Unload at any building (D55). Heat vents and crystal seams (D58) are a trial: its numbers and five of its rules are still open. The next piece of work starts when Marcin says so.
+Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), corridor pieces and the ring of the Focus (D42, D43), build sourcing without free buildings (D45, D46), slots, grinding by hand and power from nothing (D48), cargo that stays on the robot (D50), the pace (D51), the Research Studio (D53, D54), and Load and Unload at any building (D55). Heat vents and crystal seams (D58) are a trial: its numbers and four of its rules are still open. The next piece of work starts when Marcin says so.
 
 Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and the Parking Lot. `docs/SPEC_V1.md` holds the design and its open decisions (TBD).
 

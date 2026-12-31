@@ -906,7 +906,7 @@ test('a new game leads to the first power, then to storage, one step at a time',
     return s;
   };
   const jobs = { ...NO_FOCUS, jobs: true };
-  expect(stockItems(state)).toContainEqual({ label: 'EU', value: '300' });
+  expect(stockItems(state)).toContainEqual({ label: 'EU', value: '0' });
   // The first vent lies on the player's own land (D59).
   const vent = { q: 0, r: -1 };
   const spot = at(vent.q, vent.r);

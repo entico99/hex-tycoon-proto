@@ -48,8 +48,8 @@ test('the first vent lies on the first land, and a second one just out of sight,
     expect(distance(first, state.bots[0]!.hex)).toBe(1);
     expect(survey(state.map, next)).toEqual({ kind: 'fog' });
     const step = neighbors(next).find((h) => distance(ORIGIN, h) === 2 && !terrainAt(state.map, h)!.noBuilding)!;
-    // The EU of the start cover the way and the vent.
-    let s = settle(play(state, { type: 'scout', hex: next }), seed);
+    // The way and the vent cost little, so the first depot soon pays for them.
+    let s = settle(play(banked(state, 300), { type: 'scout', hex: next }), seed);
     for (const h of [step, next]) s = play(s, { type: 'claim', hex: h });
     expect(s.expansion.bankedEu).toBeGreaterThanOrEqual(0);
   }
