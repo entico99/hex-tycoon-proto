@@ -1,4 +1,4 @@
-import { isThrottled, type Structure, type StructureKind } from '@hex/sim';
+import { isThrottled, type ResourceId, type Structure, type StructureKind } from '@hex/sim';
 
 /** What a picture of a building can tell. Several statuses of the sim share one. */
 export const ART_STATES = ['working', 'throttled', 'no_power', 'waste_jammed', 'paused'] as const;
@@ -34,12 +34,12 @@ export interface BuildingArt {
 /**
  * Every way a channel can cross a hex, by the sides it opens to, before it is turned. Side 0 is south-east,
  * 2 is north, and they go on counterclockwise, like DIRECTIONS. A picture shows a channel through the middles of
- * those sides. Its direction is drawn on top. Only the first three exist in the game so far.
+ * those sides. Its direction is drawn on top. Only the first two exist in the game so far. A bend between
+ * two sides next to each other is no piece: it takes two hexes (D64).
  */
 export const CHANNEL_SHAPES = {
   straight: [2, 5],
   bend: [2, 4],
-  'sharp-bend': [2, 3],
   'junction-y': [2, 4, 0],
   'junction-fan': [2, 3, 4],
   'junction-left': [2, 4, 5],
@@ -49,6 +49,15 @@ export const CHANNEL_SHAPES = {
   'junction-4-cross': [2, 3, 5, 0],
 } as const satisfies Readonly<Record<string, readonly number[]>>;
 export type ChannelShape = keyof typeof CHANNEL_SHAPES;
+
+/** A Cargo Mite with its load, seen from above and walking down (D64): the frames of its legs side by side. */
+export interface CarrierArt {
+  readonly src: string;
+  readonly frames: number;
+  /** The size of one frame on the map, in units of HEX_SIZE. */
+  readonly width: number;
+  readonly height: number;
+}
 
 export interface RobotArt {
   /** How many hexes it covers, 1 to 3. */
@@ -61,6 +70,8 @@ export interface ArtManifest {
   readonly buildings: Readonly<Record<StructureKind, BuildingArt | null>>;
   /** One entry for each corridor tier. */
   readonly channels: readonly Readonly<Record<ChannelShape, Sprite | null>>[];
+  /** Who carries a good along corridors. Without one, the corridor has no track, and a light shows its way. */
+  readonly carriers: Readonly<Record<ResourceId, CarrierArt | null>>;
   /** One entry for each robot tier. */
   readonly robots: readonly (RobotArt | null)[];
 }

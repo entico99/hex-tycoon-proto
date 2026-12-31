@@ -18,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN, sourceAt } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 25;
+export const SAVE_VERSION = 26;
 
 /**
  * Older regions have no sources of power (D58), so nothing in them could be powered any more. They still
@@ -536,6 +536,13 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     if (!isObject(state)) throw new SaveError(DAMAGED);
     return { ...save, state: { ...state, unlinked: [] } };
   },
+  // A corridor notes which goods it moved in the last tick (D64). The next tick fills it in.
+  25: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['corridors'], isObject)) throw new SaveError(DAMAGED);
+    return { ...save, state: { ...state, corridors: state['corridors'].map((c) => ({ ...c, moved: {} })) } };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -768,7 +775,7 @@ function isState(state: unknown): state is SimState {
       return (
         structureIds.has(from) && structureIds.has(to) && isChannel(channel) &&
         isTier(tier) && Array.isArray(c['pieces']) && c['pieces'].every((p: unknown) => pieceIds.has(p)) &&
-        isCount(c['flow']) && isKey(CORRIDOR_STATUS, c['status'])
+        isCount(c['flow']) && isAmounts(c['moved']) && isKey(CORRIDOR_STATUS, c['status'])
       );
     }) &&
     Array.isArray(state['unlinked']) && state['unlinked'].every((pair: unknown) =>

@@ -240,7 +240,7 @@ test('a building with waste shows what is left, for how long, and how to stop th
     nextId: 4,
     structures: [...start.structures, newStructure(2, 'smelter', hex, { slag: 9 })],
     corridors: [
-      { id: 3, from: 1, to: 2, channel: 'solids', tier: 0, flow: 0, status: 'idle', pieces: [] },
+      { id: 3, from: 1, to: 2, channel: 'solids', tier: 0, flow: 0, moved: {}, status: 'idle', pieces: [] },
     ],
   };
   const { lines, actions } = describePanel(state, at(-1, 0)).view!;
@@ -331,7 +331,7 @@ const factory = (
       ...newStructure(i + 2, kind, { q, r }, units), facing: kind === 'smelter' ? inFrom(0) : kind === 'extractor' ? outTo(3) : 0,
     }))],
     corridors: links.map(([from, to], i) => (
-      { id: 50 + i, from, to, channel: 'solids', tier: 0, flow: 0, status: 'idle', pieces: [] } as const
+      { id: 50 + i, from, to, channel: 'solids', tier: 0, flow: 0, moved: {}, status: 'idle', pieces: [] } as const
     )),
   };
 };
@@ -552,7 +552,7 @@ const order = (state: SimState, command: Command): SimState => {
 
 test('a longer corridor is drawn tap by tap, shows as a ghost, and ends at a building', () => {
   const start = factory([['extractor', 1, 0], ['smelter', -1, 0]], []);
-  const state = { ...start, structures: start.structures.map((s) => (s.id === 2 ? { ...s, facing: outTo(4) } : s)) };
+  const state = { ...start, structures: start.structures.map((s) => (s.id === 2 ? { ...s, facing: outTo(4) } : s.id === 3 ? { ...s, facing: inFrom(5) } : s)) };
   let mode: Mode = { type: 'link', from: 2 };
   const tap = (q: number, r: number) => {
     const done = tapMode(state, mode, { q, r });
@@ -560,22 +560,25 @@ test('a longer corridor is drawn tap by tap, shows as a ghost, and ends at a bui
     return done;
   };
   // Hexes that do not touch are refused, and the drawing stays.
-  expect(tap(-1, 1)).toEqual({ type: 'refused', reason: 'Each piece must touch the one before it' });
+  expect(tap(-2, 2)).toEqual({ type: 'refused', reason: 'Each piece must touch the one before it' });
   tap(0, 1);
-  expect(modeTargets(state, mode)).toEqual(expect.arrayContaining([{ q: 0, r: 0 }, { q: -1, r: 1 }]));
-  tap(0, 0);
+  expect(modeTargets(state, mode)).toEqual(expect.arrayContaining([{ q: -1, r: 1 }]));
+  // A sharp turn beside the building is neither offered nor taken (D64).
+  expect(modeTargets(state, mode)).not.toContainEqual({ q: 0, r: 0 });
+  expect(tap(0, 0)).toMatchObject({ type: 'refused' });
+  tap(-1, 1);
   const focus = { ...at(1, 0), mode };
   expect(shownState(state, focus).jobs).toMatchObject([
-    { type: 'lay', hex: { q: 0, r: 1 }, staged: true }, { type: 'lay', hex: { q: 0, r: 0 }, staged: true },
+    { type: 'lay', hex: { q: 0, r: 1 }, staged: true }, { type: 'lay', hex: { q: -1, r: 1 }, staged: true },
   ]);
   const { view } = describePanel(state, focus);
   expect(view!.lines[1]).toBe('2 pieces so far. Drag on from the last piece, or click a building to finish. A click on the last piece takes it back.');
   expect(view!.actions.map((a) => a.label)).toEqual(['Build as it is', 'Undo the last piece']);
   // The last piece again takes it back, and the start clears all.
-  expect(tap(0, 0)).toMatchObject({ mode: { hexes: [{ q: 0, r: 1 }] } });
+  expect(tap(-1, 1)).toMatchObject({ mode: { hexes: [{ q: 0, r: 1 }] } });
   expect(tap(1, 0)).toMatchObject({ mode: { hexes: [] } });
   tap(0, 1);
-  tap(0, 0);
+  tap(-1, 1);
   const end = tap(-1, 0);
   const built = settle(order(state, end.type === 'command' ? end.command : expect.unreachable()));
   expect(built.corridors).toMatchObject([{ from: 2, to: 3, pieces: { length: 2 } }]);
@@ -585,7 +588,7 @@ test('a longer corridor is drawn tap by tap, shows as a ghost, and ends at a bui
 
 test('an unfinished corridor says where it is open, at the piece and at its building, and can go on', () => {
   const start = factory([['extractor', 1, 0], ['smelter', -1, 0]], []);
-  const state = settle(order({ ...start, structures: start.structures.map((s) => (s.id === 2 ? { ...s, facing: outTo(4) } : s)) }, {
+  const state = settle(order({ ...start, structures: start.structures.map((s) => (s.id === 2 ? { ...s, facing: outTo(4) } : s.id === 3 ? { ...s, facing: inFrom(5) } : s)) }, {
     type: 'line', from: 2, hexes: [{ q: 0, r: 1 }], end: null, channel: 'solids',
   }));
   const open = 'Open at (0,1): nothing fits its OUT side, South-west.';
@@ -597,11 +600,11 @@ test('an unfinished corridor says where it is open, at the piece and at its buil
   const { intents, view } = describePanel(state, at(0, 1));
   const go = intents.get(view!.actions[0]!.id)!;
   const mode = go.type === 'mode' ? go.mode : expect.unreachable();
-  const next = tapMode(state, mode, { q: 0, r: 0 });
+  const next = tapMode(state, mode, { q: -1, r: 1 });
   const end = next.type === 'mode' ? tapMode(state, next.mode, { q: -1, r: 0 }) : expect.unreachable();
   const done = settle(order(state, end.type === 'command' ? end.command : expect.unreachable()));
   expect(done.corridors).toMatchObject([{ from: 2, to: 3, pieces: { length: 2 } }]);
-  expect(describePanel(done, at(0, 0)).view!.lines[2]).toBe('Piece 2 of 2, counted the way goods go.');
+  expect(describePanel(done, at(-1, 1)).view!.lines[2]).toBe('Piece 2 of 2, counted the way goods go.');
 });
 
 test('a single piece shows as a ghost that joins what is around it, and can be turned and bent', () => {
@@ -671,7 +674,7 @@ test('a link mode for one channel offers only buildings that take it, and orders
 
 test('beside a supply depot, the corridor for waste is told apart from the one for goods', () => {
   const start = opened(SEED);
-  const corridor = { from: 50, to: 51, tier: 0, flow: 0, status: 'idle', pieces: [] } as const;
+  const corridor = { from: 50, to: 51, tier: 0, flow: 0, moved: {}, status: 'idle', pieces: [] } as const;
   const state: SimState = {
     ...start, nextId: 60,
     structures: [...start.structures, newStructure(50, 'smelter', { q: -1, r: 0 }), newStructure(51, 'hub', { q: 0, r: 0 })],
@@ -745,7 +748,7 @@ test('a ghost on a hex where it cannot stand says why and cannot be ordered', ()
 test('Rotate shows a turn first, with what stays, joins and drops, and only a click on the building turns it (D61)', () => {
   const linked = factory([['yard', 0, 0, { scrap: 50 }], ['smelter', -1, 0]], []);
   const [yard, smelter] = [buildingAt(linked, { q: 0, r: 0 })!.id, buildingAt(linked, { q: -1, r: 0 })!.id];
-  const corridor = { id: 90, from: yard, to: smelter, tier: 0, flow: 0, status: 'idle', channel: 'solids', pieces: [] } as const;
+  const corridor = { id: 90, from: yard, to: smelter, tier: 0, flow: 0, moved: {}, status: 'idle', channel: 'solids', pieces: [] } as const;
   const state: SimState = {
     ...linked, nextId: 100, corridors: [corridor],
     structures: linked.structures.map((s) => (s.id === yard ? { ...s, stores: 'scrap' as const } : s)),
@@ -795,7 +798,7 @@ test('a laid corridor stops a turn until the player agrees to disconnect it (Q2-
 test('each side of storage steps through Auto, IN and OUT, and passes over what a corridor rules out', () => {
   const linked = factory([['yard', 0, 0], ['extractor', 1, 0]], []);
   const [yard, extractor] = [buildingAt(linked, { q: 0, r: 0 })!.id, buildingAt(linked, { q: 1, r: 0 })!.id];
-  const corridor = { id: 90, from: extractor, to: yard, tier: 0, flow: 0, status: 'idle', channel: 'solids', pieces: [] } as const;
+  const corridor = { id: 90, from: extractor, to: yard, tier: 0, flow: 0, moved: {}, status: 'idle', channel: 'solids', pieces: [] } as const;
   let state: SimState = { ...linked, nextId: 100, corridors: [corridor] };
   const focus = open(state, at(0, 0), 'Set sides');
   expect(describePanel(state, focus).view!.title).toBe('Sides of Storage Yard');

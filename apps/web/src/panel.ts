@@ -1072,8 +1072,11 @@ export const cargoLabel = (channel: ChannelId): string => LENSES.find((l) => l.i
 
 const nextCargo = (channel: ChannelId): ChannelId => CARGO[(CARGO.indexOf(channel) + 1) % CARGO.length]!;
 
+/** Sharp bends are only in games from before D64. */
+const shapeLabel = (bend: Bend): string => shapeOf(bend)?.label ?? 'Sharp bend from an older game';
+
 const describeBend = (bend: Bend, channel: ChannelId): string[] => [
-  `${shapeOf(bend).label}. Takes in: ${SIDE_NAMES[bend.in]}. Gives out: ${SIDE_NAMES[bend.out]}.`,
+  `${shapeLabel(bend)}. Takes in: ${SIDE_NAMES[bend.in]}. Gives out: ${SIDE_NAMES[bend.out]}.`,
   `Carries: ${cargoLabel(channel)}.`,
 ];
 
@@ -1094,7 +1097,7 @@ function describePiece(state: SimState, piece: Piece, actions: Actions, planning
   const reshape = (bend: Bend, cargo = channel) => ({ type: 'reshape', piece: id, in: bend.in, out: bend.out, channel: cargo }) as const;
   const effect = corridor ? 'Free. Breaks this corridor' : 'Free, at once';
   actions.command('Rotate', reshape(turnPiece(piece, 1)), effect);
-  actions.command('Shape', reshape(nextShape(piece)), `${effect}. Next: ${shapeOf(nextShape(piece)).label}`);
+  actions.command('Shape', reshape(nextShape(piece)), `${effect}. Next: ${shapeLabel(nextShape(piece))}`);
   if (!corridor) actions.command(`Carries ${cargoLabel(channel)}`, reshape(piece, nextCargo(channel)), `Click for ${cargoLabel(nextCargo(channel))}`);
   const junction = { kind: 'junction', hex: piece.hex, facing: 0 } as const;
   actions.order(`${structureDef('junction').label} here`, { type: 'build', ...junction }, '. Join or split corridors here', { type: 'place', ...junction, connect: true });
@@ -1122,7 +1125,7 @@ function describeLaying(mode: PieceMode, actions: Actions, planning: boolean): s
   actions.order(planning ? 'Add to the plan' : 'Build', layOrder(mode));
   const to = (change: Partial<PieceMode>): Intent => ({ type: 'mode', mode: { ...mode, ...change } });
   actions.add('Rotate', to({ ...mode, ...turnPiece(mode, 1) }), true, 'Turns by one side');
-  actions.add('Shape', to(nextShape(mode)), true, `Next: ${shapeOf(nextShape(mode)).label}`);
+  actions.add('Shape', to(nextShape(mode)), true, `Next: ${shapeLabel(nextShape(mode))}`);
   actions.add(`Carries ${cargoLabel(channel)}`, to({ channel: nextCargo(channel) }), true, `Click for ${cargoLabel(nextCargo(channel))}`);
   return [...describeBend(mode, channel), MOVE_HINT];
 }

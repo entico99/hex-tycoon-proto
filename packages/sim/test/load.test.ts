@@ -39,7 +39,7 @@ test('a load takes what fits from storage and from what a machine has made', () 
 
 test('a click sets the goods aside, so no order, corridor or depot takes them', () => {
   const s = base(['yard', YARD, { scrap: 60 }], ['depot', HOME]);
-  const order = play({ ...s, nextId: 10, corridors: [{ id: 9, from: 1, to: 2, channel: 'solids', pieces: [], tier: 0, flow: 0, status: 'idle' }] }, load(1, 'scrap'));
+  const order = play({ ...s, nextId: 10, corridors: [{ id: 9, from: 1, to: 2, channel: 'solids', pieces: [], tier: 0, flow: 0, moved: {}, status: 'idle' }] }, load(1, 'scrap'));
   expect(units(order, 1, 'scrap')).toBe(0);
   expect(order.jobs).toMatchObject([{ type: 'load', paid: { scrap: 60 * UNIT }, sources: [{ from: 1, resource: 'scrap', amount: 60 * UNIT }] }]);
   expect(reasonFor(order, build('yard', WEST))).toContain('Missing: 20 Scrap');

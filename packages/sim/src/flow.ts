@@ -137,6 +137,8 @@ export function runCorridors(
     }),
   );
   const offered = (l: Lane) => Math.max(0, available.get(l.source)! - l.reserve);
+  /** What each corridor moves, by resource. */
+  const cargo = corridors.map((): Partial<Record<ResourceId, number>> => ({}));
   const change = new Map<string, number>();
   const bump = (k: string, by: number) => change.set(k, (change.get(k) ?? 0) + by);
 
@@ -177,6 +179,8 @@ export function runCorridors(
         const amount = grants[i]!;
         moved += amount;
         spare[lane.corridor]! -= amount;
+        const own = cargo[lane.corridor]!;
+        if (amount > 0) own[lane.resource] = (own[lane.resource] ?? 0) + amount;
         available.set(lane.source, available.get(lane.source)! - amount);
         const stock = filled.get(lane.to)!;
         stock[lane.resource] = stock[lane.resource]! + amount;
@@ -205,7 +209,7 @@ export function runCorridors(
       else if (moved === 0) status = 'filtered';
     }
     // Never 0 while something moves, however little: whatever shows that goods move goes by this (D62).
-    return { ...c, flow: moved > 0 ? Math.max(1, Math.floor(moved / dt)) : 0, status };
+    return { ...c, flow: moved > 0 ? Math.max(1, Math.floor(moved / dt)) : 0, moved: cargo[i]!, status };
   });
   return { structures: movedStructures, corridors: movedCorridors };
 }

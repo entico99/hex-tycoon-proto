@@ -115,6 +115,6 @@ test('a Grinder with a waste jam says that nothing takes its waste away, and nam
   expect(lines(jam)).toContain('⚠ Venting: waste is backing up, because no corridor takes it away');
   const open = { ...jam, pieces: [{ id: 900, hex: FIELD, in: 3, out: 0, channel: 'solids' as const, tier: 0 }] };
   expect(lines(open)!.some((l) => l.startsWith('→ Unfinished corridor, 1 piece.'))).toBe(true);
-  const slow = { ...jam, corridors: [{ id: 901, from: id, to: 1, channel: 'waste' as const, pieces: [], tier: 0, flow: 0, status: 'limited' as const }] };
+  const slow = { ...jam, corridors: [{ id: 901, from: id, to: 1, channel: 'waste' as const, pieces: [], tier: 0, flow: 0, moved: {}, status: 'limited' as const }] };
   expect(lines(slow)).toContain('⚠ Venting: waste is backing up faster than its corridor takes it');
 });

@@ -1,10 +1,10 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals, hexKey,
   isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, resourceDef, structureDef, survey,
-  canRotate, hasPorts, jobSite, linkChanges, openJobs, portViews, siteById, totalOf,
+  canRotate, FIXED_STEP_MS, hasPorts, jobSite, linkChanges, openJobs, portViews, siteById, totalOf,
   type AnyLink, type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type DepositDef, type Drift, type SimState, type Strain, type StructureKind,
   type Bend, type PortView, type PortWay, type Sides, type Structure, 
-  type TerrainId,
+  RESOURCES, type ResourceId, type TerrainId,
 } from '@hex/sim';
 import {
   artState, channelPiece, frameAt, isMoving, spriteOf, type ArtManifest, type ArtState, type Sprite,
@@ -19,6 +19,7 @@ import {
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
 } from './layout.ts';
+import { advance, gaitFrame, MITE_LENGTH, newTraffic, pathOf, type Path, type Traffic } from './mites.ts';
 import { createPortCache, sameLayout } from './ports.ts';
 import { remember } from './remember.ts';
 import { createSprites, filesOf, type Look } from './sprites.ts';
@@ -56,6 +57,8 @@ export interface Theme {
   readonly port: Readonly<Record<PortWay, string>>;
   /** The metal of a port, its dark socket, and the edge of light on one that gives out. */
   readonly collar: { readonly metal: string; readonly socket: string; readonly light: string };
+  /** Goods on their way, where a mite would be too small. */
+  readonly goods: Readonly<Record<ResourceId, string>>;
   /** What a turn does at a wall. */
   readonly cue: Readonly<Record<Cue, string>>;
   readonly status: Readonly<Record<StatusMark, string>>;
@@ -93,6 +96,7 @@ export const DEFAULT_THEME: Theme = {
   ecology: { good: '#3fae86', neutral: '#3a4144', bad: '#c4482f' },
   port: { in: '#5fd4f5', out: '#ffa53a' },
   collar: { metal: '#737b80', socket: '#10171b', light: '#e6ebe4' },
+  goods: { scrap: '#d08a5a', metal: '#e8c86a', water: '#5f97b5', slag: '#a3b04a' },
   cue: { joins: '#63e07c', detaches: '#aab2b0', blocked: '#ff5a47' },
   status: {
     working: '#3b9a58', throttled: '#ff9a3c', unpowered: '#3b8be0', waste_jammed: '#a3b04a', paused: '#9aa3a5',
@@ -216,6 +220,8 @@ export const MOTION_ZOOM = 1;
 /** Nothing moves by itself while the map does, nor right after. */
 const MOTION_REST_MS = 150;
 const MOTION_REACH: Size = { width: HEX_SIZE, height: HEX_SIZE };
+/** How long a mite takes to where the last tick put it, in ticks. A bit more than one, so that it never has to stop for a late tick. */
+const GLIDE_TICKS = 1.2;
 /** Where the light on a piece of a corridor shows, step by step, as shares of the way through it. */
 const LIGHT_AT = [0.2, 0.5, 0.8] as const;
 /** Game ticks for each step of the light. */
@@ -403,6 +409,11 @@ export function createRenderer(
   // Parts that move are above the pictures of buildings and below the marks. So a mark is never covered,
   // and what moves repaints neither of them. While nothing moves, the layer costs nothing.
   const moving = layer(drawMoving, { isEmpty: () => !hasMoving, reach: MOTION_REACH });
+  // Mites move in every frame, so they have a canvas of their own that holds nothing else (D64).
+  const miteCanvas = document.createElement('canvas');
+  Object.assign(miteCanvas.style, { position: 'absolute', left: '0', top: '0' });
+  stack.append(miteCanvas);
+  const miteCtx = miteCanvas.getContext('2d')!;
   // Pictures fill their hex, so a robot at a building is above them.
   const botStack = document.createElement('div');
   stack.append(botStack);
@@ -433,6 +444,14 @@ export function createRenderer(
   /** The corridors where goods move, by the last tick in which they did. */
   let lit: ReadonlyMap<number, number> = new Map();
   let movedAt = -Infinity;
+  /** The mites on each corridor of pieces, and its path in the layout that it was worked out for. */
+  let traffic = new Map<number, { readonly traffic: Traffic; path: Path; layout: number }>();
+  /** The tick that mites show: it glides from one to the next. */
+  let glide = { from: 0, to: 0, since: 0 };
+  /** Where mites were drawn last, in pixels of their canvas. */
+  let miteBoxes: (readonly [x: number, y: number, size: number])[] = [];
+  /** The zoom that their pictures are scaled for. While zooming it stays, and the pictures are stretched. */
+  let miteZoom = 1;
   /** Whether any building has a part that moves now, or a corridor has a light on it. */
   let hasMoving = false;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -461,6 +480,11 @@ export function createRenderer(
     view = { width: canvas.clientWidth, height: canvas.clientHeight };
     ratio = Math.min(devicePixelRatio || 1, MAX_PIXEL_RATIO);
     for (const each of layers) each.resize(view, ratio);
+    miteCanvas.width = Math.round(view.width * ratio);
+    miteCanvas.height = Math.round(view.height * ratio);
+    miteCanvas.style.width = `${view.width}px`;
+    miteCanvas.style.height = `${view.height}px`;
+    miteBoxes = [];
     drawDrift();
     invalidate();
   }
@@ -800,8 +824,9 @@ export function createRenderer(
   }
 
   /** A path in the look of a corridor: its tier is the width, its channel the dash, its status the colour. */
-  function strokeCorridor(trace: () => void, channel: ChannelId, tier: number, color: string, px: number, share = 1): number {
-    const width = (2 + 2 * tier) * px * share;
+  function strokeCorridor(
+    trace: () => void, channel: ChannelId, tier: number, color: string, px: number, width = (2 + 2 * tier) * px,
+  ): number {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const [stroke, extra] of [[theme.background, 3 * px], [color, 0]] as const) {
@@ -873,10 +898,11 @@ export function createRenderer(
       ways.forEach((way, i) => {
         const center = hexToWorld(pieces[i]!.hex);
         if (!within(center)) return;
-        // On a picture of a channel the line is thinner, so that its walls show.
-        const hasPicture = drawChannel(pieces[i]!, pieces[i]!.tier, center);
-        const width = strokeCorridor(way.trace, channel, pieces[i]!.tier, color, px, hasPicture ? 0.6 : 1);
-        drawDart(way.middle, way.angle, Math.min(width + 5 * px, HEX_SIZE * 0.3), color, px);
+        const { tier } = pieces[i]!;
+        // On a track the line lies on the rack between the rails, and grows with it.
+        const hasPicture = drawChannel(pieces[i]!, tier, channel, center);
+        const width = strokeCorridor(way.trace, channel, tier, color, px, hasPicture ? Math.max(px, 1 + 0.6 * tier) : undefined);
+        drawDart(way.middle, way.angle, Math.min(width + 5 * px, HEX_SIZE * (hasPicture ? 0.11 : 0.3)), color, px);
       });
       if (line.isRing || corridorOf.has(pieces[0]!.id) || !isBroken) continue;
       const open = [...(line.from === null ? [ways[0]!.a] : []), ...(line.to === null ? [ways.at(-1)!.b] : [])];
@@ -894,8 +920,15 @@ export function createRenderer(
     ctx.globalAlpha = 1;
   }
 
-  /** The walls of a channel. False if there is no picture of it. */
-  function drawChannel(bend: Bend, tier: number, center: Point): boolean {
+  /** Whether mites carry what this channel is for, and their pictures are there. */
+  const hasCarriers = (channel: ChannelId): boolean => RESOURCES.some((r) => {
+    const carrier = r.channel === channel && art?.carriers[r.id];
+    return carrier && sprites.has(carrier.src);
+  });
+
+  /** The track of a corridor. False if there is no picture of it, or nobody would walk on it. */
+  function drawChannel(bend: Bend, tier: number, channel: ChannelId, center: Point): boolean {
+    if (!hasCarriers(channel)) return false;
     const piece = channelPiece([bend.in, bend.out]);
     const sprite = piece && art?.channels[tier]?.[piece.shape];
     if (!sprite || zoom < DETAIL_ZOOM || !isReady(sprite)) return false;
@@ -903,7 +936,7 @@ export function createRenderer(
     return true;
   }
 
-  /** Links between buildings side by side. Cargo itself is never drawn. */
+  /** Links between buildings side by side. Their bays meet, so no mite walks there (D64). */
   function drawCorridors(current: SimState, px: number) {
     for (const corridor of current.corridors) {
       if (corridor.pieces.length > 0 || !within(corridorAt(current, corridor))) continue;
@@ -1328,9 +1361,9 @@ export function createRenderer(
   /** Whether the part of a building that can move is drawn on its layer, and not with the rest of it. */
   const moves = (structure: Structure, at: number): boolean => isMoving(structure) && allowsMotion(at);
 
-  /** The step of the light on corridors where goods flow, or null where there is none. */
+  /** The step of the light on corridors where goods flow and no mites carry them, or null where there is none. */
   const lightOf = ({ id, status, channel }: Corridor, at: number): number | null =>
-    (lit.has(id) && allowsMotion(at) && showsFlow(channel, status, lens)
+    (!hasCarriers(channel) && lit.has(id) && allowsMotion(at) && showsFlow(channel, status, lens)
       ? Math.floor(motionTick / LIGHT_TICKS) % LIGHT_AT.length : null);
 
   /**
@@ -1341,7 +1374,7 @@ export function createRenderer(
     (at >= DETAIL_ZOOM && !calm.matches && flowingAt(state!.corridors, lit).has(structure.id)
       ? Math.floor(motionTick / LIGHT_TICKS) % 3 : null);
 
-  /** Arms and rollers, and a light that shows the way goods flow. Goods themselves are never drawn. */
+  /** Arms and rollers, and a light that shows the way goods flow. Goods themselves are drawn with their mites (D64). */
   function drawMoving(current: SimState, detail: boolean, px: number) {
     if (!detail || calm.matches) return;
     for (const structure of current.structures) {
@@ -1375,6 +1408,114 @@ export function createRenderer(
         drawDart(at, angle, HEX_SIZE * 0.13, theme.selection, px);
       }
     }
+  }
+
+  const pathThrough = ({ pieces }: Corridor): Path | undefined => {
+    const pieceOf = piecesById(state!.pieces);
+    const found = pieces.flatMap((id) => pieceOf.get(id) ?? []);
+    return found.length === pieces.length ? pathOf(found.map((p) => pieceWay(p.hex, p)).map((way) => (t) => way.along(t).at)) : undefined;
+  };
+
+  /** Lets mites walk and set out, for the ticks since the last state (D64). */
+  function runMites(before: SimState | undefined, next: SimState) {
+    const ticks = before ? next.tick - before.tick : 0;
+    if (before && ticks === 0) return;
+    // Another game, or a long gap: nobody saw those mites set out.
+    if (!before || ticks < 0 || ticks > 20) {
+      traffic = new Map();
+      glide = { from: next.tick, to: next.tick, since: performance.now() };
+      return;
+    }
+    const dt = (next.elapsedMs - before.elapsedMs) / ticks;
+    const old = traffic;
+    traffic = new Map();
+    for (const corridor of next.corridors) {
+      if (corridor.pieces.length === 0) continue;
+      let own = old.get(corridor.id);
+      if (!own || own.layout !== layout) {
+        const path = pathThrough(corridor);
+        if (!path) continue;
+        own = own && Math.abs(own.path.length - path.length) < 0.01 ? { ...own, path, layout } : { traffic: newTraffic(), path, layout };
+      }
+      for (let i = 0; i < ticks; i++) advance(own.traffic, corridor, lit.has(corridor.id), own.path.length, dt);
+      traffic.set(corridor.id, own);
+    }
+    glide = { from: shownTick(), to: next.tick, since: performance.now() };
+    if (traffic.size > 0) invalidate();
+  }
+
+  const shownTick = (): number => {
+    const { from, to, since } = glide;
+    return from + (to - from) * Math.min(1, (performance.now() - since) / (GLIDE_TICKS * FIXED_STEP_MS));
+  };
+
+  /** Draws the mites on the screen, or dots of their goods further out. In the overview there are none. */
+  function drawMites(current: SimState, isZooming: boolean) {
+    for (const [x, y, size] of miteBoxes) miteCtx.clearRect(x, y, size, size);
+    miteBoxes = [];
+    if (camera.zoom < DETAIL_ZOOM || calm.matches || traffic.size === 0) return;
+    const scale = camera.zoom * ratio;
+    if (!isZooming) miteZoom = camera.zoom;
+    const isClose = camera.zoom >= MOTION_ZOOM;
+    const corner = screenToWorld(camera, view, { x: 0, y: 0 });
+    // Rounded like the layers, so that no mite trembles on its track.
+    const [left, top] = [Math.round(-corner.x * scale), Math.round(-corner.y * scale)];
+    const late = glide.to - shownTick();
+    const half = MITE_LENGTH / 2;
+    let isWalking = false;
+    for (const { id, channel, status } of current.corridors) {
+      const own = traffic.get(id);
+      if (!own || own.traffic.mites.length === 0) continue;
+      const { path, traffic: { mites } } = own;
+      miteCtx.globalAlpha = showsFlow(channel, status, lens) ? 1 : FADED;
+      for (const mite of mites) {
+        const carrier = art?.carriers[mite.resource];
+        if (!carrier || !sprites.has(carrier.src)) continue;
+        const at = Math.max(-half, mite.at - mite.step * late);
+        if (at <= -half || at >= path.length + half) {
+          isWalking ||= mite.step > 0;
+          continue;
+        }
+        const place = path.at(at);
+        const [x, y] = [left + place.x * scale, top + place.y * scale];
+        const reach = carrier.width * HEX_SIZE * scale * 0.62;
+        if (x < -reach || y < -reach || x > miteCanvas.width + reach || y > miteCanvas.height + reach) continue;
+        isWalking ||= mite.step > 0;
+        if (!isClose) {
+          if (at < 0 || at > path.length) continue;
+          miteCtx.beginPath();
+          miteCtx.arc(x, y, HEX_SIZE * 0.11 * scale, 0, 2 * Math.PI);
+          miteCtx.fillStyle = theme.goods[mite.resource];
+          miteCtx.strokeStyle = theme.structureOutline;
+          miteCtx.lineWidth = scale;
+          miteCtx.fill();
+          miteCtx.stroke();
+        } else {
+          miteCtx.save();
+          // Through the wall of the building at each end it is only seen in part.
+          for (const [end, into] of [[0, 1], [path.length, -1]] as const) {
+            if ((at - end) * into >= half + 2) continue;
+            const wall = path.at(end);
+            miteCtx.setTransform(1, 0, 0, 1, left + wall.x * scale, top + wall.y * scale);
+            miteCtx.rotate(wall.angle);
+            miteCtx.beginPath();
+            miteCtx.rect(into > 0 ? 0 : -2 * reach, -2 * reach, 2 * reach, 4 * reach);
+            miteCtx.clip();
+          }
+          const size = miteZoom * ratio * HEX_SIZE;
+          const strip = sprites.get(carrier.src, Math.round(carrier.width * size), Math.round(carrier.height * size), { isUnderLens: lens !== null }, carrier.frames);
+          const cell = strip.width / carrier.frames;
+          const [width, height] = [carrier.width * HEX_SIZE * scale, carrier.height * HEX_SIZE * scale];
+          miteCtx.setTransform(1, 0, 0, 1, x, y);
+          // The picture walks down.
+          miteCtx.rotate(place.angle - Math.PI / 2);
+          miteCtx.drawImage(strip, gaitFrame(mite, at, carrier.frames) * cell, 0, cell, strip.height, -width / 2, -height / 2, width, height);
+          miteCtx.restore();
+        }
+        miteBoxes.push([Math.floor(x - reach) - 1, Math.floor(y - reach) - 1, Math.ceil(2 * reach) + 3]);
+      }
+    }
+    if (isWalking && late > 0) invalidate();
   }
 
   const piecesById = remember((pieces: SimState['pieces']) => new Map(pieces.map((p) => [p.id, p])));
@@ -1785,6 +1926,7 @@ export function createRenderer(
     }
     turn = next;
     for (const each of layers) each.place(camera);
+    drawMites(state, isZooming);
     moveBots(state);
     events.onFrame?.({ map: performance.now() - start - overlayMs, overlay: overlayMs });
   }
@@ -1839,8 +1981,10 @@ export function createRenderer(
       if (jumped) botsAt = [];
       if (!state || !sameLayout(state, next)) layout += 1;
       const botsMoved = next.bots !== state?.bots;
+      const before = state;
       state = next;
       lit = litCorridors(lit, next.corridors, next.tick);
+      runMites(before, next);
       if (mapChanged) {
         cells = buildCells(next);
         landLooks = mark(land, landLooks, looksOfLand());

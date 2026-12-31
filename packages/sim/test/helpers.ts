@@ -138,7 +138,7 @@ export function link(state: SimState, from: number, to: number, tier = 0): SimSt
     nextId: state.nextId + 1,
     corridors: [
       ...state.corridors,
-      { id: state.nextId, from, to, channel: 'solids', pieces: [], tier, flow: 0, status: 'idle' },
+      { id: state.nextId, from, to, channel: 'solids', pieces: [], tier, flow: 0, moved: {}, status: 'idle' },
     ],
   };
 }
