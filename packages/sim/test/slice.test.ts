@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { deserialize, ecologyAt, powerGrids, serialize, structureById, UNIT,
 } from '../src/index.ts';
 import type { SimState, StructureKind } from '../src/index.ts';
-import { networked, ownAll, play, reasonFor, run, SEED, settle, via, opened } from './helpers.ts';
+import { networked, ownAll, play, reasonFor, run, SEED, settle, via, opened, seamed } from './helpers.ts';
 
 /** Two scrap fields come with every region. */
 const SITES = {
@@ -14,7 +14,7 @@ type Site = keyof typeof SITES;
 
 /** A base with all five channels, built only through commands. */
 function fiveChannels(): { state: SimState; id: (site: Site | 'yard') => number } {
-  const start = networked(ownAll(opened(SEED)));
+  const start = networked(seamed(ownAll(opened(SEED)), SITES.focus));
   const rich = {
     ...start,
     structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, scrap: 200 * UNIT, metal: 60 * UNIT } })),

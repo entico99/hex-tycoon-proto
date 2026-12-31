@@ -93,6 +93,7 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] Research Studio (D53, D54): a building with power that uses up Components for one of three technologies: Logistic Channel, Waste Relief, Basalt Extractor
 - [x] First concept art (D56): pictures of the Salvage Extractor and the Grinder on the map and on buttons, and a manifest with a place for all others
 - [x] Load and Unload at any building that has or takes the good (D55)
+- [ ] Trial (D58): power from heat vents and crystal seams that are scouted and tapped, 300 EU at the start. Waits for Marcin to play it and to tune the numbers
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
 - [ ] Marcin has played it for 30 to 60 minutes and approved it
 
@@ -129,7 +130,8 @@ Still open, waiting for Marcin: how the game is packaged for Steam (after the sl
 - Long-horizon production and delivery goals for outer land (D15). Never wall-clock timers.
 - Mining deposits, and more deposit types (D16)
 - More recipes and more uses for water
-- Power Pylon as an overlay or layer of its own. It stays a building for now; generators such as the Crystal Focus stay buildings for good.
+- Power Pylon as an overlay or layer of its own. It stays a building for now; taps such as the Vent Clamp stay buildings for good.
+- Resonance: a seam gives more once crystal machines cover it as a whole (D58)
 - Power: distributed grids and underground lines, as later unlocks (D25); batteries
 - Water: a pipe network with its own routing, bypasses and overpasses, freezing, mechanical transport, tanks (D27)
 - v2 logistics: mergers, splitters, sorters and logic gates

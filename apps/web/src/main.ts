@@ -2,7 +2,7 @@ import '@hex/ui/hud.css';
 import './style.css';
 import { createRenderer, type Lens } from '@hex/render';
 import {
-  applyCommand, createInitialState, deserialize, FIXED_STEP_MS, SaveError, serialize, siteById,
+  applyCommand, createInitialState, FIXED_STEP_MS, loadGame, SaveError, serialize, siteById,
   driftOf, equals, openJobs, ORIGIN, tick, type Axial, type Command, type StructureKind,
 } from '@hex/sim';
 import { createHud, type TooltipView } from '@hex/ui';
@@ -77,7 +77,7 @@ const hud = createHud(hudRoot, {
     try {
       const json = store.getItem(SAVE_KEY);
       if (json === null) return hud.notify('No save yet');
-      ({ state, seed } = deserialize(json));
+      ({ state, seed } = loadGame(json));
       focus = NO_FOCUS;
       refresh();
       hud.notify('Loaded');

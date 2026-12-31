@@ -79,9 +79,10 @@ test('the throughput lens adds up what is made, used and brought to depots', () 
   ]));
 });
 
-test('before the first Crystal Focus the power lens says so, and counts what waits for one', () => {
-  expect(lines(createInitialState(SEED), 'power')).toEqual(['Nothing makes power yet. A Crystal Focus does']);
-  expect(lines(base([['extractor', 1, 0]]), 'power')).toEqual(['Nothing makes power yet. A Crystal Focus does', 'P Out of reach: 1 building']);
+test('before the first tapped vent the power lens says so, and counts what waits for one', () => {
+  const NONE = 'Nothing makes power yet. A Vent Clamp on a heat vent does';
+  expect(lines(createInitialState(SEED), 'power')).toEqual([NONE]);
+  expect(lines(base([['extractor', 1, 0]]), 'power')).toEqual([NONE, 'P Out of reach: 1 building']);
 });
 
 test('every lens works on every older save, from the first moment on', () => {

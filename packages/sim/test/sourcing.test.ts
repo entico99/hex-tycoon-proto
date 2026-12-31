@@ -5,7 +5,7 @@ import {
   totalOf, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, PickupMode, SimState, StructureKind } from '../src/index.ts';
-import { base, island, link, ownAll, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { base, island, link, ownAll, play, reasonFor, run, SEED, settle, units, withSource } from './helpers.ts';
 
 // Where construction gets its goods, and what the robot does with them (D45)
 
@@ -291,11 +291,10 @@ test('from nothing at all, not even a yard: gather, build the first yard from th
   const both = settle(play(s, build('yard', YARD), gather(FIELD)), 1);
   expect(both.structures.map((x) => [x.kind, x.stock.scrap])).toEqual([['yard', 0]]);
   expect(bot(both).cargo).toEqual({ scrap: 20 * UNIT });
-  // The first power is made by hand, too (D48): 60 Scrap become the 15 Components of a Crystal Focus.
-  let lit = both;
-  for (let i = 0; i < 3; i++) lit = settle(play(lit, gather(FIELD)), 1);
-  for (let i = 0; i < 3; i++) lit = settle(play(lit, { type: 'grind', hex: HOME }), 1);
-  lit = settle(play(lit, build('focus', HOME)), 1);
+  // The first power takes no more than Scrap gathered by hand, too (D58).
+  let lit = withSource(both, HOME, 'fumarole');
+  for (let i = 0; i < 2; i++) lit = settle(play(lit, gather(FIELD)), 1);
+  lit = settle(play(lit, build('clamp', HOME)), 1);
   const loop = run(settle(play(lit, build('extractor', { q: 1, r: -1 })), 1), 50, 1);
   expect(loop.structures).toHaveLength(3);
   const linked = play(loop, { type: 'link', from: buildingAt(loop, { q: 1, r: -1 })!.id, to: buildingAt(loop, YARD)!.id });

@@ -4,7 +4,7 @@ import {
   structureById, structureDef, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, lit, play, run, settle, units, via, opened } from './helpers.ts';
+import { banked, base, link, lit, play, run, settle, units, via, opened, seamed } from './helpers.ts';
 
 // The starter base and what it draws (D40)
 
@@ -26,10 +26,11 @@ const funded = (seed: number): SimState => {
   return { ...s, structures: s.structures.map((x) => ({ ...x, stock: { ...x.stock, scrap: 90 * UNIT, metal: 20 * UNIT } })) };
 };
 
+/** Taps stand on seams in these tests, so that they can be next to everything. */
 /** A Focus, two Extractors, a Grinder, a Waste Processor and an Exploration Depot. */
 const starter = (seed: number): SimState => {
   const s = play(
-    funded(seed),
+    seamed(funded(seed), FIELD_3),
     build('focus', FIELD_3), build('extractor', FIELD_1), build('smelter', HOME, 5), build('extractor', FIELD_2), build('processor', FREE), build('depot', OUTSIDE),
   );
   const site = (hex: Axial) => s.jobs.flatMap((j) => (j.type === 'build' && equals(j.hex, hex) ? [j.id] : []))[0]!;
@@ -94,7 +95,7 @@ test('the starter loop runs on one Focus, and a second one gives it full power',
   expect(s.expansion.bankedEu).toBeGreaterThan(built.expansion.bankedEu);
   // Its price comes from the Grinder in play. Here it is simply there.
   const rich = banked({ ...s, structures: s.structures.map((x) => (x.kind === 'yard' ? { ...x, stock: { metal: 50 * UNIT }, stores: 'metal' as const } : x)) }, 500);
-  const more = run(settle(play(rich, { type: 'claim', hex: { q: 2, r: -1 } }, build('focus', { q: 2, r: -1 }))), SECOND);
+  const more = run(settle(play(seamed(rich, { q: 2, r: -1 }), { type: 'claim', hex: { q: 2, r: -1 } }, build('focus', { q: 2, r: -1 }))), SECOND);
   expect(power(more)).toMatchObject({ supply: 4000, efficiency: 1000 });
 });
 
@@ -108,7 +109,7 @@ test('from nothing: buildings out of reach stand still, and the first fields bri
   // Work by hand pays for a new Focus and a new Extractor, so nothing has to be unlinked first.
   for (let i = 0; i < 4; i++) s = settle(play(s, { type: 'gather', hex: FIELD_3 }));
   for (let i = 0; i < 3; i++) s = settle(play(s, { type: 'grind', hex: HOME }));
-  s = settle(play(s, build('focus', HOME)));
+  s = settle(play(seamed(s, HOME), build('focus', HOME)));
   s = play(s, { type: 'build', kind: 'extractor', hex: FIELD_3 });
   s = play(s, { type: 'link', from: s.nextId - 1, to: 1 });
   s = run(settle(s), 60 * SECOND);

@@ -1,3 +1,4 @@
+import type { TapKind } from './deposits.ts';
 import { EU_VALUES } from './eu.ts';
 import { RESOURCES, scaleAmounts, type Amounts, type ResourceId } from './resources.ts';
 import type { TechId } from './techs.ts';
@@ -54,6 +55,8 @@ export interface StructureDef {
    * uses power, or hands it on to everything within `range` hexes.
    */
   readonly power?: { readonly makes?: number; readonly uses?: number; readonly range?: number };
+  /** It stands only on such a source of power, and makes what the source gives (D58). */
+  readonly taps?: TapKind;
   /** Milli-points per second that it changes the ecology of its hex at full speed (D3). */
   readonly ecology?: number;
   /**
@@ -184,15 +187,16 @@ export const STRUCTURES = [
     autoFrom: ['smelter'],
   },
   {
-    // Bundles starlight: no fuel, no waste and no corridors (D30). It has a ring of its own, so it runs anywhere (D43).
-    // It is where all power starts, so it needs no discovery (D48).
-    id: 'focus',
-    label: 'Crystal Focus',
-    cost: { metal: 15 },
+    // Crude riveted plates over a heat vent. It is where all power starts, so it needs no discovery, and
+    // no Components (D58). How much it gives is up to the vent: see `source` in deposits.ts.
+    id: 'clamp',
+    label: 'Vent Clamp',
+    cost: { scrap: 40 },
     buildTicks: 40,
     slots: [],
     recipe: { consumes: {}, produces: {} },
-    power: { makes: 2000, range: 2 },
+    taps: 'vent',
+    power: { range: 2 },
   },
   {
     id: 'pylon',
@@ -266,6 +270,19 @@ export const STRUCTURES = [
     power: { uses: 1500 },
     singleOut: true,
     pickup: 'buffer',
+  },
+  {
+    // The tap of a crystal seam: no fuel, no waste and no corridors (D30, D58).
+    id: 'focus',
+    label: 'Crystal Focus',
+    cost: { metal: 15 },
+    buildTicks: 40,
+    tech: 'crystal-harness',
+    slots: [],
+    recipe: { consumes: {}, produces: {} },
+    taps: 'seam',
+    // `makes` is for one in an older save, which stands on no seam.
+    power: { makes: 2000, range: 2 },
   },
 ] as const satisfies readonly StructureDef[];
 

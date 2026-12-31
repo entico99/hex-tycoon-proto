@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import {
-  applyCommand, buildingAt, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState, type StructureKind,
+  applyCommand, buildingAt, claimFrontier, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, isClaimed, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState, type StructureKind,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { lit, opened } from '../../../packages/sim/test/helpers.ts';
+import { lit, opened, seamed, withSource } from '../../../packages/sim/test/helpers.ts';
 import { asPlanned, cargoCount, describePanel, discoveryNote, modeTargets, NO_FOCUS, openingHint, seeksPower, shownState, stockItems, tapCommand, tapMode, type Focus, type Mode } from '../src/panel.ts';
 
 const SEED = 7;
@@ -34,13 +34,14 @@ test('own land offers every structure, with its price and time, or what is missi
     { label: 'Supply Depot', enabled: false, detail: 'Costs 25 Components. Missing: 25 Components' },
     { label: 'Basic Waste Processor', enabled: false, detail: 'Costs 5 Components. Missing: 5 Components' },
     { label: 'Exploration Depot', enabled: true, detail: '20 Scrap, 4.0 s' },
-    { label: 'Crystal Focus', enabled: false, detail: 'Costs 15 Components. Missing: 15 Components' },
-    { label: 'Power Pylon', enabled: false, detail: 'Needs Power Network: claim 5 more hexes' },
+    { label: 'Vent Clamp', enabled: false, detail: 'Stands only on a heat vent' },
+    { label: 'Power Pylon', enabled: false, detail: 'Needs Power Network: tap a heat vent first' },
     { label: 'Water Pump', enabled: false, detail: 'Must stand next to Water' },
     { label: 'Recycler', enabled: false },
     { label: 'Wetland', enabled: false },
     { label: 'Research Studio', enabled: false, detail: 'Costs 10 Components. Missing: 10 Components' },
     { label: 'Basalt Extractor', enabled: false, detail: 'Research Basalt Extractor first' },
+    { label: 'Crystal Focus', enabled: false, detail: 'Research Crystal Harness first' },
     { label: 'Corridor piece', enabled: true, detail: '0.2 s' },
     { label: 'Send bot here' },
   ]);
@@ -121,22 +122,24 @@ test('waiting jobs can be moved up or cancelled, with a refund', () => {
   expect(left.expansion.bankedEu).toBe(125 * UNIT);
 });
 
-test('the power chain is offered: a Crystal Focus from the start, pylons once they are discovered (D48)', () => {
+test('the power chain is offered: a clamp on a vent from the start, pylons once they are discovered (D58)', () => {
   const start = opened(SEED);
-  const rich = { ...start, structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, metal: 60 * UNIT } })) };
+  const rich = withSource({ ...start, structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, metal: 60 * UNIT } })) }, { q: 0, r: 1 }, 'seep');
   const found: SimState = { ...rich, techs: ['power-network'], expansion: { claims: 5, bankedEu: 0 } };
-  const chain = ['Crystal Focus', 'Power Pylon', 'Water Pump', 'Recycler', 'Wetland'];
+  const chain = ['Power Pylon', 'Water Pump', 'Recycler', 'Wetland'];
   const offered = (state: SimState) =>
     describePanel(state, at(-1, 1)).view!.actions.filter((a) => chain.includes(a.label)).map((a) => [a.label, a.enabled, a.detail]);
-  const locked = 'Needs Power Network: claim 5 more hexes';
+  const locked = 'Needs Power Network: tap a heat vent first';
   const open = [
     ['Water Pump', true, '10 Components, 3.0 s, stands idle until power reaches it'], ['Recycler', true, '20 Components, 4.0 s, stands idle until power reaches it'], ['Wetland', true, '10 Components, 4.0 s'],
   ];
-  // Without a ghost first, the button itself says where the goods come from (D45).
-  const focus = ['Crystal Focus', true, '15 Components, 4.0 s. Takes 15 Components from Storage Yard (0,-1)'];
-  expect(offered(rich)).toEqual([focus, ['Power Pylon', false, locked], ...open]);
+  // On a vent only its clamp is offered. Without a ghost first, the button itself says where the goods come from (D45).
+  const vent = describePanel(rich, at(0, 1)).view!;
+  expect([vent.title, vent.lines[1]]).toEqual(['Scrap Field, Hot Seep (0,1)', 'A Vent Clamp here gives up to 1.5 Power per s.']);
+  expect(vent.actions.filter((a) => !/by hand$|^Send/.test(a.label)))
+    .toMatchObject([{ label: 'Vent Clamp', enabled: true, detail: '40 Scrap, 4.0 s. Takes 40 Scrap from Storage Yard (0,-1)' }]);
+  expect(offered(rich)).toEqual([['Power Pylon', false, locked], ...open]);
   expect(offered(found)).toEqual([
-    focus,
     ['Power Pylon', true, '5 Components, 2.0 s. Takes 5 Components from Storage Yard (0,-1)'], ...open,
   ]);
   expect(discoveryNote(rich, found)).toBe('Discovered: Power Network. You can now build: Power Pylon.');
@@ -432,9 +435,9 @@ test('the inspector names the missing input and shows the grid', () => {
   const quiet = tick(factory([['focus', 1, 0]], []), 100, SEED);
   expect(lines(quiet, 1, 0)[0]).toBe('Ready: nothing on its grid needs its power right now.');
   for (const s of [lines(state, 6, 2), lines(quiet, 1, 0)]) expect(s.join(' ')).not.toMatch(/% speed|No power/);
-  expect(lines(state, 0, 0)).toContain('Its grid: 1 Crystal Focus, 1 Power Pylon, 2 other buildings.');
+  expect(lines(state, 0, 0)).toContain('Its grid: 1 Power Pylon, 1 Crystal Focus, 2 other buildings.');
   expect(lines(state, 6, -1)).toEqual(expect.arrayContaining([
-    'No power reaches it (0% speed)', 'A Crystal Focus makes power for 2 hexes around it. A Power Pylon carries it on.',
+    'No power reaches it (0% speed)', 'A Vent Clamp on a heat vent gives power to 2 hexes around it. A Power Pylon carries it on.',
   ]));
 });
 
@@ -608,16 +611,16 @@ test('a single piece shows as a ghost that joins what is around it, and can be t
   expect(tapMode(state, mode, { q: 0, r: 1 })).toMatchObject({ type: 'mode', mode: { type: 'piece', hex: { q: 0, r: 1 } } });
 });
 
-test('building never needs power: the button says that it waits, and a Focus never waits', () => {
+test('building never needs power: the button says that it waits, and a clamp never waits', () => {
   const start = opened(SEED);
   const wide: SimState = {
     ...start, techs: ['power-network'], expansion: { claims: 5, bankedEu: 0 },
     structures: start.structures.map((s) => ({ ...s, stock: { scrap: 60 * UNIT, metal: 60 * UNIT } })),
     map: { ...start.map, chunks: start.map.chunks.map((c) => ({ ...c, seen: '1'.repeat(64), claimed: '1'.repeat(64) })) },
   };
-  const button = (label: string) => describePanel(wide, at(-2, 3)).view!.actions.find((a) => a.label === label)!;
+  const button = (label: string, state = wide) => describePanel(state, at(-2, 3)).view!.actions.find((a) => a.label === label)!;
   expect(button('Grinder')).toMatchObject({ enabled: true, detail: expect.stringMatching(/stands idle until power reaches it$/) });
-  expect(button('Crystal Focus')).toMatchObject({ enabled: true, detail: expect.stringMatching(/^15 Components, 4.0 s. Takes/) });
+  expect(button('Vent Clamp', withSource(wide, { q: -2, r: 3 }, 'shelf'))).toMatchObject({ enabled: true, detail: expect.stringMatching(/^40 Scrap, 4.0 s. Takes/) });
   expect(button('Storage Yard').detail).not.toMatch(/power/);
 });
 
@@ -903,22 +906,53 @@ test('a new game leads to the first power, then to storage, one step at a time',
     return s;
   };
   const jobs = { ...NO_FOCUS, jobs: true };
-  expect(openingHint(state)).toBe(
-    'Nothing runs without power. Gather Scrap on a Scrap Field, grind 15 Components from it by hand, and build a Crystal Focus.');
+  expect(stockItems(state)).toContainEqual({ label: 'EU', value: '300' });
+  expect(openingHint(state)).toMatch(/^Nothing runs without power, and power comes from heat vents\. One lies close/);
   expect(describePanel(state, at(1, 0)).view!.lines).toContain(openingHint(state));
-  state = wait(press(state, at(1, 0), 'Gather 20 Scrap by hand'), 250);
-  expect(stockItems(state)[0]).toEqual({ label: 'Scrap', value: '20' });
-  expect(openingHint(state)).toMatch(/Grind Scrap by hand until you have 15 Components/);
+  // The first vent of this region, and a hex on the way to it.
+  const vent = hexesOf(state.map).filter((h) => depositAt(state.map, h)?.source?.tap === 'vent')
+    .sort((a, b) => distance({ q: 0, r: 0 }, a) - distance({ q: 0, r: 0 }, b))[0]!;
+  const spot = at(vent.q, vent.r);
+  const name = `Fumarole at (${vent.q},${vent.r})`;
+  state = settle(press(state, spot, 'Send bot here'));
+  expect(openingHint(state)).toBe(`The robot found a ${name}. Claim the land up to it, then build a Vent Clamp on it for the first power.`);
+  for (let i = 0; i < 3 && !isClaimed(state.map, vent); i++) {
+    const next = claimFrontier(state).map((f) => f.hex).sort((a, b) => distance(a, vent) - distance(b, vent))[0]!;
+    state = settle(press(state, at(next.q, next.r), 'Claim'));
+  }
+  expect(openingHint(state)).toBe(`Gather 40 Scrap by hand on a Scrap Field, then build a Vent Clamp on the ${name}.`);
+  for (let i = 0; i < 2; i++) state = wait(press(state, at(1, 0), 'Gather 20 Scrap by hand'), 300);
   expect(describePanel(state, jobs).view!.lines).toContain(
-    'The robot holds 20 Scrap, in 1 of 4 slots. Orders can use it. See Cargo.');
-  for (let i = 0; i < 3; i++) state = wait(press(state, at(1, 0), 'Gather 20 Scrap by hand'), 250);
-  for (let i = 0; i < 3; i++) state = wait(press(state, jobs, 'Grind 5 Components by hand'), 150);
-  expect(state.bots[0]!.cargo).toEqual({ scrap: 20 * UNIT, metal: 15 * UNIT });
-  expect(openingHint(state)).toMatch(/^There are enough goods for a Crystal Focus/);
-  state = press(state, at(0, 0), 'Crystal Focus');
-  expect(openingHint(state)).toBe('The robot carries enough for a Storage Yard. Build one to keep more goods.');
+    'The robot holds 40 Scrap, in 1 of 4 slots. Orders can use it. See Cargo.');
+  expect(openingHint(state)).toBe(`There is enough for a Vent Clamp. Build it on the ${name}: it gives the first power.`);
+  const tapped = settle(press(state, spot, 'Vent Clamp'));
+  expect(discoveryNote(state, tapped)).toBe('Discovered: Power Network. You can now build: Power Pylon.');
+  expect(describePanel(tapped, spot).view!.lines).toEqual(expect.arrayContaining(['Makes 2 Power per s.']));
+  state = tapped;
+  // Its ring reaches a Scrap Field here, so storage is next.
+  expect(openingHint(state)).toBe('No storage yet. Gather 20 Scrap by hand on a Scrap Field, then build a Storage Yard.');
+  state = wait(press(state, at(1, 0), 'Gather 20 Scrap by hand'), 300);
   state = press(state, at(0, -1), 'Storage Yard');
   expect(openingHint(state)).toBeUndefined();
+});
+
+test('a tap that reaches no Scrap Field leads to a pylon first', () => {
+  const start = createInitialState(SEED);
+  const holding = (metal: number): SimState => ({
+    ...start, techs: ['power-network'], bots: [{ ...start.bots[0]!, cargo: { metal: metal * UNIT } }],
+    structures: [{ ...newStructure(1, 'clamp', { q: 5, r: 0 }), source: 'seep' }],
+  });
+  expect(openingHint(holding(0))).toBe('No power reaches your Scrap Fields yet. A Power Pylon carries it on. Grind 5 Components from Scrap by hand for one.');
+  expect(openingHint(holding(5))).toBe('No power reaches your Scrap Fields yet. A Power Pylon carries it on, and there is enough to build one.');
+});
+
+test('a seam glows through the fog and says what it gives, and nothing else about its hex (D58)', () => {
+  const state = seamed({ ...opened(SEED), techs: [] }, { q: 5, r: 0 });
+  const view = (s: SimState) => describePanel(s, at(5, 0)).view!;
+  expect(view(state)).toMatchObject({ title: 'Crystal Seam, unexplored (5,0)', lines: ['Its glow shows through the fog.', 'A Crystal Focus here gives up to 2.0 Power per s.'] });
+  expect(view({ ...state, techs: [] }).lines[1]).toBe('A Crystal Focus here gives up to 2.0 Power per s. Research Crystal Harness first.');
+  // A vent there stays a secret.
+  expect(view(withSource(state, { q: 5, r: 0 }, 'fumarole')).title).toBe('Unexplored (5,0)');
 });
 
 const wait = (s: SimState, ticks: number) => {
@@ -935,8 +969,8 @@ test('research has a panel of its own, needs a Studio, and shows how far it is (
   const lines = (s: SimState, focus: Focus = open) => describePanel(s, focus).view!.lines;
   const offers = (s: SimState, focus: Focus = open) =>
     describePanel(s, focus).view!.actions.filter((a) => /^(Research|Pause) /.test(a.label)).map((a) => [a.label, a.enabled]);
-  const [channel, waste, basalt] = ['Research Logistic Channel: 40 Components', 'Research Waste Relief: 60 Components', 'Research Basalt Extractor: 80 Components'];
-  expect(offers(before)).toEqual([[channel, false], [waste, false], [basalt, false]]);
+  const [channel, waste, basalt, crystal] = ['Research Logistic Channel: 40 Components', 'Research Waste Relief: 60 Components', 'Research Basalt Extractor: 80 Components', 'Research Crystal Harness: 100 Components'];
+  expect(offers(before)).toEqual([[channel, false], [waste, false], [basalt, false], [crystal, false]]);
   expect(lines(before)).toEqual(['Research opens once a Research Studio stands. It uses up Components from a corridor, and needs power.']);
   expect(describePanel(before, open).view!.actions[0]!.detail).toBe('Corridors can be upgraded to Belt, then to Trunk. Build a Research Studio first');
 
@@ -945,7 +979,7 @@ test('research has a panel of its own, needs a Studio, and shows how far it is (
     structures: [...before.structures, newStructure(3, 'studio', { q: -1, r: 0 }, { metal: 20 }), newStructure(4, 'focus', { q: -1, r: 1 })],
   };
   for (const focus of [open, at(-1, 0)]) {
-    expect(offers(state, focus)).toEqual([[channel, true], [waste, true], [basalt, true]]);
+    expect(offers(state, focus)).toEqual([[channel, true], [waste, true], [basalt, true], [crystal, true]]);
     expect(lines(state, focus)).toContain('Pick what the Research Studio should work on.');
   }
   for (const focus of [at(0, 0), at(0, -1), { ...NO_FOCUS, jobs: true }]) expect(offers(state, focus)).toEqual([]);
@@ -953,9 +987,9 @@ test('research has a panel of its own, needs a Studio, and shows how far it is (
   const some = wait(press(state, open, waste!), 50);
   expect(lines(some)).toEqual(['Researching Waste Relief: 5.0 of 60 Components used.', 'Research Studio (-1,0): Running (100% speed)']);
   expect(lines(some, at(-1, 0))).toEqual(expect.arrayContaining(['Needs 1 Components, 1 Power per s.', 'Components: 15.0 / 20']));
-  expect(offers(some)).toEqual([[channel, true], ['Pause Waste Relief', true], [basalt, true]]);
+  expect(offers(some)).toEqual([[channel, true], ['Pause Waste Relief', true], [basalt, true], [crystal, true]]);
   const paused = wait(press(some, open, 'Pause Waste Relief'), 10);
-  expect(offers(paused)).toEqual([[channel, true], [waste, true], [basalt, true]]);
+  expect(offers(paused)).toEqual([[channel, true], [waste, true], [basalt, true], [crystal, true]]);
   expect(describePanel(paused, open).view!.actions[1]!.detail).toMatch(/^5\.0 used so far\. Basic Waste/);
   expect(lines(paused, at(-1, 0))[0]).toBe('Waits for a technology to research (0% speed)');
   // What it holds runs out, and nothing brings more.
@@ -964,7 +998,7 @@ test('research has a panel of its own, needs a Studio, and shows how far it is (
   const fed = { ...some, research: { active: 'waste-relief' as const, progress: { 'waste-relief': 59_900_000 } } };
   const done = wait(fed, 1);
   expect(discoveryNote(fed, done)).toMatch(/^Researched: Waste Relief\. Basic Waste Processors clear four times/);
-  expect(offers(done)).toEqual([[channel, true], [basalt, true]]);
+  expect(offers(done)).toEqual([[channel, true], [basalt, true], [crystal, true]]);
   expect(lines(done)[1]).toMatch(/^Researched: Waste Relief\./);
   expect(lines(state, at(0, 0))).toContain('Needs 0.05 Waste, 0.5 Power per s.');
   expect(lines(done, at(0, 0))).toContain('Needs 0.2 Waste, 0.5 Power per s.');

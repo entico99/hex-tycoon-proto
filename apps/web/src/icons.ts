@@ -51,6 +51,7 @@ const TECH_ICONS: Readonly<Partial<Record<TechId, () => string>>> = {
   'logistic-channel': () => CORRIDOR,
   'waste-relief': () => buildingIcon('processor'),
   'basalt-extractor': () => buildingIcon('basalt'),
+  'crystal-harness': () => buildingIcon('focus'),
 };
 
 export const techIcon = (tech: TechId): string | undefined => TECH_ICONS[tech]?.();

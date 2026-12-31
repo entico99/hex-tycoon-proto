@@ -162,7 +162,7 @@ test('a save keeps a load, and version 22 goes on with its orders to unload', ()
   const before = JSON.parse(text).state as SimState;
   const { state, version } = deserialize(text);
   expect(version).toBe(SAVE_VERSION);
-  expect(state.structures).toEqual(before.structures);
+  expect(state.structures).toEqual(before.structures.map((x) => ({ ...x, source: null })));
   expect(state.bots).toEqual(before.bots);
   expect(state.jobs).toEqual(before.jobs.map((j) => (j.type === 'unload' ? { ...j, amount: null } : j)));
   const done = settle(state);

@@ -1,6 +1,6 @@
 # Hex Tycoon (working codename)
 
-Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), corridor pieces and the ring of the Focus (D42, D43), build sourcing without free buildings (D45, D46), slots, grinding by hand and power from nothing (D48), cargo that stays on the robot (D50), the pace (D51), the Research Studio (D53, D54), and Load and Unload at any building (D55). The next piece of work starts when Marcin says so.
+Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), corridor pieces and the ring of the Focus (D42, D43), build sourcing without free buildings (D45, D46), slots, grinding by hand and power from nothing (D48), cargo that stays on the robot (D50), the pace (D51), the Research Studio (D53, D54), and Load and Unload at any building (D55). Heat vents and crystal seams (D58) are a trial: its numbers and five of its rules are still open. The next piece of work starts when Marcin says so.
 
 Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and the Parking Lot. `docs/SPEC_V1.md` holds the design and its open decisions (TBD).
 
@@ -30,12 +30,12 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - A corridor longer than a touch is a line of `pieces`, one per hex (D42). Corridors follow from where pieces lie: only `joinUp` makes or drops them, after every command and finished job. Ask `linesOf` for lines and `lineProblem` for why one carries nothing.
 - Corridors have no price: pieces, links, upgrades and moves are free, and nothing comes back for them (D41).
 - A job is paid in full when it is ordered, or refused. Only a staged job, the plan, is unpaid (D18). No job ever waits for its price.
-- No building is free (D46). What keeps a base from getting stuck is work by hand: gathering needs no goods and never runs out, and grinding makes the Components for the first Crystal Focus (`HAND_GRIND`, D48).
+- No building is free (D46). What keeps a base from getting stuck is work by hand: gathering needs no goods and never runs out, and pays for the first Vent Clamp; grinding makes the Components for the first pylon (`HAND_GRIND`, D48).
 - Where goods for construction come from is decided only by `planSources` in `sourcing.ts` (D45), for the preview and for the order. On a job, `sources`, `carried` and `delivered` together make up `paid`, except for goods lost with their source.
 - Player actions are `Command`s, run by the pure `applyCommand`. The UI asks it, through a dry run, what is allowed; it never repeats a rule.
 - Where a bot may walk comes only from `paths.ts`, by the `JOB_TRAVEL` of its job. Only exploring trips lift fog on the way (D39).
 - Amounts are whole micro-units (`UNIT`) and rates are milli-units per second. Keep sim math in integers.
-- Power is never a resource: `sharePower` shares it out within a tick, and grids follow from where pylons and Focuses stand (D25, D30, D43). Nothing gives power at the start (D48). Building never needs power. Supply, demand and shortages come only from `powerReports` (D38).
+- Power is never a resource: `sharePower` shares it out within a tick, and grids follow from where pylons and taps stand (D25, D43, D58). Nothing gives power at the start (D48). Building never needs power. Supply, demand and shortages come only from `powerReports` (D38).
 - A slot holds one `stack` of one good, for the robot (`BACKPACK_SLOTS`), the yard (`YARD_SLOTS`) and the Supply Depot. What else is in the backpack comes from `packBeside`, and takes slots too (D48).
 - Goods on a robot stay there (`Bot.cargo`) until an order uses them, an `unload` job puts them down, or `lacksRoom` says that the next job needs the slots. Where they go comes from `homeFor`, what the slots show from `packSlots` (D50). A `load` job sets its goods aside in `sources` like a price, and `unloadProblem` says which building takes what (D55). Only the player sends goods into a machine or a depot. Making room, and bringing goods back after a cancel (`returnsFor`), use storage alone.
 - A move that would break a corridor is refused (Q2-B, `brokenByMove` in `jobs.ts`).
@@ -53,6 +53,8 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - Whatever moves with the mouse (hover, ghosts) is drawn on the overlay, never on the map. The renderer asks its port cache (`render/src/ports.ts`) for sides, not `portsOf`.
 - Hover is looked up at most once per frame. Never read sizes from the page on a move of the mouse. `npm run dev`, or `?perf` on a build, shows frame and step times (F3 hides them).
 - What holds a building up comes only from `blockersOf`, and totals from `goodsTotals`, both in `diagnostics.ts` (D49).
+- Power comes only from sources on the map (D58): `sourceAt` says what lies on a hex, `taps` which building fits, `makesOf` what it gives. Never read `power.makes` of a building, and never put a generator that stands anywhere. Vents, seams and their power are in `DEPOSITS`, their places in `SOURCES`.
+- Only `loadGame` loads a game to play on. `deserialize` also reads games too old for that, for tests.
 - Keys are in `keys.ts`, lenses and their legends in `lenses.ts`, tooltips in `hover.ts`, dragging corridors in `route.ts`, all in `apps/web/src`.
 - Design for mouse, keyboard and a desktop screen. The next work is the PC vertical slice in `docs/PLAN.md`, one step per pull request.
 - Anything outside the current phase goes in the Parking Lot in `docs/PLAN.md`, not into code.

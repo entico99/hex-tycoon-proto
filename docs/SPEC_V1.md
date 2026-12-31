@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D56 on 2026-12-31. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D56 on 2026-12-31. D58 is a trial of the direction that Marcin gave on 2026-12-31. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -240,6 +240,8 @@ D42 replaces how a corridor lies: one longer than a touch is a line of pieces, a
 
 ### D30. Crystal power
 
+D58 replaces where power comes from and how the Power Network is found.
+
 - The base core, which gave the first power, is gone. The first power comes from a Crystal Focus that the robot builds from Components made by hand (D48).
 - The Crystal Focus, which bundles starlight, replaces the Scrap Burner. It needs no fuel and no corridors, makes no waste and leaves ecology alone, at half the output.
 - The Power Network is the first discovery. It comes by itself with the fifth claimed hex (a placeholder) and unlocks the Power Pylon. Until then its button says how many claims are missing.
@@ -393,6 +395,8 @@ Marcin decided this on 2026-12-30: "longer corridors are placed on hex grid like
 
 ### D43. Building needs no power, and a Crystal Focus needs no ring
 
+Since D58 a Crystal Focus stands only on a Crystal Seam and needs research. The Vent Clamp has the same ring.
+
 Marcin decided this on 2026-12-30. It changes D30 and D40.
 
 - Power is only for running. Anything can be built where no ring reaches. It stands idle until power gets there, and the build button and the ghost say so.
@@ -458,7 +462,7 @@ Marcin decided this on 2026-12-30. It replaces the base core of D30 and D40, the
 - **A Storage Yard has 4 slots too**, and still keeps one good, which can only be switched while it is empty (D23). So it holds 200 Scrap or 400 Components. The panel draws the slots.
 - **Grinding by hand** is a job on any claimed land (Claude): 20 Scrap into 5 Components in 100 base ticks. The Scrap is a price like any other: set aside on the click, from allowed sources, and given back on a cancel. A Grinder is twice as fast and gets twice as much out of the same Scrap. By hand there is no Waste (Claude). The name is a placeholder. The numbers are `HAND_GRIND` in `fleet.ts`.
 - Better tools do not speed up gathering or grinding by hand, so a machine always wins (Claude).
-- **No power at the start.** The base core is gone. A Crystal Focus still costs 15 Components, needs no power and now needs no discovery either. By hand that is 60 Scrap, so 3 trips of gathering and 3 of grinding. Power Pylons still come with the Power Network (Claude).
+- **No power at the start.** (D58 replaces the rest of this point: the first power comes from a heat vent.) The base core is gone. A Crystal Focus still costs 15 Components, needs no power and now needs no discovery either. By hand that is 60 Scrap, so 3 trips of gathering and 3 of grinding. Power Pylons still come with the Power Network (Claude).
 - **Older saves:** a base with any building that uses power gets the 15 Components for a Crystal Focus once, in storage or in the backpack (Claude). What only the core reached stands still until the Focus is built.
 - **A move that would break a corridor is refused (Q2-B).** That covers lines of pieces, touching bays, and links that are only ordered or planned. The refusal names the corridor and says to unlink it first. A move after which every corridor still fits is allowed.
 
@@ -576,6 +580,24 @@ Marcin asked for this on 2026-12-31. It changes no game rule. Points marked (Cla
 - **Overview**: below zoom 0.7 buildings stay simple shapes (Claude).
 - **Lenses** mute every picture alike, so that their colours and the badges stand out. Badges, numbers and names are always above the art. The robot is above buildings, because pictures fill their hex (Claude).
 
+### D58. Heat vents and crystal seams (trial)
+
+Marcin decided the direction on 2026-12-31: power comes from places on the map that the player scouts and taps, not from generators that can stand anywhere. Heat vents come early, crystal seams late. This is a trial to play and to tune. The five points marked (open) are Claude's working assumptions, and Marcin has not decided them. All numbers and the points marked (Claude) are Claude's.
+
+- **A source lies on one hex**, in the deposit layer. It never runs dry (Claude). Only its own tap can stand there: a Vent Clamp on a vent, a Crystal Focus on a seam. A tap can stand nowhere else.
+- **What a tap makes comes from its source**, not from the building: Fumarole 2.0, Hot Seep 1.5, Warm Basalt Shelf 1.0, Crystal Seam 2.0 Power per second. The numbers are `makes` in `DEPOSITS`. A change counts at once, in running games too.
+- **The Vent Clamp** costs 40 Scrap, which can be gathered by hand, and needs no Components and no discovery. It gives power to 2 hexes around it, like a pylon.
+- **Power goes on by Power Pylons.** Channels carry goods, water and waste only (open).
+- **A new game starts with 300 EU** and no goods, so that the land up to the first vent can be claimed at once (open). The number is `START.eu` in `world.ts`.
+- **The first finished tap discovers the Power Network**, which unlocks the Power Pylon (open). It stays known if the tap goes. This replaces the 5 claims.
+- **Where sources lie** (`SOURCES` in `deposits.ts`): a Fumarole 3 hexes from the start, always with a dry way to it, 2 more vents at 4 to 5 hexes, and 9 from 6 hexes on, each at least 4 hexes from the next. Three seams of 3 hexes each: one with its middle at 6 to 7 hexes, two from 8 on. Every region gets the same amounts, and the seed picks the places.
+- **Vents hide in the fog.** The first one is in reach of the first scouts. **Seams glow through the fog** from the first minute, but the terrain under them stays hidden (open).
+- **A Crystal Focus** needs the technology Crystal Harness (100 Components in the Studio). One stands on each hex of a seam (open). The bonus for a seam that is tapped as a whole, Resonance, is not built.
+- Copying a block leaves taps out (Claude).
+- **Old games end.** A save from before version 24 has no sources. It is refused with a reason, an auto-save is kept as a copy, and a new game starts. Marcin wants no migrations for now.
+
+In 200 regions of a prototype with these rules, played by a script, the first power came after 60 seconds (median), against 95 before. Vents within 5 hexes of the start give 4.0 to 6.0 Power together.
+
 ## Rules and numbers
 
 All numbers are placeholders for balancing. They live in `structures.ts`, `ecology.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
@@ -588,8 +610,9 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Supply Depot | 25 Components | 6 slots for Scrap, Components and Waste (D32) |
 | Basic Waste Processor | 5 Components | Removes 0.05 Waste per second, 0.2 with Waste Relief (D53) |
 | Exploration Depot | 20 Scrap | Turns goods into EU as fast as corridors bring them |
-| Crystal Focus | 15 Components | 2 Power per second within 2 hexes |
-| Power Pylon | 5 Components, and the Power Network | Shares power within 2 hexes |
+| Vent Clamp | 40 Scrap | The Power of its heat vent, 1 to 2 per second, within 2 hexes (D58) |
+| Crystal Focus | 15 Components, and Crystal Harness | 2 Power per second within 2 hexes, on a Crystal Seam only (D58) |
+| Power Pylon | 5 Components, and the Power Network: the first tapped vent | Shares power within 2 hexes |
 | Water Pump | 10 Components | 1 Power into 2 Water per second, on land next to water |
 | Recycler | 20 Components | 0.5 Waste, 1 Water and 1 Power into 0.25 Scrap per second. |
 | Wetland | 10 Components | Uses 1 Water per second |
@@ -687,4 +710,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Version 20 adds the order to unload the robot (D50), and changes nothing in older saves. Version 21 turns the first research into the technologies of D53. Version 22 adds what the Studio works on and the Components used so far (D54). Version 23 adds the order to load, and an amount to the order to unload (D55); goods, orders and what they set aside stay as they are. Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Version 20 adds the order to unload the robot (D50), and changes nothing in older saves. Version 21 turns the first research into the technologies of D53. Version 22 adds what the Studio works on and the Components used so far (D54). Version 23 adds the order to load, and an amount to the order to unload (D55); goods, orders and what they set aside stay as they are. Version 24 adds the source that a building taps (D58); older games are still read by tests, but cannot be played on. Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.

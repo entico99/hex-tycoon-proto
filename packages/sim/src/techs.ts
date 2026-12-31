@@ -1,8 +1,8 @@
 interface TechDef {
   readonly id: string;
   readonly label: string;
-  /** Discovered as soon as the player has claimed this many hexes. A placeholder for balancing. */
-  readonly claims?: number;
+  /** Discovered as soon as this many taps on sources of power stand (D58). */
+  readonly taps?: number;
   /** Research: this many Components, used up in a Research Studio (D54). A placeholder too. */
   readonly components?: number;
   /** What research changes, for the player. */
@@ -11,14 +11,15 @@ interface TechDef {
 
 /**
  * Technologies that gate buildings, corridors, land, tools and sensors, or improve buildings. The Power Network
- * is found by claiming (D30), and those with a price in Components are researched (D53, D54). The rest are stubs
+ * is found with the first tap (D58), and those with a price in Components are researched (D53, D54). The rest are stubs
  * until Phase 3. SimState.techs lists the unlocked ones.
  */
 export const TECHS = [
-  { id: 'power-network', label: 'Power Network', claims: 5 },
+  { id: 'power-network', label: 'Power Network', taps: 1 },
   { id: 'logistic-channel', label: 'Logistic Channel', components: 40, effect: 'Corridors can be upgraded to Belt, then to Trunk' },
   { id: 'waste-relief', label: 'Waste Relief', components: 60, effect: 'Basic Waste Processors clear four times as much Waste, and every building loses its Waste 50% faster by itself' },
   { id: 'basalt-extractor', label: 'Basalt Extractor', components: 80, effect: 'Unlocks a building that gets Scrap out of Basalt Rock' },
+  { id: 'crystal-harness', label: 'Crystal Harness', components: 100, effect: 'Unlocks the Crystal Focus, which draws power from a Crystal Seam' },
   { id: 'electricity', label: 'Electricity' },
   { id: 'improved-sensors', label: 'Improved Sensors' },
   { id: 'long-range-sensors', label: 'Long-range Sensors' },
@@ -33,8 +34,8 @@ export const RESEARCH: readonly TechId[] = TECHS.filter((t) => 'components' in t
 
 export const isTechId = (id: unknown): id is TechId => TECHS.some((t) => t.id === id);
 
-/** The unlocked technologies, with those that this many claims bring. */
-export const discover = (techs: readonly TechId[], claims: number): readonly TechId[] => {
-  const found = TECHS.filter((t) => 'claims' in t && t.claims <= claims && !techs.includes(t.id));
+/** The unlocked technologies, with those that this many taps bring. */
+export const discover = (techs: readonly TechId[], taps: number): readonly TechId[] => {
+  const found = TECHS.filter((t) => 'taps' in t && t.taps <= taps && !techs.includes(t.id));
   return found.length > 0 ? [...techs, ...found.map((t) => t.id)] : techs;
 };

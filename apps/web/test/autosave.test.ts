@@ -74,12 +74,11 @@ test('an unreadable auto-save is kept aside, and the last good save is used', ()
   expect(restore(all)).toEqual({ save: null, problem: 'The last game could not be read' });
 });
 
-test('an auto-save from an older version is upgraded like any other save', () => {
-  const old = JSON.parse(serialize(played(5), SEED));
-  old.version = 9;
-  old.state.jobs = old.state.jobs.map((j: object) => ({ ...j, staged: false }));
-  const { save } = restore(memory({ [AUTO_KEY]: JSON.stringify(old) }));
-  expect(save!.state.jobs.map((j) => j.staged)).toEqual([true, true]);
+test('a game from before heat vents starts a new one, says why, and is kept (D58)', () => {
+  const old = JSON.stringify({ ...JSON.parse(serialize(played(5), SEED)), version: 23 });
+  const store = memory({ [AUTO_KEY]: old });
+  expect(restore(store)).toEqual({ save: null, problem: 'That game is from before heat vents and cannot go on. This is a new one' });
+  expect(store.items[BROKEN_KEY]).toBe(old);
 });
 
 test('a failure is reported once, and again only after saving has worked', () => {
