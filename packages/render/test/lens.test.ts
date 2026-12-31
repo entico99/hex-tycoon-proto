@@ -78,7 +78,7 @@ test('a vent steams more the more power it gives, also after its numbers change'
   expect([100, 9000].map(plumesOf)).toEqual([1, 4]);
 });
 
-test('any transfer lights both bays of its link, whatever its state or speed, and nothing else does (D62)', () => {
+test('a corridor counts as moving goods by its flow alone, whatever its state', () => {
   const link = (id: number, status: Corridor['status'], flow: number): Corridor =>
     ({ id, from: 1, to: 2, channel: 'waste', tier: 0, flow, moved: {}, status, pieces: [] });
   const all = (['flowing', 'limited', 'blocked', 'filtered', 'idle'] as const).flatMap((s, i) => [link(2 * i, s, 1), link(2 * i + 1, s, 0)]);

@@ -169,8 +169,6 @@ const glyphPoints = (kind: StructureKind, facing = 0): Point[] => {
 const RAIL = { depth: 11.5, half: 2.1 } as const;
 /** What a turn does shows in a box around the end of a rail. */
 const CUE_BOX = { depth: 11.5, half: 6.5 } as const;
-/** Steps of the light that runs along a rail. */
-const RAIL_STEPS = 4;
 /** The hex on a picture is a little smaller than a hex of the map, and rails end at its walls. */
 const PICTURE_WALL = 0.965;
 
@@ -203,12 +201,8 @@ export function statusMarks({ kind, status, speed, venting, cutOff }: Structure,
   return marks.length > 0 || !structureDef(kind).recipe || speed === 0 ? marks : ['working'];
 }
 
-/**
- * What the hull and its rails look like: the kind, how it is turned, and which ports are active. The
- * ids of the corridors where goods flow stand for the bits of the walls. Those need the layout, and
- * working them out for every building of a large base after each change would take a frame.
- */
-const hullKey = ({ kind, facing }: Structure, flowing = ''): string => `${kind}_r${facing}_p${flowing}`;
+/** What the hull and its rails look like: the kind, and how it is turned. */
+const hullKey = ({ kind, facing }: Structure): string => `${kind}_r${facing}`;
 
 /** A bolt, in units of its height. It stands for a shortage only, never for a jam (D38). */
 const BOLT: readonly Point[] = [[0.12, -0.5], [-0.3, 0.08], [-0.02, 0.08], [-0.12, 0.5], [0.3, -0.1], [0.02, -0.1]]
@@ -1065,21 +1059,6 @@ export function createRenderer(
     ctx.restore();
   }
 
-  /** A soft light across a rail, one step further along the way that goods go. */
-  function drawRailLight(way: PortWay, step: number) {
-    const along = (step + 0.5) / RAIL_STEPS;
-    const x = -RAIL.depth * (way === 'out' ? 1 - along : along);
-    const alpha = ctx.globalAlpha;
-    ctx.fillStyle = theme.selection;
-    for (const [half, share] of [[2.2, 0.3], [0.9, 0.75]] as const) {
-      ctx.globalAlpha = alpha * share;
-      ctx.beginPath();
-      ctx.roundRect(x - half, -RAIL.half, 2 * half, 2 * RAIL.half, half);
-      ctx.fill();
-    }
-    ctx.globalAlpha = alpha;
-  }
-
   const traceCueBox = () => {
     ctx.beginPath();
     ctx.roundRect(-CUE_BOX.depth, -CUE_BOX.half, CUE_BOX.depth, 2 * CUE_BOX.half, 2);
@@ -1112,10 +1091,10 @@ export function createRenderer(
     ctx.stroke();
   }
 
-  /** The light of a rail where goods flow, or the green of a link that a turn makes or keeps. A rail at rest has none (D66). */
-  function drawBay(way: PortWay, cue: Cue | undefined) {
+  /** The green of a rail whose link a turn makes or keeps. */
+  function drawJoin() {
     const alpha = ctx.globalAlpha;
-    ctx.fillStyle = ctx.strokeStyle = cue === 'joins' ? theme.cue.joins : theme.port[way];
+    ctx.fillStyle = ctx.strokeStyle = theme.cue.joins;
     ctx.beginPath();
     ctx.roundRect(-RAIL.depth, -RAIL.half, RAIL.depth, 2 * RAIL.half, 0.8);
     // Wide and faint strokes glow like a blur does, for much less work.
@@ -1169,9 +1148,9 @@ export function createRenderer(
   }
 
   /** In the overview a rail would be a dot, so a side in use is an arrow there. */
-  function drawArrow(way: PortWay, isLive: boolean) {
+  function drawArrow(way: PortWay) {
     const to = way === 'in' ? -1 : 1;
-    const size = HEX_SIZE * (isLive ? 0.25 : 0.2);
+    const size = HEX_SIZE * 0.2;
     ctx.beginPath();
     ctx.moveTo(-5 + to * size, 0);
     ctx.lineTo(-5 - to * size * 0.7, -size * 1.5);
@@ -1185,14 +1164,12 @@ export function createRenderer(
     ctx.fill();
   }
 
-  const isLive = ({ links }: PortView, live: ReadonlyMap<number, unknown>): boolean => links.some((id) => id !== undefined && live.has(id));
-
   /**
-   * What the walls of a building tell: light on the rails where goods flow, and what a turn does (D61, D62,
-   * D66). A rail at rest stays as its picture shows it. A side that the player forced has a bar.
+   * What the walls of a building tell: what a turn does (D61, D62), and a bar on a side that the player
+   * forced. Rails look alike whether goods pass or not (D66).
    */
   function drawPorts(
-    views: readonly (PortView | null)[], live: ReadonlyMap<number, unknown>, forced: Sides, center: Point, detail: boolean,
+    views: readonly (PortView | null)[], forced: Sides, center: Point, detail: boolean,
     cues: readonly (Cue | undefined)[] = [],
   ) {
     const looks: (string | undefined)[] = [];
@@ -1200,7 +1177,6 @@ export function createRenderer(
       const [view, cue] = [views[side], cues[side]];
       if (cue === 'detaches' || cue === 'blocked') atWall(center, side, () => drawLoss(cue));
       else if (view) {
-        const flows = isLive(view, live);
         if (forced[side] || (!detail && view.links.length > 0)) atWall(center, side, () => {
           if (forced[side]) {
             ctx.fillStyle = theme.port[view.way];
@@ -1211,12 +1187,12 @@ export function createRenderer(
             ctx.stroke();
             ctx.fill();
           }
-          if (!detail) drawArrow(view.way, flows);
+          if (!detail) drawArrow(view.way);
         });
-        if (flows || cue) looks[side] = `${view.way} ${cue ?? ''}`;
+        if (cue) looks[side] = cue;
       }
     }
-    if (detail) stampWalls(center, looks, (side) => drawBay(views[side]!.way, cues[side]));
+    if (detail) stampWalls(center, looks, drawJoin);
   }
 
   /** What a turn costs at this wall: a link that detaches, or a laid corridor that is in the way (Q2-B). */
@@ -1342,7 +1318,7 @@ export function createRenderer(
     ctx.fillText(`${percent}%`, x, y + 0.5);
   }
 
-  /** Buildings, a picture or a shape, and the light on their rails. */
+  /** Buildings, a picture or a shape, and what stands at their walls. */
   function drawBodies(current: SimState, detail: boolean) {
     for (const structure of current.structures) {
       const center = hexToWorld(structure.hex);
@@ -1365,12 +1341,12 @@ export function createRenderer(
       }
       if (!picture) drawStructure(structure, center, detail);
     }
-    // After all of them, so that no neighbour covers the light of a port.
+    // After all of them, so that no neighbour covers it.
     for (const structure of current.structures) {
       const center = hexToWorld(structure.hex);
       if (structureDef(structure.kind).slots.length === 0 || !within(center)) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
-      drawPorts(ports.views(current, structure.id), lit, structure.forced, center, detail);
+      drawPorts(ports.views(current, structure.id), structure.forced, center, detail);
     }
     ctx.globalAlpha = 1;
   }
@@ -1386,14 +1362,6 @@ export function createRenderer(
     (!hasCarriers(channel) && lit.has(id) && allowsMotion(at) && showsFlow(channel, status, lens)
       ? Math.floor(motionTick / LIGHT_TICKS) % LIGHT_AT.length : null);
 
-  /**
-   * The step of the light on the rails of a building where goods move, or null. It runs from DETAIL_ZOOM
-   * on, on every lens and at any rate, for the player reads from it what is alive (D62).
-   */
-  const pulseOf = (structure: Structure, at: number): number | null =>
-    (at >= DETAIL_ZOOM && !calm.matches && flowingAt(state!.corridors, lit).has(structure.id)
-      ? Math.floor(motionTick / LIGHT_TICKS) % RAIL_STEPS : null);
-
   /** Arms and rollers, and a light that shows the way goods flow. Goods themselves are drawn with their mites (D64). */
   function drawMoving(current: SimState, detail: boolean, px: number) {
     if (!detail || calm.matches) return;
@@ -1405,15 +1373,6 @@ export function createRenderer(
       if (!picture?.sprite.motion) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
       drawMotion(picture.sprite, center, picture.look, frameAt(picture.sprite.motion, motionTick, state));
-    }
-    for (const structure of current.structures) {
-      const center = hexToWorld(structure.hex);
-      const pulse = pulseOf(structure, zoom);
-      if (pulse === null || !within(center)) continue;
-      ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
-      ports.views(current, structure.id).forEach((view, side) => {
-        if (view && isLive(view, lit)) atWall(center, side, () => drawRailLight(view.way, pulse));
-      });
     }
     ctx.globalAlpha = 1;
     const pieceOf = piecesById(current.pieces);
@@ -1539,17 +1498,6 @@ export function createRenderer(
 
   const piecesById = remember((pieces: SimState['pieces']) => new Map(pieces.map((p) => [p.id, p])));
 
-  const NOTHING_LIVE: ReadonlyMap<number, unknown> = new Map();
-
-  /** Which lit corridors each building has, as text to compare. The walls that they use follow from the layout. */
-  const flowingAt = remember((corridors: SimState['corridors'], live: ReadonlyMap<number, unknown>): ReadonlyMap<number, string> => {
-    const at = new Map<number, string>();
-    for (const c of corridors) {
-      if (live.has(c.id)) for (const end of [c.from, c.to]) at.set(end, `${at.get(end) ?? ''}.${c.id}`);
-    }
-    return at;
-  });
-
   /** Names, numbers and states of buildings. */
   function drawStructures(current: SimState, detail: boolean) {
     const shares = shortShares(current.structures);
@@ -1641,7 +1589,7 @@ export function createRenderer(
         ctx.setLineDash([]);
         const views = portViews(current, job.id, jobs);
         if (!picture && detail) drawRails(views, center);
-        drawPorts(views, NOTHING_LIVE, [], center, detail, views.map((v) => (v?.links.length ? 'joins' : undefined)));
+        drawPorts(views, [], center, detail, views.map((v) => (v?.links.length ? 'joins' : undefined)));
         ctx.setLineDash([3, 3]);
       }
     }
@@ -1707,7 +1655,7 @@ export function createRenderer(
     ctx.stroke();
     ctx.setLineDash([]);
     const cues = cuesOf(old!, views!, linkChanges(state!, after, id));
-    drawPorts(views!, NOTHING_LIVE, site.forced, center, detail, cues);
+    drawPorts(views!, site.forced, center, detail, cues);
   }
 
   function drawOverlay(_: SimState, detail: boolean, px: number) {
@@ -1773,12 +1721,11 @@ export function createRenderer(
   function looksOfFlows(current: SimState): Looks {
     const parts: [string, Point, string][] = [];
     const lineLook = new Map<number, string>();
-    const flowing = flowingAt(current.corridors, lit);
     for (const c of current.corridors) {
       if (c.pieces.length === 0) parts.push([`c${c.id}`, corridorAt(current, c), `${c.status} ${c.tier}`]);
       else for (const id of c.pieces) lineLook.set(id, c.status);
     }
-    for (const s of current.structures) parts.push([`s${s.id}`, hexToWorld(s.hex), `${hullKey(s, flowing.get(s.id))} ${artState(s)} ${isMoving(s)} ${isShown(s, lens)}`]);
+    for (const s of current.structures) parts.push([`s${s.id}`, hexToWorld(s.hex), `${hullKey(s)} ${artState(s)} ${isMoving(s)} ${isShown(s, lens)}`]);
     for (const p of current.pieces) parts.push([`p${p.id}`, hexToWorld(p.hex), `${lineLook.get(p.id) ?? ''} ${p.tier}`]);
     if (frontier && showsPrices()) {
       for (const { hex, eu, strain } of frontier.hexes) parts.push([`e${hexKey(hex)}`, hexToWorld(hex), `${eu} ${strain}`]);
@@ -1806,12 +1753,6 @@ export function createRenderer(
       if (!motion) continue;
       const at = hexToWorld(s.hex);
       parts.push([`s${s.id}`, at, `${state} ${isShown(s, lens)} ${isOnScreen(at) ? frameAt(motion, motionTick, state) : ''}`]);
-    }
-    for (const s of current.structures) {
-      const pulse = pulseOf(s, camera.zoom);
-      if (pulse === null) continue;
-      const at = hexToWorld(s.hex);
-      parts.push([`o${s.id}`, at, isOnScreen(at) ? String(pulse) : '']);
     }
     const pieceOf = piecesById(current.pieces);
     for (const corridor of current.corridors) {

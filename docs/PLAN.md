@@ -100,7 +100,7 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] Junctions join and split corridors, from the Logistic Channel research (D63)
 - [x] Cargo Mites walk on tracks and show what corridors move, and a corridor turns by 60 degrees at most on one hex (D64)
 - [x] A right click sends the robot to a hex (D65)
-- [x] Vector pictures of the first four buildings (D56), and rails that light up instead of icons on the gates (D66)
+- [x] Vector pictures of the first four buildings (D56), and plain rails instead of icons on the gates (D66)
 - [x] Vector pictures of everything else: buildings, Junction, tracks, Cargo Mites, goods and the robot (D56)
 - [x] Fewer ports: one way into a Waste Processor, one out of a Water Pump, two opposite ways into a Recycler. A Junction joins 2 or splits into 2. No Basalt Extractor: the Salvage Extractor digs basalt (D67)
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
@@ -125,6 +125,7 @@ Still open, waiting for Marcin: how the game is packaged for Steam (after the sl
 - Phones and tablets: touch layout, phone checks and Capacitor builds. `apps/mobile` stays as it is, and nothing new is built for it
 - Steam build, after the PC vertical slice
 - Pause and game speed
+- An info window for each building, opened by a click, that shows how well it performs. It replaces the wall of text in the panel (Marcin, 2026-12-31)
 - Power Pylons on corners between hexes, after the PC vertical slice
 
 - High-flow Recycling: Recyclers work twice as fast on the same Power (D51, taken out by D53)
