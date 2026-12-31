@@ -5,7 +5,7 @@ These hold for all of v1. Changing one is Marcin's decision.
 | # | Rule | Enforced by |
 |---|---|---|
 | 1 | No combat, raids, turrets or health bars. | Review |
-| 2 | No per-item moving sprites on belts or routes. | Review |
+| 2 | Goods on their way are only drawn, as Cargo Mites (D64), never simulated or saved. The sim holds no item on a corridor. | Review |
 | 3 | No `Math.random()` or `Date.now()` in `packages/sim`. Seeded PRNG and explicit `dt` only. | `guardrails.test.ts`, `determinism.test.ts` |
 | 4 | Gameplay is data-driven. No hardcoded `if/else` chains in tick logic. | Review |
 | 5 | Two-List Rule: a feature is either in the current phase or in the Parking Lot in `PLAN.md`. Parked features get no code. | Review |

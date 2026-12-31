@@ -106,6 +106,8 @@ export interface Corridor {
   readonly tier: number;
   /** Telemetry from the last tick: milli-units per second. Nothing in the sim reads it. */
   readonly flow: number;
+  /** What it moved in the last tick, in micro-units. Telemetry too: the map shows it as Cargo Mites (D64). */
+  readonly moved: Amounts;
   readonly status: CorridorStatus;
 }
 

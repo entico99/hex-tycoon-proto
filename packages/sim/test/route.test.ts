@@ -31,6 +31,23 @@ test('it goes around what is in the way, and what is to be avoided', () => {
   expect(around([first])).not.toContainEqual(first);
 });
 
+test('it makes no turn that a piece cannot, also right where it goes on (D64)', () => {
+  const state = plain(base(['extractor', hex(-3, 0)]));
+  const from = hex(0, 0);
+  for (const before of [hex(-1, 0), hex(0, 1), hex(1, -1)]) {
+    for (const to of [hex(2, 0), hex(-2, 1), hex(1, -2), hex(0, 2), hex(-1, 1)]) {
+      const way = pieceWay(state, from, to, [before], before)!;
+      const all = [before, from, ...way];
+      expect(way.at(-1)).toEqual(to);
+      all.slice(2).forEach((h, i) => {
+        expect(distance(h, all[i + 1]!)).toBe(1);
+        // Hexes two apart never touch: that would be a sharp bend, or the way back.
+        expect(distance(h, all[i]!)).toBe(2);
+      });
+    }
+  }
+});
+
 test('there is no way over land that is not claimed, and none where the order would be refused', () => {
   const state = base(['extractor', hex(1, 0)]);
   expect(pieceWay(state, hex(1, 0), hex(3, 0))).toBeUndefined();

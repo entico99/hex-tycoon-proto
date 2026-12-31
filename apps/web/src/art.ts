@@ -1,4 +1,4 @@
-import type { ArtManifest, ChannelShape, Sprite } from '@hex/render';
+import type { ArtManifest, CarrierArt, ChannelShape, Sprite } from '@hex/render';
 import type { ResourceId, StructureKind } from '@hex/sim';
 
 /**
@@ -14,13 +14,20 @@ const file = (name: string): string => `art/${name}.webp`;
 /** With this size the hex on both pictures is 0.97 of a hex on the map. It is exactly regular, so it fits however it is turned. */
 const PICTURE_SIZE = 1.964;
 
-/** No channel has a picture yet. A tier is one more of these. */
-const NO_CHANNEL: Readonly<Record<ChannelShape, Sprite | null>> = {
-  straight: null, bend: null, 'sharp-bend': null,
+/** The hex of a track is exactly a hex of the map, so that rails meet. */
+const TRACK_SIZE = 2;
+
+/** Tracks for Cargo Mites (D64). All tiers share them until one has pictures of its own. */
+const TRACK: Readonly<Record<ChannelShape, Sprite | null>> = {
+  straight: { src: file('track'), size: TRACK_SIZE },
+  bend: { src: file('track-bend'), size: TRACK_SIZE },
   // Not in the game yet: connectors with several ways in or out come with later research.
   'junction-y': null, 'junction-fan': null, 'junction-left': null, 'junction-right': null,
   'junction-4-fan': null, 'junction-4-skew': null, 'junction-4-cross': null,
 };
+
+/** Made from the sheet of Cargo Mites. Its four stances are nearly alike, so the legs were moved for each frame. */
+const mite = (good: string): CarrierArt => ({ src: file(`mite-${good}`), frames: 4, width: 0.96, height: 0.672 });
 
 export const ART: ArtManifest = {
   buildings: {
@@ -44,7 +51,8 @@ export const ART: ArtManifest = {
     yard: null, hub: null, processor: null, depot: null, focus: null, clamp: null, pylon: null,
     pump: null, recycler: null, wetland: null, studio: null, basalt: null, junction: null,
   },
-  channels: [NO_CHANNEL, NO_CHANNEL, NO_CHANNEL], // Haul, Belt, Trunk
+  channels: [TRACK, TRACK, TRACK], // Haul, Belt, Trunk
+  carriers: { scrap: mite('scrap'), metal: mite('metal'), slag: mite('slag'), water: null },
   robots: [null, null, null], // for 1, 2 and 3 hexes. The game has only the first so far.
 };
 
@@ -55,6 +63,6 @@ export const THUMBS: {
   readonly robot: string | null;
 } = {
   buildings: { extractor: file('extractor-thumb'), smelter: file('grinder-thumb') },
-  goods: { scrap: file('scrap-thumb'), metal: file('metal-thumb') },
+  goods: { scrap: file('scrap-thumb'), metal: file('metal-thumb'), slag: file('slag-thumb') },
   robot: null,
 };
