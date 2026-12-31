@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, autoConnect, deserialize, junctionCargo, linesOf, lineProblem, linksOf, openJobs, orderedJobs, pieceAt, reserveOf, serialize, UNIT,
+  applyCommand, autoConnect, deserialize, junctionCargo, linesOf, lineProblem, linksOf, openJobs, orderedJobs, pieceAt, portViews, tick, reserveOf, serialize, UNIT,
 } from '../src/index.ts';
 import type { Axial, ChannelId, Command, SimState } from '../src/index.ts';
 import { banked, base, inFrom, ownAll, play, reasonFor, researched, run, settle, turned, units } from './helpers.ts';
@@ -149,4 +149,17 @@ test('13. it can be saved, and with Waste in it, it cannot be removed', () => {
 test('14. a line that runs into the side of a corridor says what joins them', () => {
   const s = settle(play(known(['yard', h(-3, 0), { scrap: 50 }], ['yard', h(3, 0)], ['yard', h(0, -3), { scrap: 9 }]), lay(1, row(h(-2, 0), 5), h(3, 0))));
   expect(reasonFor(s, lay(3, [h(0, -2), h(0, -1)], h(0, 0)))).toBe('That corridor takes nothing in on that side. Build a Junction on it to join them');
+});
+
+test('15. however little moves, the corridor in and the one out both say so, each on its own port at both ends', () => {
+  const s = cross(['yard', h(-2, 0)], ['yard', h(2, 0)]);
+  const [into, out] = s.corridors;
+  const drop = { ...s, structures: s.structures.map((x) => (x.id === 2 ? { ...x, stock: { ...x.stock, scrap: 5 } } : x)) };
+  const first = tick(drop, 100, 7);
+  expect(first.corridors.map((c) => c.flow)).toEqual([1, 0]);
+  expect(tick(first, 100, 7).corridors.map((c) => c.flow)).toEqual([0, 1]);
+  const portsAt = (id: number) => portViews(s, id).flatMap((p) => (p && p.links.length > 0 ? [[p.way, ...p.links]] : []));
+  expect(portsAt(1)).toHaveLength(2);
+  expect(portsAt(1)).toEqual(expect.arrayContaining([['in', into!.id], ['out', out!.id]]));
+  expect([portsAt(2), portsAt(3)]).toEqual([[['out', into!.id]], [['in', out!.id]]]);
 });
