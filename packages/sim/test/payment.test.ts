@@ -4,7 +4,7 @@ import {
   isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, missingGoods, lessAmounts, slotsTaken, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, lit, networked, play, reasonFor, run, SEED, settle, via, opened } from './helpers.ts';
+import { banked, base, link, lit, networked, play, reasonFor, run, SEED, settle, via, opened, researched } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -61,7 +61,7 @@ test('a copied block is paid as a whole, or nothing is ordered', () => {
 });
 
 test('cancelling gives back everything, whether the job waits or is under way', () => {
-  const start = banked(link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['yard', WEST], ['pylon', { q: -1, r: -1 }]), 1, 2), 200);
+  const start = banked(researched(link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['yard', WEST], ['pylon', { q: -1, r: -1 }]), 1, 2), 'logistic-channel'), 200);
   const s = play(
     start, build('yard', HOME), { type: 'claim', hex: { q: 2, r: 0 } }, { type: 'link', from: 2, to: 5 },
     { type: 'upgrade', corridor: 4 }, { type: 'relocate', structure: 3, hex: NEAR }, { type: 'retool' },
@@ -110,7 +110,7 @@ test('an order never leans on the plan', () => {
 });
 
 test('a plan never blocks an order: what it held in the same place gives way', () => {
-  const start = link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['yard', SCRAP], ['yard', HOME]), 1, 2);
+  const start = researched(link(base(['yard', YARD, { scrap: 200, metal: 200 }], ['yard', SCRAP], ['yard', HOME]), 1, 2), 'logistic-channel');
   const orders: Command[] = [
     build('processor', WEST), { type: 'claim', hex: { q: 2, r: 0 } }, { type: 'relocate', structure: 3, hex: NEAR },
     { type: 'upgrade', corridor: 4 }, { type: 'retool' },
@@ -142,7 +142,7 @@ const wealth = (s: SimState) => {
 test.each([1, 2, 3, 4, 5, 6])('random orders, run %s: goods are never made or lost, and every paid job gets done', (seed) => {
   const rng = createRng(seed);
   const pick = <T>(list: readonly T[]): T => list[rng.nextUint32() % list.length]!;
-  let s = base(['yard', YARD, { scrap: 150, metal: 60 }], ['yard', WEST], ['yard', SCRAP]);
+  let s = researched(base(['yard', YARD, { scrap: 150, metal: 60 }], ['yard', WEST], ['yard', SCRAP]), 'logistic-channel');
   const start = wealth(s);
   let [accepted, eu] = [0, s.expansion.bankedEu];
   for (let i = 0; i < 400; i++) {

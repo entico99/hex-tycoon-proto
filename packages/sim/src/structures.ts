@@ -76,6 +76,8 @@ export interface StructureDef {
   readonly storageSlots?: number;
   /** Whatever arrives becomes EU in the same tick (D22). It never holds goods. */
   readonly convertsToEu?: boolean;
+  /** While one stands, technologies can be bought from the EU bank (D53). */
+  readonly opensResearch?: boolean;
 }
 
 /** D11, D26: the slow trickle in neutral land, a fifth of what a busy Grinder makes. */
@@ -239,6 +241,29 @@ export const STRUCTURES = [
     recipe: { consumes: { water: 1000 }, produces: {} },
     ecology: 1500,
   },
+  {
+    // No power, no goods and no corridors: it only opens research (D53).
+    id: 'studio',
+    label: 'Research Studio',
+    cost: { metal: 10 },
+    buildTicks: 40,
+    slots: [],
+    opensResearch: true,
+  },
+  {
+    // Gives the same Scrap as a Salvage Extractor, so nothing further down the line has to know it (D53).
+    id: 'basalt',
+    label: 'Basalt Extractor',
+    cost: { metal: 15 },
+    buildTicks: 30,
+    tech: 'basalt-extractor',
+    terrain: ['rock'],
+    slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
+    recipe: { consumes: {}, produces: { scrap: 2000 } },
+    power: { uses: 1500 },
+    singleOut: true,
+    pickup: 'buffer',
+  },
 ] as const satisfies readonly StructureDef[];
 
 export type StructureKind = (typeof STRUCTURES)[number]['id'];
@@ -262,22 +287,19 @@ interface Improvement {
 }
 
 export const IMPROVEMENTS: readonly Improvement[] = [
-  { tech: 'better-processing', recipe: { kind: 'processor', percent: 400 } },
-  { tech: 'better-venting', absorption: 150 },
-  { tech: 'high-flow-recycling', recipe: { kind: 'recycler', percent: 200 } },
+  { tech: 'waste-relief', recipe: { kind: 'processor', percent: 400 }, absorption: 150 },
 ];
 
 const absorbs = (kind: StructureKind) => structureDef(kind).slots.some((s) => s.absorption);
 
-/** Research that changes this kind of building. */
-export const improvementsOf = (kind: StructureKind): readonly TechId[] =>
-  IMPROVEMENTS.filter((i) => i.recipe?.kind === kind || (i.absorption && absorbs(kind))).map((i) => i.tech);
+const improves = ({ recipe, absorption }: Improvement, kind: StructureKind): boolean =>
+  recipe?.kind === kind || (absorption !== undefined && absorbs(kind));
 
 const improved = new Map<string, StructureDef>();
 
 /** A building's data with what was researched. Its rates come from here, never from `structureDef` (D51). */
 export function workDef(kind: StructureKind, techs: readonly TechId[]): StructureDef {
-  const active = IMPROVEMENTS.filter((i) => techs.includes(i.tech) && improvementsOf(kind).includes(i.tech));
+  const active = IMPROVEMENTS.filter((i) => techs.includes(i.tech) && improves(i, kind));
   if (active.length === 0) return structureDef(kind);
   const key = [kind, ...active.map((i) => i.tech)].join();
   let def = improved.get(key);
@@ -287,7 +309,7 @@ export function workDef(kind: StructureKind, techs: readonly TechId[]): Structur
       const faster = (amounts: Amounts) => scaleAmounts(amounts, recipe!.percent / 100);
       def = {
         ...def,
-        ...(recipe && def.recipe ? { recipe: { consumes: faster(def.recipe.consumes), produces: faster(def.recipe.produces) } } : {}),
+        ...(recipe?.kind === kind && def.recipe ? { recipe: { consumes: faster(def.recipe.consumes), produces: faster(def.recipe.produces) } } : {}),
         ...(absorption ? {
           slots: def.slots.map((s) => (s.absorption ? { ...s, absorption: (s.absorption * absorption) / 100 } : s)),
         } : {}),

@@ -10,15 +10,15 @@ interface TechDef {
 }
 
 /**
- * Technologies that gate buildings, land, tools and sensors, or improve buildings. The Power Network
- * is found by claiming (D30), and those with a price in EU are researched (D51). The rest are stubs
+ * Technologies that gate buildings, corridors, land, tools and sensors, or improve buildings. The Power Network
+ * is found by claiming (D30), and those with a price in EU are researched (D51, D53). The rest are stubs
  * until Phase 3. SimState.techs lists the unlocked ones.
  */
 export const TECHS = [
   { id: 'power-network', label: 'Power Network', claims: 5 },
-  { id: 'better-processing', label: 'Better Processing', eu: 300, effect: 'Basic Waste Processors clear four times as much Waste' },
-  { id: 'better-venting', label: 'Better Venting', eu: 600, effect: 'Every building that holds Waste loses it 50% faster by itself' },
-  { id: 'high-flow-recycling', label: 'High-flow Recycling', eu: 1200, effect: 'Recyclers work twice as fast on the same Power' },
+  { id: 'logistic-channel', label: 'Logistic Channel', eu: 400, effect: 'Corridors can be upgraded to Belt, then to Trunk' },
+  { id: 'waste-relief', label: 'Waste Relief', eu: 600, effect: 'Basic Waste Processors clear four times as much Waste, and every building loses its Waste 50% faster by itself' },
+  { id: 'basalt-extractor', label: 'Basalt Extractor', eu: 800, effect: 'Unlocks a building that gets Scrap out of Basalt Rock' },
   { id: 'electricity', label: 'Electricity' },
   { id: 'improved-sensors', label: 'Improved Sensors' },
   { id: 'long-range-sensors', label: 'Long-range Sensors' },

@@ -82,7 +82,7 @@ Next, once Marcin says so: the research tree.
 
 ## List 1: PC vertical slice (comes before the research tree)
 
-Marcin decided on 2026-12-30: the game is PC first, for desktop and Steam. The next goal is a session of 30 to 60 minutes that plays well with mouse and keyboard. The slice adds no building and no resource.
+Marcin decided on 2026-12-30: the game is PC first, for desktop and Steam. The next goal is a session of 30 to 60 minutes that plays well with mouse and keyboard. The slice adds no resource, and only the two buildings that Marcin asked for on 2026-12-31: Research Studio and Basalt Extractor.
 
 One pull request each, in this order. Step 1 starts after the corridor pieces are merged.
 
@@ -90,6 +90,8 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] Step 2, drag to route: draw corridor pieces by dragging from a building or an open end. It gives the same order as clicking (D47)
 - [x] Step 3, lenses (D49): Power, Throughput and Blockers, with totals. Unpowered, power deficit, missing input, output full and waste full each have a mark of their own
 - [x] Step 4, pace (D51): steeper claims, Components worth 10 EU, and three waste unlocks paid from the EU bank
+- [x] Research Studio (D53): a small building, and three technologies paid from the EU bank: Logistic Channel, Waste Relief, Basalt Extractor
+- [ ] Load and Unload at any building that has or takes the good
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
 - [ ] Marcin has played it for 30 to 60 minutes and approved it
 
@@ -100,9 +102,8 @@ Proposed limits on a base of 400 buildings at 1920 x 1080. Every step keeps them
 - A game step with its panel takes at most 5 ms, and a redraw at most 8 ms.
 - Nothing is redrawn while nothing visible changes. Hover and drag previews never redraw the map.
 
-Built on two working assumptions that Marcin has not confirmed:
+A working assumption that Marcin has not confirmed:
 
-- EU pay for the waste unlocks (step 4). The other option is Components from storage. The prices are in `TECHS`, and only the `research` command in `commands.ts` takes the payment.
 - Claiming a hex at distance 9 ends the slice (step 5, not built yet). The other option is 600 EU per minute for 5 minutes. West and north of the start the region ends 8 hexes out, so 34 of the 54 hexes at distance 9 exist. Step 5 has to say which way to go, or the region has to grow.
 
 Still open, waiting for Marcin: how the game is packaged for Steam (after the slice).
@@ -114,7 +115,10 @@ Still open, waiting for Marcin: how the game is packaged for Steam (after the sl
 - Pause and game speed
 - Power Pylons on corners between hexes, after the PC vertical slice
 
-- Research, including the unlock for ranked splits (D6)
+- High-flow Recycling: Recyclers work twice as fast on the same Power (D51, taken out by D53)
+- Transmission Tunnel: an entrance and an exit piece, up to 3 hexes apart, that pass under buildings and corridors
+- Basalt as a good of its own
+- More research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
 - Corridor pieces with more connectors, from research: 2 IN and 1 OUT, 1 IN and 2 OUT, 3 IN and 1 OUT (D42)
 - Balance pass: the exact expansion curves, factors and caps (D15), deposit shares and limits (D16), job ticks and tool tiers (D18), and all other placeholder numbers

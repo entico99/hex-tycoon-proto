@@ -39,6 +39,8 @@ test('own land offers every structure, with its price and time, or what is missi
     { label: 'Water Pump', enabled: false, detail: 'Must stand next to Water' },
     { label: 'Recycler', enabled: false },
     { label: 'Wetland', enabled: false },
+    { label: 'Research Studio', enabled: false, detail: 'Costs 10 Components. Missing: 10 Components' },
+    { label: 'Basalt Extractor', enabled: false, detail: 'Research Basalt Extractor first' },
     { label: 'Corridor piece', enabled: true, detail: '0.2 s' },
     { label: 'Send bot here' },
   ]);
@@ -96,8 +98,7 @@ test('the job list shows work, tools and the plan', () => {
   ]);
   expect(actions.map((a) => a.label)).toEqual([
     'Cancel: Build Salvage Extractor (1,0)', 'Start the plan', 'Discard the plan',
-    'Reforged tools', 'Research Better Processing: 300 EU', 'Research Better Venting: 600 EU', 'Research High-flow Recycling: 1200 EU',
-    'Grind 5 Components by hand', 'Cancel: Claim (2,0)', 'Build pickup, Storage Yard: on', 'New game…',
+    'Reforged tools', 'Grind 5 Components by hand', 'Cancel: Claim (2,0)', 'Build pickup, Storage Yard: on', 'New game…',
   ]);
 });
 
@@ -190,7 +191,7 @@ test('while planning, everything can be ordered, and the plan says what it still
 });
 
 test('a planned building or upgrade leaves the buttons for the real one on', () => {
-  const start = factory([['smelter', 0, 0]], [[1, 2]]);
+  const start: SimState = { ...factory([['smelter', 0, 0]], [[1, 2]]), techs: ['logistic-channel'] };
   const rich: SimState = {
     ...start, structures: start.structures.map((x) => (x.id === 1 ? { ...x, stock: { scrap: 60 * UNIT, metal: 60 * UNIT } } : x)),
   };
@@ -355,12 +356,13 @@ test('a yard shows the one good it stores, and can change once it is empty', () 
 });
 
 test('an upgrade shows only its time, then its progress, and can be cancelled', () => {
-  const start = factory([['smelter', 0, 0]], [[1, 2]]);
+  const start: SimState = { ...factory([['smelter', 0, 0]], [[1, 2]]), techs: ['logistic-channel'] };
   const name = '→ Grinder (0,0)';
   const button = (s: SimState) => describePanel(s, at(0, -1)).view!.actions.find((a) => a.label === `Belt ${name}`)!;
   const lines = (s: SimState, q = 0, r = -1) => describePanel(s, at(q, r)).view!.lines;
   const cancel = `Cancel: Belt Storage Yard (0,-1) ${name}`;
   expect(button(start)).toMatchObject({ enabled: true, detail: '0.2 s' });
+  expect(button({ ...start, techs: [] })).toMatchObject({ enabled: false, detail: 'Research Logistic Channel first' });
 
   const rich: SimState = {
     ...start, structures: start.structures.map((x) => (x.id === 1 ? { ...x, stock: { ...x.stock, metal: UNIT } } : x)),
@@ -891,28 +893,32 @@ test('a new game leads to the first power, then to storage, one step at a time',
   expect(openingHint(state)).toBeUndefined();
 });
 
-test('research is offered under Jobs and in the buildings it improves, and shows in their rates (D51)', () => {
+test('research has a panel of its own, opens with a Studio, and shows in the rates (D53)', () => {
   const start = opened(SEED);
-  const state: SimState = {
-    ...start, nextId: 4, expansion: { claims: 0, bankedEu: 350 * UNIT },
-    structures: [...start.structures, newStructure(2, 'processor', { q: 0, r: 0 }), newStructure(3, 'smelter', { q: -1, r: 0 })],
+  const before: SimState = {
+    ...start, nextId: 3, expansion: { claims: 0, bankedEu: 650 * UNIT },
+    structures: [...start.structures, newStructure(2, 'processor', { q: 0, r: 0 })],
   };
-  const jobs = { ...NO_FOCUS, jobs: true };
-  const research = (s: SimState, focus: Focus) =>
-    describePanel(s, focus).view!.actions.filter((a) => a.label.startsWith('Research')).map((a) => [a.label, a.enabled]);
-  expect(research(state, jobs)).toEqual([
-    ['Research Better Processing: 300 EU', true], ['Research Better Venting: 600 EU', false], ['Research High-flow Recycling: 1200 EU', false],
-  ]);
-  expect(research(state, at(0, 0))).toEqual([['Research Better Processing: 300 EU', true], ['Research Better Venting: 600 EU', false]]);
-  expect(research(state, at(-1, 0))).toEqual([['Research Better Venting: 600 EU', false]]);
-  expect(research(state, at(0, -1))).toEqual([]);
-  expect(describePanel(state, at(-1, 0)).view!.actions.find((a) => a.label.startsWith('Research'))!.detail)
-    .toBe('Every building that holds Waste loses it 50% faster by itself. Costs 600 EU. Missing: 250 EU');
+  const open = { ...NO_FOCUS, research: true };
+  const offers = (s: SimState, focus: Focus) =>
+    describePanel(s, focus).view!.actions.filter((a) => a.label.startsWith('Research ')).map((a) => [a.label, a.enabled]);
+  const [channel, waste, basalt] = ['Research Logistic Channel: 400 EU', 'Research Waste Relief: 600 EU', 'Research Basalt Extractor: 800 EU'];
+  expect(offers(before, open)).toEqual([[channel, false], [waste, false], [basalt, false]]);
+  expect(describePanel(before, open).view!.lines).toEqual(['Research opens once a Research Studio stands. It needs no power and no corridors.']);
+  expect(describePanel(before, open).view!.actions[0]!.detail).toMatch(/Build a Research Studio first$/);
 
-  const done = press(state, at(0, 0), 'Research Better Processing: 300 EU');
-  expect(discoveryNote(state, done)).toBe('Researched: Better Processing. Basic Waste Processors clear four times as much Waste.');
-  expect(research(done, at(0, 0))).toEqual([['Research Better Venting: 600 EU', false]]);
-  expect(describePanel(done, jobs).view!.lines).toContain('Researched: Better Processing.');
+  const state = { ...before, nextId: 4, structures: [...before.structures, newStructure(3, 'studio', { q: -1, r: 0 })] };
+  for (const focus of [open, at(-1, 0)]) {
+    expect(offers(state, focus)).toEqual([[channel, true], [waste, true], [basalt, false]]);
+    expect(describePanel(state, focus).view!.lines).toContain('Research is paid from the bank: 650 EU.');
+  }
+  expect(describePanel(state, open).view!.actions[2]!.detail).toBe('Unlocks a building that gets Scrap out of Basalt Rock. Costs 800 EU. Missing: 150 EU');
+  for (const focus of [at(0, 0), at(0, -1), { ...NO_FOCUS, jobs: true }]) expect(offers(state, focus)).toEqual([]);
+
+  const done = press(state, open, waste!);
+  expect(discoveryNote(state, done)).toMatch(/^Researched: Waste Relief\. Basic Waste Processors clear four times/);
+  expect(offers(done, open)).toEqual([[channel, false], [basalt, false]]);
+  expect(describePanel(done, open).view!.lines[1]).toMatch(/^Researched: Waste Relief\./);
   expect(describePanel(state, at(0, 0)).view!.lines).toContain('Needs 0.05 Waste, 0.5 Power per s.');
   expect(describePanel(done, at(0, 0)).view!.lines).toContain('Needs 0.2 Waste, 0.5 Power per s.');
 });

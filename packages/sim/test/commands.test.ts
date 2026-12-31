@@ -4,7 +4,7 @@ import {
   funds, hasHaulPath, hexesOf, isClaimed, isSeen, neighbors, reveal, structureById, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, lit, litBase, ownAll, play, reasonFor, run, SEED, settle, units, opened } from './helpers.ts';
+import { banked, base, link, lit, litBase, ownAll, play, reasonFor, run, SEED, settle, units, opened, researched } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -111,7 +111,7 @@ test('link: one channel, no duplicates, and no price', () => {
 });
 
 test('undoing returns everything that was paid', () => {
-  const start = base(['yard', YARD, { scrap: 200 }], ['yard', HOME, { metal: 200 }]);
+  const start = researched(base(['yard', YARD, { scrap: 200 }], ['yard', HOME, { metal: 200 }]), 'logistic-channel');
   const started = run(play(start, { ...build('smelter', FREE), facing: 3 }), 1);
   expect(funds(started).scrap).toBe(170 * UNIT);
   const job = started.bots[0]!.job!.id;

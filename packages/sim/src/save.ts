@@ -18,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 20;
+export const SAVE_VERSION = 21;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -459,6 +459,34 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   18: (save) => save,
   // The order to unload the robot is new (D50). Nothing in older saves changes.
   19: (save) => save,
+  // Three technologies replace the first ones, and Belt and Trunk need one of them (D53).
+  20: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    const { techs, expansion, corridors, pieces, jobs, bots } = isObject(state) ? state : {} as Json;
+    if (
+      !isObject(state) || !Array.isArray(techs) || !isObject(expansion) || !isCount(expansion['bankedEu']) ||
+      !isListOf(corridors, isObject) || !isListOf(pieces, isObject) || !isListOf(jobs, isObject) || !isListOf(bots, isObject)
+    ) {
+      throw new SaveError(DAMAGED);
+    }
+    const old = ['better-processing', 'better-venting', 'high-flow-recycling'];
+    const upgraded = [...corridors, ...pieces].some((c) => c['tier'] !== 0) ||
+      [...jobs, ...bots.map((b) => b['job'])].some((j) => isObject(j) && j['type'] === 'upgrade');
+    return {
+      ...save,
+      state: {
+        ...state,
+        techs: [
+          ...techs.filter((t) => !old.includes(t)),
+          ...(techs.includes(old[0]) || techs.includes(old[1]) ? ['waste-relief'] : []),
+          ...(upgraded ? ['logistic-channel'] : []),
+        ],
+        // Nothing takes the place of High-flow Recycling, so its price comes back.
+        expansion: { ...expansion, bankedEu: expansion['bankedEu'] + (techs.includes(old[2]) ? 1_200_000_000 : 0) },
+      },
+    };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */

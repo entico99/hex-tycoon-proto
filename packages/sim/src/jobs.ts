@@ -420,7 +420,8 @@ export const lockOf = (state: SimState, kind: StructureKind): string | undefined
 
 function missingTech({ techs, expansion }: SimState, tech: TechId | undefined): string | undefined {
   if (!tech || techs.includes(tech)) return undefined;
-  const { label, claims } = techDef(tech);
+  const { label, claims, eu } = techDef(tech);
+  if (eu !== undefined) return `Research ${label} first`;
   if (claims === undefined) return `Needs ${label}`;
   const left = claims - expansion.claims;
   return `Needs ${label}: claim ${left} more ${left === 1 ? 'hex' : 'hexes'}`;
@@ -587,9 +588,10 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     check(state, { corridor: id }, others) {
       const corridor = corridorById(state, id);
       if (!corridor) return 'That corridor is gone';
-      if (!CORRIDOR_TIERS[corridor.tier + 1]) return 'Already the best tier';
+      const tier = CORRIDOR_TIERS[corridor.tier + 1];
+      if (!tier) return 'Already the best tier';
       const planned = others.some((j) => j.type === 'upgrade' && j.corridor === id);
-      return planned ? 'Already being upgraded' : undefined;
+      return planned ? 'Already being upgraded' : missingTech(state, tier.tech);
     },
     site: (state, { corridor }) => structureById(state, corridorById(state, corridor).from)!.hex,
     cost: () => FREE,

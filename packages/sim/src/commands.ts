@@ -14,7 +14,7 @@ import { canRotate, isStorage } from './ports.ts';
 import { sumAmounts, UNIT, type ResourceId } from './resources.ts';
 import { pickupMode } from './sourcing.ts';
 import type { SimState, Structure } from './state.ts';
-import { structureDef, type PickupMode, type PortWay, type StructureKind } from './structures.ts';
+import { STRUCTURES, structureDef, type PickupMode, type PortWay, type StructureKind } from './structures.ts';
 import { techDef, type TechId } from './techs.ts';
 import { structureById } from './world.ts';
 
@@ -95,6 +95,12 @@ export type CommandResult =
 
 const ok = (state: SimState): CommandResult => ({ ok: true, state });
 const refuse = (reason: string): CommandResult => ({ ok: false, reason });
+
+const STUDIOS = STRUCTURES.map((s) => structureDef(s.id)).filter((s) => s.opensResearch);
+
+/** Research takes a Research Studio that stands. What is known stays known without one (D53). */
+export const canResearch = (state: SimState): boolean =>
+  state.structures.some((s) => structureDef(s.kind).opensResearch);
 
 const change = (state: SimState, structure: Structure, by: Partial<Structure>): SimState => ({
   ...state, structures: state.structures.map((s) => (s === structure ? { ...s, ...by } : s)),
@@ -237,6 +243,7 @@ const HANDLERS: Handlers = {
     const { label, eu } = techDef(tech);
     if (state.techs.includes(tech)) return refuse(`${label} is known already`);
     if (eu === undefined) return refuse(`${label} cannot be researched`);
+    if (!canResearch(state)) return refuse(`Build a ${STUDIOS[0]!.label} first`);
     const { expansion } = state;
     const short = eu - Math.floor(expansion.bankedEu / UNIT);
     if (short > 0) return { ok: false, reason: `Costs ${eu} EU. Missing: ${short} EU`, short: true };

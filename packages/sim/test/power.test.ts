@@ -225,7 +225,7 @@ test('building never needs power: everything can be ordered where none reaches, 
   const chunks = s.map.chunks.map((c) => ({ ...c, terrain: 's'.repeat(64), deposits: '.'.repeat(64), seen: '1'.repeat(64) }));
   const dry = { ...s, map: { ...s.map, chunks } };
   for (const { id } of STRUCTURES) {
-    if (id === 'pump') continue; // that needs water beside it
+    if (id === 'pump' || id === 'basalt') continue; // those need Water beside them, or Basalt Rock
     play(dry, { type: 'build', kind: id, hex: HOME });
   }
   const dark = settle(play(dry, { type: 'build', kind: 'extractor', hex: HOME }));

@@ -4,7 +4,7 @@ import {
   newStructure, NO_CLAIMED_PATH, openJobs, packedStructures, terrainAt, ticksLeft, UNIT, waitOf, goalOf, SOURCE_UNAVAILABLE,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { base, island, link, play, reasonFor, run, settle, opened } from './helpers.ts';
+import { base, island, link, play, reasonFor, run, settle, opened, researched } from './helpers.ts';
 
 const YARD = { q: 0, r: -1 };
 const build = (kind: StructureKind, hex: Axial, staged = false) => ({ type: 'build', kind, hex, staged }) as const;
@@ -147,7 +147,7 @@ test('a piece or an upgrade needs a claimed path, and buildings side by side nee
   expect(play(far, { type: 'link', from: 2, to: 3 }).corridors).toHaveLength(1);
   const alone = { ...far, structures: far.structures.filter((x) => x.id !== 3) };
   expect(reasonFor(alone, { type: 'lay', hex: { q: 4, r: -1 }, in: 3, out: 0, channel: 'solids' })).toBe(NO_CLAIMED_PATH);
-  expect(reasonFor(link(alone, 2, 1), { type: 'upgrade', corridor: 4 })).toBe(NO_CLAIMED_PATH);
+  expect(reasonFor(researched(link(alone, 2, 1), 'logistic-channel'), { type: 'upgrade', corridor: 4 })).toBe(NO_CLAIMED_PATH);
 });
 
 test('after scouting or a claim, the bot goes back to its land the short way and stays on it', () => {

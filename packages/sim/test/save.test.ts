@@ -39,7 +39,7 @@ const busy = () =>
     play(
       settle(
         play(
-          stocked(opened(7), 100),
+          { ...stocked(opened(7), 100), techs: ['logistic-channel'] },
           { type: 'build', kind: 'extractor', hex: { q: 1, r: -1 } },
           { type: 'link', from: 2, to: 1 },
           { type: 'build', kind: 'processor', hex: { q: 0, r: 1 } },
@@ -317,7 +317,7 @@ test('a version 9 save keeps what the bot was paid for, and jobs that waited for
   expect(state).toEqual(credited({
     ...withPieces(paidBack(old), state, { 4: '0,0' }), jobs: old.jobs.map((j: object) => withLoad({ ...j, staged: true })),
     bots: [{ ...old.bots[0], job: withLoad(old.bots[0].job, true) }],
-    techs: ['power-network'], // a pylon was planned
+    techs: ['power-network', 'logistic-channel'], // a pylon and an upgrade were planned
   }));
   expect(state.bots[0]!.job).toMatchObject({ type: 'build', paid: { scrap: 20 * UNIT } });
   // Nothing in the plan starts, or costs anything, by itself.
@@ -362,7 +362,7 @@ test('a version 11 save: burners become Crystal Focuses, and their fuel and corr
   expect(state.jobs[0]).toEqual({
     ...withLoad(old.jobs[0]), kind: 'focus', sources: [{ from: 1, resource: 'scrap', amount: 20 * UNIT }],
   });
-  expect(state.techs).toEqual(['power-network']);
+  expect(state.techs).toEqual(['power-network', 'logistic-channel']); // an upgrade was ordered
   const later = settle(state);
   expect(later.structures.filter((s) => s.kind === 'focus')).toHaveLength(2);
 });
@@ -545,6 +545,36 @@ test('a version 17 save: goods for jobs wait at a building, and what the bot car
   expect(done.structures.map((x) => x.kind)).toEqual(['yard', 'extractor', 'yard', 'smelter', 'hub']);
 });
 
+test('a version 20 save: the old waste research becomes Waste Relief, and upgraded corridors bring the Logistic Channel', () => {
+  const { json } = fixture(20);
+  const before = JSON.parse(json).state;
+  expect(before.techs).toEqual(['better-processing', 'high-flow-recycling']);
+  expect(before.corridors.map((c: OldState) => c.tier)).toEqual([1, 0]);
+  const { state, seed } = deserialize(json);
+  expect(state.techs).toEqual(['waste-relief', 'logistic-channel']);
+  expect(state.expansion).toEqual({ ...before.expansion, bankedEu: before.expansion.bankedEu + 1200 * UNIT });
+  expect({ ...state, techs: 0, expansion: 0 }).toEqual({ ...before, techs: 0, expansion: 0 });
+  expect(deserialize(serialize(state, seed)).state).toEqual(state); // the refund comes once
+  expect(settle(state, seed).corridors.map((c) => c.tier)).toEqual([1, 1]);
+
+  /** The same save with other research, and with or without anything upgraded. */
+  const loaded = (techs: string[], change: (s: any) => void = () => {}) => {
+    const save = JSON.parse(json);
+    save.state.techs = techs;
+    save.state.corridors.forEach((c: OldState) => (c.tier = 0));
+    save.state.jobs = [];
+    change(save.state);
+    return deserialize(JSON.stringify(save)).state;
+  };
+  expect(loaded([]).techs).toEqual([]);
+  expect(loaded(['power-network', 'better-venting']).techs).toEqual(['power-network', 'waste-relief']);
+  expect(loaded(['better-processing', 'better-venting']).techs).toEqual(['waste-relief']);
+  expect(loaded(['better-processing', 'better-venting']).expansion).toEqual(before.expansion);
+  expect(loaded([], (s) => (s.corridors[1].tier = 2)).techs).toEqual(['logistic-channel']);
+  expect(loaded([], (s) => (s.jobs = before.jobs)).techs).toEqual(['logistic-channel']);
+  expect(state.structures.some((x) => x.kind === 'studio')).toBe(false);
+});
+
 test('older saves that also lose crossing corridors are paid back once', () => {
   for (const version of [7, 8, 9, 10, 12, 13]) {
     const { json } = fixture(version);
@@ -562,7 +592,7 @@ test('sides and rotations are checked when a save is loaded', () => {
   }
 });
 
-test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])('a version %s save plays on, and saves again', (version) => {
+test.each([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20])('a version %s save plays on, and saves again', (version) => {
   const { state, seed } = deserialize(fixture(version).json);
   const ready = settle(stocked(banked(state, 1000), 500), seed);
   const later = ready.jobs.length > 0 ? settle(play(ready, { type: 'release' }), seed) : ready;

@@ -5,12 +5,13 @@ export type KeyAction =
   | { readonly type: 'pan'; readonly x: number; readonly y: number }
   | { readonly type: 'zoom'; readonly by: 1 | -1 }
   | { readonly type: 'lens'; readonly id: 'power' | 'throughput' | 'blockers' }
-  | { readonly type: 'claim' | 'cargo' | 'cancel' };
+  | { readonly type: 'claim' | 'cargo' | 'research' | 'cancel' };
 
 type KeyPress = Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>;
 
 const BUILD_CODES = [
-  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal',
+  'BracketLeft',
 ];
 
 const PAN_CODES: Readonly<Record<string, readonly [number, number]>> = {
@@ -34,6 +35,7 @@ export function keyAction({ code, key, shiftKey, ctrlKey, metaKey, altKey }: Key
   switch (key.toLowerCase()) {
     case 'r': return { type: 'rotate', way: shiftKey ? -1 : 1 };
     case 'i': return { type: 'cargo' };
+    case 't': return { type: 'research' };
     case 'c': return { type: 'claim' };
     default: return undefined;
   }
