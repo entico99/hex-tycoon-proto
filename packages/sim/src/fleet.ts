@@ -20,6 +20,7 @@ export const JOB_PERCENT = {
   grind: 100,
   load: 100,
   unload: 100,
+  walk: 100,
   claim: 150,
   signal: 200,
 } as const;
@@ -27,7 +28,8 @@ export const JOB_PERCENT = {
 /**
  * How a bot travels for a job (D39). `explore`: straight there over any ground, looking around on
  * the way. `claim`: over claimed land, then onto the new hex. `haul`: over claimed land only,
- * never water, and the job waits while no such way joins it to storage.
+ * never water, and the job waits while no such way joins it to storage. `walk`: the same ground, but
+ * it needs no storage (D65).
  */
 export const JOB_TRAVEL = {
   scout: 'explore',
@@ -43,7 +45,8 @@ export const JOB_TRAVEL = {
   grind: 'haul',
   load: 'haul',
   unload: 'haul',
-} as const satisfies Record<keyof typeof JOB_PERCENT, 'explore' | 'claim' | 'haul'>;
+  walk: 'walk',
+} as const satisfies Record<keyof typeof JOB_PERCENT, 'explore' | 'claim' | 'haul' | 'walk'>;
 
 /** Base ticks of jobs that do not depend on a structure. */
 export const JOB_BASE_TICKS = {
@@ -58,6 +61,8 @@ export const JOB_BASE_TICKS = {
   /** Taking goods or putting them down takes hardly any time, the walk does (D50, D55). */
   load: 1,
   unload: 1,
+  /** The player only wants it to be there (D65). */
+  walk: 1,
   /** Per piece of a corridor, for laying and upgrading. Bays side by side count as one. */
   corridorPerHex: 4,
 } as const;

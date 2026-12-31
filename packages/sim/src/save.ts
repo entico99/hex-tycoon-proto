@@ -543,6 +543,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     if (!isObject(state) || !isListOf(state['corridors'], isObject)) throw new SaveError(DAMAGED);
     return { ...save, state: { ...state, corridors: state['corridors'].map((c) => ({ ...c, moved: {} })) } };
   },
+  // There are orders to walk somewhere (D65). Nothing in an older save changes.
+  26: (save) => save,
   // Walls lost their ports, and the Basalt Extractor is gone (D67). `loadGame` refuses games from before, so nothing is fitted.
   27: (save) => save,
 };
@@ -694,6 +696,7 @@ const JOB_FIELDS: Readonly<
   gather: (job, is) => is.hex(job['hex']),
   grind: (job, is) => is.hex(job['hex']),
   claim: (job, is) => is.hex(job['hex']),
+  walk: (job, is) => is.hex(job['hex']),
   build: (job, is) => is.hex(job['hex']) && isStructureKind(job['kind']) && isSide(job['facing']),
   lay: ({ hex, in: takes, out, channel }, is) => is.hex(hex) && isBend(takes, out) && isChannel(channel),
   relocate: (job, is) => is.hex(job['hex']) && is.structure(job['structure']),

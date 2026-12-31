@@ -1,4 +1,4 @@
-import { isThrottled, type ResourceId, type Structure, type StructureKind } from '@hex/sim';
+import { isThrottled, structureDef, type ResourceId, type Structure, type StructureKind } from '@hex/sim';
 
 /** What a picture of a building can tell. Several statuses of the sim share one. */
 export const ART_STATES = ['working', 'throttled', 'no_power', 'waste_jammed', 'paused'] as const;
@@ -14,7 +14,7 @@ export interface Motion {
   readonly box: readonly [number, number, number, number];
 }
 
-/** A square picture with a transparent background. That of a building brings the hex it stands on. */
+/** A square picture with a transparent background. That of a building may bring the hex it stands on. */
 export interface Sprite {
   readonly src: string;
   /** Its side on the map, in units of HEX_SIZE. A hex is 2 wide and 1.73 high. */
@@ -91,12 +91,13 @@ export function channelPiece(sides: readonly number[]): { readonly shape: Channe
 
 /** The worst thing to tell about a building comes first. */
 export function artState(structure: Structure): ArtState {
-  const { status, speed, venting } = structure;
+  const { kind, status, speed, venting } = structure;
   if (status === 'packed') return 'paused';
   if (status === 'off-grid') return 'no_power';
   if (status === 'waste-full' || venting) return 'waste_jammed';
   if (isThrottled(structure)) return 'throttled';
-  return speed > 0 ? 'working' : 'paused';
+  // What has no recipe never runs, such as a depot, so it does not stand still either.
+  return speed > 0 || !structureDef(kind).recipe ? 'working' : 'paused';
 }
 
 /** Whether the machine turns. Waste can back up while it still runs. */

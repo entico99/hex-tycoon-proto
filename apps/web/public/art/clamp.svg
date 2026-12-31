@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 250" width="1024" height="1024">
+  <g>
+    <g id="hull">
+      <!-- 6 radial clamp jaws & power conduits -->
+      <g transform="rotate(0 125 125)">
+      <polygon points="121.50,189.89 128.50,189.89 128.50,217.46 121.50,217.46" fill="#343b40" stroke="#1e1e1e" stroke-width="1.2"/>
+      <polygon points="119.50,158.00 130.50,158.00 130.50,186.00 119.50,186.00" fill="#6c7d8a" stroke="#1e1e1e" stroke-width="1.4" stroke-linejoin="miter"/>
+      <polygon points="112.00,173.89 138.00,173.89 138.00,199.89 112.00,199.89" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.6" stroke-linejoin="miter"/>
+      <circle cx="125.00" cy="181.89" r="3.2" fill="#e5a93c" stroke="#1e1e1e" stroke-width="1.1"/>
+      </g>
+      <g transform="rotate(60 125 125)">
+      <polygon points="121.50,189.89 128.50,189.89 128.50,217.46 121.50,217.46" fill="#343b40" stroke="#1e1e1e" stroke-width="1.2"/>
+      <polygon points="119.50,158.00 130.50,158.00 130.50,186.00 119.50,186.00" fill="#6c7d8a" stroke="#1e1e1e" stroke-width="1.4" stroke-linejoin="miter"/>
+      <polygon points="112.00,173.89 138.00,173.89 138.00,199.89 112.00,199.89" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.6" stroke-linejoin="miter"/>
+      <circle cx="125.00" cy="181.89" r="3.2" fill="#e5a93c" stroke="#1e1e1e" stroke-width="1.1"/>
+      </g>
+      <g transform="rotate(120 125 125)">
+      <polygon points="121.50,189.89 128.50,189.89 128.50,217.46 121.50,217.46" fill="#343b40" stroke="#1e1e1e" stroke-width="1.2"/>
+      <polygon points="119.50,158.00 130.50,158.00 130.50,186.00 119.50,186.00" fill="#6c7d8a" stroke="#1e1e1e" stroke-width="1.4" stroke-linejoin="miter"/>
+      <polygon points="112.00,173.89 138.00,173.89 138.00,199.89 112.00,199.89" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.6" stroke-linejoin="miter"/>
+      <circle cx="125.00" cy="181.89" r="3.2" fill="#e5a93c" stroke="#1e1e1e" stroke-width="1.1"/>
+      </g>
+      <g transform="rotate(180 125 125)">
+      <polygon points="121.50,189.89 128.50,189.89 128.50,217.46 121.50,217.46" fill="#343b40" stroke="#1e1e1e" stroke-width="1.2"/>
+      <polygon points="119.50,158.00 130.50,158.00 130.50,186.00 119.50,186.00" fill="#6c7d8a" stroke="#1e1e1e" stroke-width="1.4" stroke-linejoin="miter"/>
+      <polygon points="112.00,173.89 138.00,173.89 138.00,199.89 112.00,199.89" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.6" stroke-linejoin="miter"/>
+      <circle cx="125.00" cy="181.89" r="3.2" fill="#e5a93c" stroke="#1e1e1e" stroke-width="1.1"/>
+      </g>
+      <g transform="rotate(240 125 125)">
+      <polygon points="121.50,189.89 128.50,189.89 128.50,217.46 121.50,217.46" fill="#343b40" stroke="#1e1e1e" stroke-width="1.2"/>
+      <polygon points="119.50,158.00 130.50,158.00 130.50,186.00 119.50,186.00" fill="#6c7d8a" stroke="#1e1e1e" stroke-width="1.4" stroke-linejoin="miter"/>
+      <polygon points="112.00,173.89 138.00,173.89 138.00,199.89 112.00,199.89" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.6" stroke-linejoin="miter"/>
+      <circle cx="125.00" cy="181.89" r="3.2" fill="#e5a93c" stroke="#1e1e1e" stroke-width="1.1"/>
+      </g>
+      <g transform="rotate(300 125 125)">
+      <polygon points="121.50,189.89 128.50,189.89 128.50,217.46 121.50,217.46" fill="#343b40" stroke="#1e1e1e" stroke-width="1.2"/>
+      <polygon points="119.50,158.00 130.50,158.00 130.50,186.00 119.50,186.00" fill="#6c7d8a" stroke="#1e1e1e" stroke-width="1.4" stroke-linejoin="miter"/>
+      <polygon points="112.00,173.89 138.00,173.89 138.00,199.89 112.00,199.89" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.6" stroke-linejoin="miter"/>
+      <circle cx="125.00" cy="181.89" r="3.2" fill="#e5a93c" stroke="#1e1e1e" stroke-width="1.1"/>
+      </g>
+
+      <!-- Inner hexagonal housing -->
+      <polygon points="193.00,125.00 159.00,183.89 91.00,183.89 57.00,125.00 91.00,66.11 159.00,66.11" fill="#5a6b78" stroke="#1e1e1e" stroke-width="2" stroke-linejoin="miter"/>
+      <polygon points="182.00,125.00 153.50,174.36 96.50,174.36 68.00,125.00 96.50,75.64 153.50,75.64" fill="#3d4952" stroke="#1e1e1e" stroke-width="1.5" stroke-linejoin="miter"/>
+
+      <!-- Generator capacitor/coil nodes -->
+      <circle cx="169.00" cy="125.00" r="5.5" fill="#46535e" stroke="#1e1e1e" stroke-width="1.4"/><circle cx="169.00" cy="125.00" r="2.2" fill="#59b7e8"/>
+      <circle cx="147.00" cy="163.10" r="5.5" fill="#46535e" stroke="#1e1e1e" stroke-width="1.4"/><circle cx="147.00" cy="163.10" r="2.2" fill="#59b7e8"/>
+      <circle cx="103.00" cy="163.10" r="5.5" fill="#46535e" stroke="#1e1e1e" stroke-width="1.4"/><circle cx="103.00" cy="163.10" r="2.2" fill="#59b7e8"/>
+      <circle cx="81.00" cy="125.00" r="5.5" fill="#46535e" stroke="#1e1e1e" stroke-width="1.4"/><circle cx="81.00" cy="125.00" r="2.2" fill="#59b7e8"/>
+      <circle cx="103.00" cy="86.90" r="5.5" fill="#46535e" stroke="#1e1e1e" stroke-width="1.4"/><circle cx="103.00" cy="86.90" r="2.2" fill="#59b7e8"/>
+      <circle cx="147.00" cy="86.90" r="5.5" fill="#46535e" stroke="#1e1e1e" stroke-width="1.4"/><circle cx="147.00" cy="86.90" r="2.2" fill="#59b7e8"/>
+
+      <!-- Corner brackets -->
+      <circle cx="193.00" cy="125.00" r="4.5" fill="#7c8f9c" stroke="#1e1e1e" stroke-width="1.5"/>
+      <circle cx="159.00" cy="183.89" r="4.5" fill="#7c8f9c" stroke="#1e1e1e" stroke-width="1.5"/>
+      <circle cx="91.00" cy="183.89" r="4.5" fill="#7c8f9c" stroke="#1e1e1e" stroke-width="1.5"/>
+      <circle cx="57.00" cy="125.00" r="4.5" fill="#7c8f9c" stroke="#1e1e1e" stroke-width="1.5"/>
+      <circle cx="91.00" cy="66.11" r="4.5" fill="#7c8f9c" stroke="#1e1e1e" stroke-width="1.5"/>
+      <circle cx="159.00" cy="66.11" r="4.5" fill="#7c8f9c" stroke="#1e1e1e" stroke-width="1.5"/>
+
+      <!-- Central vent well -->
+      <polygon points="159.00,125.00 142.00,154.44 108.00,154.44 91.00,125.00 108.00,95.56 142.00,95.56" fill="#262d32" stroke="#1e1e1e" stroke-width="1.6" stroke-linejoin="miter"/>
+      <polygon points="147.00,125.00 136.00,144.05 114.00,144.05 103.00,125.00 114.00,105.95 136.00,105.95" fill="#161a1d" stroke="#1e1e1e" stroke-width="1.4" stroke-linejoin="miter"/>
+      <line x1="135.00" y1="125.00" x2="155.84" y2="125.00" stroke="#191d20" stroke-width="2.2"/>
+      <line x1="130.00" y1="133.66" x2="140.50" y2="151.85" stroke="#191d20" stroke-width="2.2"/>
+      <line x1="120.00" y1="133.66" x2="109.50" y2="151.85" stroke="#191d20" stroke-width="2.2"/>
+      <line x1="115.00" y1="125.00" x2="94.16" y2="125.00" stroke="#191d20" stroke-width="2.2"/>
+      <line x1="120.00" y1="116.34" x2="109.50" y2="98.15" stroke="#191d20" stroke-width="2.2"/>
+      <line x1="130.00" y1="116.34" x2="140.50" y2="98.15" stroke="#191d20" stroke-width="2.2"/>
+    </g>
+  </g>
+</svg>

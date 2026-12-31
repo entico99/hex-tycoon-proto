@@ -1,7 +1,7 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals, hexKey,
   isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, resourceDef, structureDef, survey,
-  canRotate, FIXED_STEP_MS, hasPorts, jobSite, linkChanges, openJobs, portViews, siteById, totalOf,
+  canRotate, FIXED_STEP_MS, hasPorts, isRelay, jobSite, linkChanges, openJobs, portViews, siteById, totalOf,
   type AnyLink, type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type DepositDef, type Drift, type SimState, type Strain, type StructureKind,
   type Bend, type PortView, type PortWay, type Sides, type Structure, 
   RESOURCES, type ResourceId, type TerrainId,
@@ -55,8 +55,8 @@ export interface Theme {
   readonly ecology: { readonly good: string; readonly neutral: string; readonly bad: string };
   /** Sides that take in, and that give out. */
   readonly port: Readonly<Record<PortWay, string>>;
-  /** The metal of a port, its dark socket, and the edge of light on one that gives out. */
-  readonly collar: { readonly metal: string; readonly socket: string; readonly light: string };
+  /** A rail that leads out of a building, its ties and its gates, in the colours of the vector pictures (D66). */
+  readonly rail: { readonly bed: string; readonly tie: string; readonly gate: Readonly<Record<PortWay, string>> };
   /** Goods on their way, where a mite would be too small. */
   readonly goods: Readonly<Record<ResourceId, string>>;
   /** What a turn does at a wall. */
@@ -95,7 +95,7 @@ export const DEFAULT_THEME: Theme = {
   powerShort: '#ff8f3f',
   ecology: { good: '#3fae86', neutral: '#3a4144', bad: '#c4482f' },
   port: { in: '#5fd4f5', out: '#ffa53a' },
-  collar: { metal: '#737b80', socket: '#10171b', light: '#e6ebe4' },
+  rail: { bed: '#44484d', tie: '#222222', gate: { in: '#3b6582', out: '#8a5233' } },
   goods: { scrap: '#d08a5a', metal: '#e8c86a', water: '#5f97b5', slag: '#a3b04a' },
   cue: { joins: '#63e07c', detaches: '#aab2b0', blocked: '#ff5a47' },
   status: {
@@ -165,9 +165,13 @@ const glyphPoints = (kind: StructureKind, facing = 0): Point[] => {
   return GLYPHS[kind].map(([x, y]) => ({ x: (x * cos + y * sin) * HEX_SIZE, y: (y * cos - x * sin) * HEX_SIZE }));
 };
 
-/** A port on a wall, in world units: how far it reaches into the building, and half its width along the wall. */
-const COLLAR = { depth: 11.5, half: 6.5 } as const;
-/** The hex on a picture is a little smaller than a hex of the map, and collars are flush with its walls. */
+/** The part of a rail outside the hull, from its wall inward, in world units: how long it is, and half its width. */
+const RAIL = { depth: 11.5, half: 2.1 } as const;
+/** What a turn does shows in a box around the end of a rail. */
+const CUE_BOX = { depth: 11.5, half: 6.5 } as const;
+/** Steps of the light that runs along a rail. */
+const RAIL_STEPS = 4;
+/** The hex on a picture is a little smaller than a hex of the map, and rails end at its walls. */
 const PICTURE_WALL = 0.965;
 
 /** What a turn does at a wall. Green comes from joining, a cross from detaching, a red wall from a laid corridor. */
@@ -200,7 +204,7 @@ export function statusMarks({ kind, status, speed, venting, cutOff }: Structure,
 }
 
 /**
- * What the hull and its collars look like: the kind, how it is turned, and which ports are active. The
+ * What the hull and its rails look like: the kind, how it is turned, and which ports are active. The
  * ids of the corridors where goods flow stand for the bits of the walls. Those need the layout, and
  * working them out for every building of a large base after each change would take a frame.
  */
@@ -257,7 +261,7 @@ export interface MapEvents {
   /** The hex under the mouse, and where the mouse is on the canvas, at most once per frame. Null once it left or drags the map. */
   onHover(hex: Axial | null, at: Point): void;
   /** Right click. */
-  onCancel(): void;
+  onRightClick(hex: Axial): void;
   /** A drag with the left button of a mouse begins on this hex. True takes it, so that the map stays where it is. */
   onGrab(hex: Axial): boolean;
   /** The hex under the mouse during a drag that was taken. */
@@ -301,14 +305,18 @@ interface Cell {
   readonly center: Point;
   /** What the player may see here: a terrain, or why there is none. */
   readonly ground: TerrainId | 'fog' | 'unreadable' | 'readable';
-  /** A source of power that the player can see, also through the fog if it is a landmark (D58). */
+  /** A source of power that the player can see, also through the fog if it is a landmark (D58). None under its tap, which covers it. */
   readonly source: DepositDef['source'];
   /** Edges between claimed and unclaimed land. */
   readonly borders: readonly (readonly [Point, Point])[];
 }
 
+/** The hexes where a tap stands on its source. */
+const tappedHexes = (state: SimState): string[] => state.structures.filter((s) => structureDef(s.kind).taps).map((s) => hexKey(s.hex));
+
 const buildCells = (state: SimState): Cell[] => {
   const { map } = state;
+  const tapped = new Set(tappedHexes(state));
   return map.chunks.flatMap((chunk) =>
     chunkHexes(chunk, map.chunkSize).map((hex) => {
       const known = survey(map, hex);
@@ -320,7 +328,8 @@ const buildCells = (state: SimState): Cell[] => {
           known.kind === 'known' ? known.terrain.id
           : known.kind === 'unreadable' ? (canReadSignal(state, hex) ? 'readable' : 'unreadable')
           : 'fog',
-        source: (known.kind === 'known' ? known.deposit : known.kind === 'fog' ? known.landmark : undefined)?.source,
+        source: tapped.has(hexKey(hex)) ? undefined
+          : (known.kind === 'known' ? known.deposit : known.kind === 'fog' ? known.landmark : undefined)?.source,
         borders: around.flatMap((n, i) => (isClaimed(map, n) ? [] : [EDGES[i]!])),
       };
     }),
@@ -1056,98 +1065,110 @@ export function createRenderer(
     ctx.restore();
   }
 
-  /** One of the chevrons of a port. They count along the way that goods go. */
-  function strokeChevron(way: PortWay, step: number) {
-    const to = way === 'out' ? 1 : -1;
-    const x = -COLLAR.depth / 2 + to * (step - 1) * COLLAR.depth * 0.25;
-    ctx.beginPath();
-    ctx.moveTo(x - to * 1.3, -COLLAR.half * 0.45);
-    ctx.lineTo(x + to * 1.3, 0);
-    ctx.lineTo(x - to * 1.3, COLLAR.half * 0.45);
-    ctx.lineWidth = 1.5;
-    ctx.lineCap = ctx.lineJoin = 'round';
-    ctx.stroke();
-  }
-
-  const traceCollar = (inset = 0) => {
-    ctx.beginPath();
-    ctx.roundRect(-COLLAR.depth + inset, -COLLAR.half + inset, COLLAR.depth - 2 * inset, 2 * (COLLAR.half - inset), Math.max(0.5, 2 - inset));
-  };
-
-  /** A collar flush with the wall: dim without a corridor, rimmed with one, and lit where goods flow (D62). */
-  function drawCollar(way: PortWay, look: 'free' | 'linked' | 'flowing', cue: Cue | undefined) {
+  /** A soft light across a rail, one step further along the way that goods go. */
+  function drawRailLight(way: PortWay, step: number) {
+    const along = (step + 0.5) / RAIL_STEPS;
+    const x = -RAIL.depth * (way === 'out' ? 1 - along : along);
     const alpha = ctx.globalAlpha;
-    const color = theme.port[way];
-    const rim = cue === 'joins' ? theme.cue.joins : look === 'free' ? undefined : color;
-    // Wide and faint strokes glow like a blur does, for much less work.
-    if (rim && (cue || look === 'flowing')) {
-      ctx.strokeStyle = rim;
-      for (const width of [6, 3.5]) {
-        ctx.globalAlpha = alpha * 0.28;
-        ctx.lineWidth = width;
-        traceCollar();
-        ctx.stroke();
-      }
-      ctx.globalAlpha = alpha;
+    ctx.fillStyle = theme.selection;
+    for (const [half, share] of [[2.2, 0.3], [0.9, 0.75]] as const) {
+      ctx.globalAlpha = alpha * share;
+      ctx.beginPath();
+      ctx.roundRect(x - half, -RAIL.half, 2 * half, 2 * RAIL.half, half);
+      ctx.fill();
     }
-    traceCollar();
-    ctx.fillStyle = look === 'flowing' || cue === 'joins' ? rim! : theme.collar.metal;
-    ctx.strokeStyle = theme.structureOutline;
-    ctx.lineWidth = 1;
-    ctx.fill();
-    ctx.stroke();
-    // OUT is raised: its rim is wider and has an edge of light. IN is a deep socket.
-    traceCollar(way === 'out' ? 2.1 : 1.5);
-    ctx.fillStyle = theme.collar.socket;
-    ctx.fill();
-    ctx.strokeStyle = rim ?? theme.structureOutline;
-    ctx.lineWidth = 0.7;
-    ctx.stroke();
-    if (way === 'out') {
-      traceCollar(0.9);
-      ctx.strokeStyle = theme.collar.light;
-      ctx.globalAlpha = alpha * 0.5;
-      ctx.lineWidth = 0.5;
-      ctx.stroke();
-    }
-    ctx.globalAlpha = alpha * (look === 'free' ? 0.45 : look === 'linked' ? 0.8 : 1);
-    ctx.strokeStyle = color;
-    for (let step = 0; step < 3; step++) strokeChevron(way, step);
     ctx.globalAlpha = alpha;
   }
 
-  type Collar = Parameters<typeof drawCollar>;
-  /** Collars of whole buildings that were drawn already, at the size of the last paint. A base has hundreds, but few that look different. */
-  const collars = new Map<string, HTMLCanvasElement>();
-  let collarScale = 0;
+  const traceCueBox = () => {
+    ctx.beginPath();
+    ctx.roundRect(-CUE_BOX.depth, -CUE_BOX.half, CUE_BOX.depth, 2 * CUE_BOX.half, 2);
+  };
 
-  /** Copies the collars of a building onto whole pixels, like a picture. The key says how each of its walls looks. */
-  function stampCollars(center: Point, looks: readonly (Collar | undefined)[]) {
-    const { a: scale, e, f } = ctx.getTransform();
-    if (scale !== collarScale || collars.size > 200) {
-      collars.clear();
-      collarScale = scale;
+  /** A rail with a gate, from the middle of the hex to its wall. The shape of the building goes over its inner end. */
+  function drawRail(way: PortWay) {
+    const start = -HEX_SIZE * 0.8;
+    ctx.fillStyle = theme.rail.bed;
+    ctx.strokeStyle = theme.structureOutline;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.rect(start, -RAIL.half, -start, 2 * RAIL.half);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    for (let x = -1.6; x > start; x -= 1.7) {
+      ctx.moveTo(x, -RAIL.half * 0.8);
+      ctx.lineTo(x, RAIL.half * 0.8);
     }
-    // Wide enough for the light around a collar on any wall.
+    ctx.strokeStyle = theme.rail.tie;
+    ctx.lineWidth = 0.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.rect(-RAIL.depth, -RAIL.half * 1.55, 2.4, RAIL.half * 3.1);
+    ctx.fillStyle = theme.rail.gate[way];
+    ctx.strokeStyle = theme.structureOutline;
+    ctx.lineWidth = 0.5;
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  /** The light of a rail where goods flow, or the green of a link that a turn makes or keeps. A rail at rest has none (D66). */
+  function drawBay(way: PortWay, cue: Cue | undefined) {
+    const alpha = ctx.globalAlpha;
+    ctx.fillStyle = ctx.strokeStyle = cue === 'joins' ? theme.cue.joins : theme.port[way];
+    ctx.beginPath();
+    ctx.roundRect(-RAIL.depth, -RAIL.half, RAIL.depth, 2 * RAIL.half, 0.8);
+    // Wide and faint strokes glow like a blur does, for much less work.
+    for (const width of [6, 3]) {
+      ctx.globalAlpha = alpha * 0.2;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.fill();
+    ctx.globalAlpha = alpha;
+  }
+
+  /** What was drawn at the walls of whole buildings already, at the size of the last paint. A base has hundreds, but few that look different. */
+  const stamps = new Map<string, HTMLCanvasElement>();
+  let stampScale = 0;
+
+  /** Copies what is at the walls of a building onto whole pixels, like a picture. The key says how each of its walls looks. */
+  function stampWalls(center: Point, keys: readonly (string | undefined)[], draw: (side: number) => void) {
+    if (!keys.some(Boolean)) return;
+    const { a: scale, e, f } = ctx.getTransform();
+    if (scale !== stampScale || stamps.size > 200) {
+      stamps.clear();
+      stampScale = scale;
+    }
+    // Wide enough for the light around a rail on any wall.
     const size = 2 * Math.ceil(HEX_SIZE * 0.97 * scale);
-    const key = looks.map((look) => look?.join() ?? '').join('|');
-    let stamp = collars.get(key);
+    const key = Array.from({ length: 6 }, (_, side) => keys[side] ?? '').join('|');
+    let stamp = stamps.get(key);
     if (!stamp) {
       stamp = document.createElement('canvas');
       stamp.width = stamp.height = size;
       const target = ctx;
       ctx = stamp.getContext('2d')!;
       ctx.setTransform(scale, 0, 0, scale, size / 2, size / 2);
-      looks.forEach((look, side) => look && atWall({ x: 0, y: 0 }, side, () => drawCollar(...look)));
+      keys.forEach((look, side) => look && atWall({ x: 0, y: 0 }, side, () => draw(side)));
       ctx = target;
-      collars.set(key, stamp);
+      stamps.set(key, stamp);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(stamp, Math.round(e + center.x * scale - size / 2), Math.round(f + center.y * scale - size / 2));
     ctx.setTransform(scale, 0, 0, scale, e, f);
   }
 
-  /** In the overview a collar would be a dot, so a side in use is an arrow there. */
+  /** Pictures bring their own rails, but not that of a Junction: which of its walls have one depends on its corridors. */
+  const needsRails = (kind: StructureKind, picture: unknown): boolean => !picture || isRelay(kind);
+
+  /** The rails of such a building, to go under its shape or picture. */
+  function drawRails(views: readonly (PortView | null)[], center: Point) {
+    stampWalls(center, views.map((view) => view && `rail ${view.way}`).map((key) => key ?? undefined), (side) => drawRail(views[side]!.way));
+  }
+
+  /** In the overview a rail would be a dot, so a side in use is an arrow there. */
   function drawArrow(way: PortWay, isLive: boolean) {
     const to = way === 'in' ? -1 : 1;
     const size = HEX_SIZE * (isLive ? 0.25 : 0.2);
@@ -1167,43 +1188,42 @@ export function createRenderer(
   const isLive = ({ links }: PortView, live: ReadonlyMap<number, unknown>): boolean => links.some((id) => id !== undefined && live.has(id));
 
   /**
-   * A collar in the middle of every wall with a port, from what its corridors do now (D61, D62). A wall
-   * without a port stays plain. A side that the player forced has a bar.
+   * What the walls of a building tell: light on the rails where goods flow, and what a turn does (D61, D62,
+   * D66). A rail at rest stays as its picture shows it. A side that the player forced has a bar.
    */
   function drawPorts(
     views: readonly (PortView | null)[], live: ReadonlyMap<number, unknown>, forced: Sides, center: Point, detail: boolean,
     cues: readonly (Cue | undefined)[] = [],
   ) {
-    const looks: (Collar | undefined)[] = [];
+    const looks: (string | undefined)[] = [];
     for (let side = 0; side < 6; side++) {
       const [view, cue] = [views[side], cues[side]];
       if (cue === 'detaches' || cue === 'blocked') atWall(center, side, () => drawLoss(cue));
       else if (view) {
         const flows = isLive(view, live);
-        const isUsed = view.links.length > 0;
-        if (forced[side] || (!detail && isUsed)) atWall(center, side, () => {
+        if (forced[side] || (!detail && view.links.length > 0)) atWall(center, side, () => {
           if (forced[side]) {
             ctx.fillStyle = theme.port[view.way];
             ctx.strokeStyle = theme.structureOutline;
             ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.rect(-COLLAR.depth - 3, -COLLAR.half, 2, 2 * COLLAR.half);
+            ctx.rect(-CUE_BOX.depth - 3, -CUE_BOX.half, 2, 2 * CUE_BOX.half);
             ctx.stroke();
             ctx.fill();
           }
           if (!detail) drawArrow(view.way, flows);
         });
-        looks[side] = [view.way, flows ? 'flowing' : isUsed ? 'linked' : 'free', cue];
+        if (flows || cue) looks[side] = `${view.way} ${cue ?? ''}`;
       }
     }
-    if (detail && looks.length > 0) stampCollars(center, Array.from({ length: 6 }, (_, side) => looks[side]));
+    if (detail) stampWalls(center, looks, (side) => drawBay(views[side]!.way, cues[side]));
   }
 
   /** What a turn costs at this wall: a link that detaches, or a laid corridor that is in the way (Q2-B). */
   function drawLoss(cue: 'detaches' | 'blocked') {
     const isBlocked = cue === 'blocked';
-    traceCollar();
-    ctx.fillStyle = theme.collar.socket;
+    traceCueBox();
+    ctx.fillStyle = theme.background;
     ctx.globalAlpha = 0.75;
     ctx.fill();
     ctx.globalAlpha = 1;
@@ -1221,17 +1241,17 @@ export function createRenderer(
       ctx.lineWidth = 3;
       ctx.stroke();
       const { b, a } = ctx.getTransform();
-      ctx.translate(-COLLAR.depth / 2, 0);
+      ctx.translate(-CUE_BOX.depth / 2, 0);
       ctx.rotate(-Math.atan2(b, a));
       drawWarning({ x: 0, y: 0 }, 5, theme.cue.blocked);
       return;
     }
-    const arm = COLLAR.half * 0.42;
+    const arm = CUE_BOX.half * 0.42;
     ctx.beginPath();
-    ctx.moveTo(-COLLAR.depth / 2 - arm, -arm);
-    ctx.lineTo(-COLLAR.depth / 2 + arm, arm);
-    ctx.moveTo(-COLLAR.depth / 2 + arm, -arm);
-    ctx.lineTo(-COLLAR.depth / 2 - arm, arm);
+    ctx.moveTo(-CUE_BOX.depth / 2 - arm, -arm);
+    ctx.lineTo(-CUE_BOX.depth / 2 + arm, arm);
+    ctx.moveTo(-CUE_BOX.depth / 2 + arm, -arm);
+    ctx.lineTo(-CUE_BOX.depth / 2 - arm, arm);
     ctx.lineWidth = 1.8;
     ctx.stroke();
   }
@@ -1322,7 +1342,7 @@ export function createRenderer(
     ctx.fillText(`${percent}%`, x, y + 0.5);
   }
 
-  /** Buildings, a picture with its own hex or a shape, and over them the collars of their ports. */
+  /** Buildings, a picture or a shape, and the light on their rails. */
   function drawBodies(current: SimState, detail: boolean) {
     for (const structure of current.structures) {
       const center = hexToWorld(structure.hex);
@@ -1330,11 +1350,12 @@ export function createRenderer(
       const isOn = isShown(structure, lens);
       const picture = pictureOf(structure, artState(structure), detail);
       ctx.globalAlpha = isOn ? 1 : FADED;
+      if (needsRails(structure.kind, picture) && detail && structureDef(structure.kind).slots.length > 0) drawRails(ports.views(current, structure.id), center);
       if (picture) {
         drawSprite(picture.sprite, center, picture.look);
         if (!moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, 0);
       }
-      // A picture fills its hex, so the colour of the lens goes over it.
+      // The colour of the lens goes over a picture, and fills the hex around it.
       if (lens === 'blockers' && isOn) {
         tracePolygon(center, HEX_CORNERS, 0.94);
         ctx.globalAlpha = 0.3;
@@ -1366,12 +1387,12 @@ export function createRenderer(
       ? Math.floor(motionTick / LIGHT_TICKS) % LIGHT_AT.length : null);
 
   /**
-   * The step of the light in the ports of a building where goods move, or null. It runs wherever ports
-   * have collars, on every lens and at any rate, for the player reads from it what is alive (D62).
+   * The step of the light on the rails of a building where goods move, or null. It runs from DETAIL_ZOOM
+   * on, on every lens and at any rate, for the player reads from it what is alive (D62).
    */
   const pulseOf = (structure: Structure, at: number): number | null =>
     (at >= DETAIL_ZOOM && !calm.matches && flowingAt(state!.corridors, lit).has(structure.id)
-      ? Math.floor(motionTick / LIGHT_TICKS) % 3 : null);
+      ? Math.floor(motionTick / LIGHT_TICKS) % RAIL_STEPS : null);
 
   /** Arms and rollers, and a light that shows the way goods flow. Goods themselves are drawn with their mites (D64). */
   function drawMoving(current: SimState, detail: boolean, px: number) {
@@ -1390,9 +1411,8 @@ export function createRenderer(
       const pulse = pulseOf(structure, zoom);
       if (pulse === null || !within(center)) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
-      ctx.strokeStyle = theme.selection;
       ports.views(current, structure.id).forEach((view, side) => {
-        if (view && isLive(view, lit)) atWall(center, side, () => strokeChevron(view.way, pulse));
+        if (view && isLive(view, lit)) atWall(center, side, () => drawRailLight(view.way, pulse));
       });
     }
     ctx.globalAlpha = 1;
@@ -1544,7 +1564,7 @@ export function createRenderer(
       const share = shares.get(id);
       const speed = lens === 'throughput' ? shownSpeed(structure) : null;
       const marks = statusMarks(structure, share !== undefined);
-      // Near the top, but clear of the collars on all six walls, however many marks there are.
+      // Near the top, but clear of the rails on all six walls, however many marks there are.
       const y = center.y - HEX_SIZE * (detail ? 0.27 : 0.2);
       const size = (detail ? (lens === 'blockers' ? 6 : 5) : 9) * markScale();
       const step = size * 2.3;
@@ -1620,6 +1640,7 @@ export function createRenderer(
       if (job.type === 'build' && canRotate(job.kind)) {
         ctx.setLineDash([]);
         const views = portViews(current, job.id, jobs);
+        if (!picture && detail) drawRails(views, center);
         drawPorts(views, NOTHING_LIVE, [], center, detail, views.map((v) => (v?.links.length ? 'joins' : undefined)));
         ctx.setLineDash([3, 3]);
       }
@@ -1667,10 +1688,14 @@ export function createRenderer(
     if (!structure || !site) return;
     const center = hexToWorld(site.hex);
     if (!within(center)) return;
+    // The ground hides the building that stands there now.
+    const { ground } = cells.find((c) => equals(c.hex, site.hex))!;
     tracePolygon(center, HEX_CORNERS, 0.97);
-    ctx.fillStyle = theme.background;
+    ctx.fillStyle = ground in theme.terrain ? theme.terrain[ground as TerrainId] : theme.background;
     ctx.fill();
     const picture = pictureOf(site, 'working', detail);
+    const [views, old] = [after, state!].map((s) => portViews(s, id, openJobs(s).filter((j) => !j.staged)));
+    if (needsRails(site.kind, picture) && detail) drawRails(views!, center);
     if (picture) {
       drawSprite(picture.sprite, center, picture.look);
       drawMotion(picture.sprite, center, picture.look, 0);
@@ -1681,7 +1706,6 @@ export function createRenderer(
     ctx.setLineDash([5 * px, 4 * px]);
     ctx.stroke();
     ctx.setLineDash([]);
-    const [views, old] = [after, state!].map((s) => portViews(s, id, openJobs(s).filter((j) => !j.staged)));
     const cues = cuesOf(old!, views!, linkChanges(state!, after, id));
     drawPorts(views!, NOTHING_LIVE, site.forced, center, detail, cues);
   }
@@ -1944,9 +1968,9 @@ export function createRenderer(
       if (point) invalidate();
       else if (last) events.onHover(null, last);
     },
-    onCancel() {
+    onRightClick(point) {
       reportHover();
-      events.onCancel();
+      events.onRightClick(hexUnder(point));
     },
     onGrab(point) {
       reportHover();
@@ -1970,7 +1994,8 @@ export function createRenderer(
 
   return {
     setState(next) {
-      const mapChanged = next.map !== state?.map || next.techs !== state.techs;
+      const mapChanged = next.map !== state?.map || next.techs !== state.techs ||
+        (next.structures !== state.structures && tappedHexes(next).join('|') !== tappedHexes(state).join('|'));
       frontier = updateFrontier(frontier, next);
       // A loaded save can put the bot anywhere, so it jumps there instead of gliding.
       const jumped = next.bots.some((b, i) => {

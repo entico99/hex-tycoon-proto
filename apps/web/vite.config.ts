@@ -7,7 +7,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: false, // main.ts registers it, on the web only
-      workbox: { globPatterns: ['**/*.{js,css,html,webp}'] }, // the art too, so that it shows offline
+      workbox: { globPatterns: ['**/*.{js,css,html,webp,svg}'] }, // the art too, so that it shows offline
       includeAssets: ['apple-touch-icon.png', 'icon.svg'],
       manifest: {
         name: 'Hex Tycoon (prototype)',

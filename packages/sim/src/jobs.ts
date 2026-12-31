@@ -2,7 +2,7 @@ import { blockedByGoods, linkGoods, type Keeps } from './accepts.ts';
 import { CHANNELS, type ChannelId } from './channels.ts';
 import { clearances } from './clearance.ts';
 import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
-import { hasNoRoom, isPackFull, packBeside } from './backpack.ts';
+import { goalOf, hasNoRoom, isPackFull, packBeside, stageOf } from './backpack.ts';
 import { credit } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { BACKPACK_SLOTS, BY_HAND, HAND_GRIND, JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
@@ -12,7 +12,7 @@ import {
   hasBothEnds, hexAfter, hexBefore, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
   bendReason,
 } from './lines.ts';
-import { hasHaulPath, haulReach, NO_CLAIMED_PATH } from './paths.ts';
+import { hasHaulPath, haulReach, isHaulGround, NO_CLAIMED_PATH } from './paths.ts';
 import {
   AUTO_SIDES, canRotate, fitsFacing, fixedSides, isRelay, isStorage, portsOf, sharedSide, sidesFacing, wrongEnd,
   type Ends, type PortLayout, type Sides, type Sited,
@@ -547,7 +547,7 @@ const checkUnload = (state: SimState, job: Job): string | undefined => {
 /** Everything that keeps a job from starting, apart from the order of the queue. */
 const checkStart = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>
   checkJob(state, job, others) ?? checkSources(state, job, others) ?? checkPath(state, job, others) ??
-  checkUnload(state, job) ?? (job.type === 'load' && !canCome(state, jobSite(state, job, others)) ? NO_CLAIMED_PATH : undefined) ??
+  checkUnload(state, job) ?? ((job.type === 'load' || job.type === 'walk') && !canCome(state, jobSite(state, job, others)) ? NO_CLAIMED_PATH : undefined) ??
   checkPack(state, job);
 
 /** Micro-units that a bot gathers or makes by hand in one job. They go into its backpack. */
@@ -563,6 +563,7 @@ export function checkOrder(state: SimState, job: Job, others: readonly Job[]): s
   if (path) return path;
   if (job.type === 'unload') return checkUnload(state, job);
   if (job.type === 'load') return checkLoad(state, job, others);
+  if (job.type === 'walk') return canCome(state, job.hex) ? undefined : NO_CLAIMED_PATH;
   if (job.type === 'relocate') return brokenByMove(state, job, others);
   if (job.type !== 'link') return undefined;
   return linkReason(state, job, others);
@@ -904,6 +905,19 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
       const bot = state.bots.find((b) => equals(b.hex, hex) && (b.cargo[resource] ?? 0) > 0);
       return bot ? putDown(state, bot, structure, resource, amount ?? undefined) : state;
     },
+  },
+
+  walk: {
+    check({ map }, { hex }) {
+      const terrain = terrainAt(map, hex);
+      if (!terrain) return 'Outside the region';
+      if (!isClaimed(map, hex)) return 'The robot walks only on your land';
+      return isHaulGround(map, hex) ? undefined : `The robot cannot walk onto ${terrain.label}`;
+    },
+    site: (_, { hex }) => hex,
+    cost: () => FREE,
+    ticks: () => JOB_BASE_TICKS.walk,
+    finish: (state) => state,
   },
 
   retool: {
@@ -1254,6 +1268,30 @@ export const requeueJob = (state: SimState, job: Job): SimState => ({
   bots: state.bots.map((b) => (b.job === job ? { ...b, job: null, cargo: sumAmounts(b.cargo, job.carried) } : b)),
   jobs: [{ ...job, carried: {}, remainingTicks: 0 }, ...state.jobs],
 });
+
+/** Whether a bot stands at its job and works on it. Walks and trips for goods do not count. */
+export function isAtWork(state: SimState, bot: Bot): boolean {
+  if (!bot.job || bot.next) return false;
+  const beside = packBeside(state, bot);
+  return stageOf(bot.job, beside) === 'working' && equals(bot.hex, goalOf(state, bot.job, beside));
+}
+
+/**
+ * Sends the first bot to a hex before anything else (D65). It turns around at once if it is only on
+ * its way, and that job is next after the walk, with its goods still set aside on the bot. Work that
+ * has begun is finished first, because it would start over. A new walk takes the place of the last.
+ */
+export function walkTo(state: SimState, hex: Axial): SimState {
+  const walk: Job = { ...UNPAID, id: state.nextId, type: 'walk', staged: false, hex };
+  const [bot, ...others] = state.bots as [Bot, ...Bot[]];
+  const jobs = state.jobs.filter((j) => j.type !== 'walk');
+  const next = { ...state, nextId: state.nextId + 1 };
+  if (isAtWork(state, bot) && bot.job!.type !== 'walk') return { ...next, jobs: [walk, ...jobs] };
+  const { job } = bot;
+  const held = entries(job?.carried ?? FREE).map(([resource, amount]): Source => ({ from: null, resource, amount }));
+  const paused = job && job.type !== 'walk' ? [{ ...job, sources: [...held, ...job.sources], carried: FREE, remainingTicks: 0 }] : [];
+  return { ...next, bots: [{ ...bot, job: null }, ...others], jobs: [walk, ...paused, ...jobs] };
+}
 
 /** The queue with a job first. Jobs it must not overtake go along with it. */
 export function moveToFront(state: SimState, job: Job): Job[] {

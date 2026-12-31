@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 30" width="1440" height="240">
+  <!-- The core of clamp.svg in 6 steps, each in a cell of its own: it glows and fades -->
+  <svg x="0" width="30" height="30" viewBox="110 110 30 30"><circle cx="125" cy="125" r="8.40" fill="#59b7e8" opacity="0.00"/><circle cx="125.00" cy="125.00" r="7.5" fill="#2b3338" stroke="#59b7e8" stroke-width="1.8"/><circle cx="125.00" cy="125.00" r="3.00" fill="#59b7e8"/></svg>
+  <svg x="30" width="30" height="30" viewBox="110 110 30 30"><circle cx="125" cy="125" r="9.80" fill="#59b7e8" opacity="0.14"/><circle cx="125.00" cy="125.00" r="7.5" fill="#2b3338" stroke="#59b7e8" stroke-width="1.8"/><circle cx="125.00" cy="125.00" r="3.49" fill="#59b7e8"/></svg>
+  <svg x="60" width="30" height="30" viewBox="110 110 30 30"><circle cx="125" cy="125" r="11.40" fill="#59b7e8" opacity="0.30"/><circle cx="125.00" cy="125.00" r="7.5" fill="#2b3338" stroke="#59b7e8" stroke-width="1.8"/><circle cx="125.00" cy="125.00" r="4.05" fill="#59b7e8"/></svg>
+  <svg x="90" width="30" height="30" viewBox="110 110 30 30"><circle cx="125" cy="125" r="12.40" fill="#59b7e8" opacity="0.40"/><circle cx="125.00" cy="125.00" r="7.5" fill="#2b3338" stroke="#59b7e8" stroke-width="1.8"/><circle cx="125.00" cy="125.00" r="4.40" fill="#59b7e8"/></svg>
+  <svg x="120" width="30" height="30" viewBox="110 110 30 30"><circle cx="125" cy="125" r="11.40" fill="#59b7e8" opacity="0.30"/><circle cx="125.00" cy="125.00" r="7.5" fill="#2b3338" stroke="#59b7e8" stroke-width="1.8"/><circle cx="125.00" cy="125.00" r="4.05" fill="#59b7e8"/></svg>
+  <svg x="150" width="30" height="30" viewBox="110 110 30 30"><circle cx="125" cy="125" r="9.80" fill="#59b7e8" opacity="0.14"/><circle cx="125.00" cy="125.00" r="7.5" fill="#2b3338" stroke="#59b7e8" stroke-width="1.8"/><circle cx="125.00" cy="125.00" r="3.49" fill="#59b7e8"/></svg>
+</svg>

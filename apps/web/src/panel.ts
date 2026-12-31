@@ -368,7 +368,7 @@ export const structureName = (state: SimState, id: number): string => {
 
 const JOB_LABEL: Readonly<Record<Job['type'], string>> = {
   scout: 'Scout', signal: 'Re-scan', claim: 'Claim', build: 'Build', relocate: 'Move',
-  gather: 'Gather by hand', grind: 'Grind by hand', load: 'Load', unload: 'Unload', link: 'Link', lay: 'Lay corridor piece', upgrade: 'Upgrade', retool: 'Better tools',
+  gather: 'Gather by hand', grind: 'Grind by hand', load: 'Load', unload: 'Unload', walk: 'Walk to', link: 'Link', lay: 'Lay corridor piece', upgrade: 'Upgrade', retool: 'Better tools',
 };
 
 export function jobLabel(state: SimState, job: Job): string {
