@@ -7,13 +7,14 @@ import { credit } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { BACKPACK_SLOTS, BY_HAND, HAND_GRIND, JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
 import type { TapKind } from './deposits.ts';
-import { distance, equals, neighbors, type Axial } from './hex.ts';
+import { add, DIRECTIONS, distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
 import {
-  hasBothEnds, hexAfter, hexBefore, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
+  hasBothEnds, hexAfter, hexBefore, oppositeSide, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
 } from './lines.ts';
 import { hasHaulPath, haulReach, NO_CLAIMED_PATH } from './paths.ts';
 import {
-  AUTO_SIDES, canRotate, fitsFacing, isStorage, sharedSide, sidesFacing, wrongEnd, type Ends, type Sited,
+  AUTO_SIDES, canRotate, fitsFacing, fixedSides, isStorage, portsOf, sharedSide, sidesFacing, wrongEnd,
+  type Ends, type PortLayout, type Sides, type Sited,
 } from './ports.ts';
 import {
   entries, lessAmounts, resourceDef, scaleAmounts, sumAmounts, UNIT, type Amounts, type ResourceId,
@@ -154,23 +155,24 @@ function sideReason(from: Sited, to: Sited, links: readonly Ends[]): string | un
   return wrong && wrongSide(wrong.site, (wrong.site === from ? to : from).hex, wrong.way);
 }
 
+/** Everything that decides which sides are used. Each corridor gets its place in the list as its id. */
+const layoutOf = (state: SimState, others: readonly Job[], links: readonly Link[]): PortLayout => ({
+  structures: sitesOf(state, others), pieces: piecesOf(state, others), corridors: links.map((l, id) => ({ ...l, id })),
+});
+
 /**
  * Why a side would serve two neighbours at once (D60). Asked when the player orders something, never
  * of what is there already. `now` is what counts as there, and `then` adds the change.
  */
 function sharedReason(
   state: SimState, others: readonly Job[], ids: readonly number[], now: readonly Link[], then: readonly Link[],
-  siteThen: (site: Sited) => Sited = (site) => site,
 ): string | undefined {
-  const sites = [...state.structures, ...others.filter((j) => j.type === 'build')].map((s) => siteById(state, s.id, others)!);
-  const pieces = piecesOf(state, others);
-  const sharing = (id: number, links: readonly Link[], structures: readonly Sited[]) =>
-    sharedSide({ structures, pieces, corridors: links.map((l, i) => ({ ...l, id: i })) }, id);
+  const [before, after] = [now, then].map((links) => layoutOf(state, others, links)) as [PortLayout, PortLayout];
   for (const id of ids) {
-    const shared = sharing(id, then, sites.map(siteThen));
-    if (!shared || sharing(id, now, sites)?.side === shared.side) continue;
+    const shared = sharedSide(after, id);
+    if (!shared || sharedSide(before, id)?.side === shared.side) continue;
     const { from, to } = then[Math.min(...shared.links)]!;
-    const nameAt = (end: number) => at(sites.find((s) => s.id === end)!);
+    const nameAt = (end: number) => at(siteById(state, end, others)!);
     return `The ${SIDE_NAMES[shared.side]} side of ${nameAt(id)} is taken by ${nameAt(from)} → ${nameAt(to)}`;
   }
   return undefined;
@@ -285,16 +287,113 @@ function blockedSide(
 export const checkJobSides = (state: SimState, job: JobOf<'link'>, others: readonly Job[]): string | undefined =>
   sideReason(siteById(state, job.from, others)!, siteById(state, job.to, others)!, linksOf(state, others));
 
-/** Why a building cannot be turned, or its sides forced, like this (D33, D35). */
-export function checkSides(state: SimState, id: number, change: Partial<Pick<Sited, 'facing' | 'forced'>>): string | undefined {
+/** Why the sides of storage cannot be forced like this (D35). */
+export function checkSides(state: SimState, id: number, forced: Sides): string | undefined {
   const others = orderedJobs(state);
   const siteOf = (other: number): Sited => {
     const site = siteById(state, other, others)!;
-    return other === id ? { ...site, ...change } : site;
+    return other === id ? { ...site, forced } : site;
   };
+  return blockedSide(state, id, siteOf, others.filter((j) => j.type === 'link'));
+}
+
+/**
+ * Turns a building and takes away the links that do not fit then, one by one (D61). A pair of links
+ * that lean on each other stays if it still can. Of two that would share a side, the older one stays.
+ * Lines of pieces come apart, but the pieces stay where they are.
+ */
+export function turnTo(state: SimState, id: number, facing: number): SimState {
+  const wrongIn = (s: SimState, link: Ends, links: readonly Ends[]) =>
+    wrongLinkEnd(s, link, (other) => siteById(s, other, orderedJobs(s))!, links)?.id;
+  const before = linksOf(state, orderedJobs(state));
+  /** Whether its other end did not fit before either. Then it may stay, like in any other change. */
+  const wasWrong = (link: Link) => before.includes(link) && wrongIn(state, link, before) !== undefined;
+
+  let next = joinLines({ ...state, structures: state.structures.map((s) => (s.id === id ? { ...s, facing } : s)) });
+  for (;;) {
+    const others = orderedJobs(next);
+    const links = linksOf(next, others);
+    const isOwn = (l: Link) => !l.pieces?.length && (l.from === id || l.to === id);
+    const wrong = links.find((l) => {
+      if (!isOwn(l)) return false;
+      const end = wrongIn(next, l, links);
+      return end !== undefined && (end === id || !wasWrong(l));
+    }) ?? sharedSide(layoutOf(next, others, links), id)?.links.map((i) => links[i]!).filter(isOwn).at(-1);
+    if (!wrong) return joinUp(pruneJobs(next));
+    const job = others.find((j) => j === wrong);
+    next = job ? cancelJob(next, job) : { ...next, corridors: next.corridors.filter((c) => c !== wrong) };
+  }
+}
+
+/** A corridor, or a link that is ordered. */
+export type AnyLink = Corridor | JobOf<'link'>;
+
+/** What a command does to the corridors of a building, to show it before it happens (D61). */
+export function linkChanges(before: SimState, after: SimState, id: number): Readonly<Record<'kept' | 'added' | 'dropped', readonly AnyLink[]>> {
+  const at = (s: SimState): AnyLink[] =>
+    [...s.corridors, ...orderedJobs(s).filter((j) => j.type === 'link')].filter((l) => l.from === id || l.to === id);
+  const [old, now] = [at(before), at(after)];
+  const isIn = (list: readonly AnyLink[]) => (link: AnyLink) => list.some((l) => l.id === link.id);
+  return { kept: now.filter(isIn(old)), added: now.filter((l) => !isIn(old)(l)), dropped: old.filter((l) => !isIn(now)(l)) };
+}
+
+/** One side of a building that takes in or gives out, as it is used. */
+export interface PortView {
+  readonly way: PortWay;
+  /** The corridors on it, by id. One that is only ordered has the id of its job, and a line that is not laid yet has none. */
+  readonly links: readonly (number | undefined)[];
+  /** Whether a corridor could join here: nothing is in the way, or a neighbour that fits. */
+  readonly isOpen: boolean;
+}
+
+/** Only what matters for the sides of a building: those beside it, and their corridors with both ends. A large base has much more. */
+function near(state: SimState, id: number): SimState {
+  const { hex } = structureById(state, id)!;
+  const beside = new Set(state.structures.flatMap((s) => (distance(s.hex, hex) <= 1 ? [s.id] : [])));
+  const corridors = state.corridors.filter((c) => beside.has(c.from) || beside.has(c.to));
+  const ends = new Set(corridors.flatMap((c) => [c.from, c.to]));
+  // An open line can end anywhere, so buildings at pieces stay too.
+  const atPieces = new Set(state.pieces.flatMap((p) => [hexBefore(p), hexAfter(p)]).map(hexKey));
+  return {
+    ...state, corridors,
+    structures: state.structures.filter((s) => beside.has(s.id) || ends.has(s.id) || atPieces.has(hexKey(s.hex))),
+  };
+}
+
+/**
+ * The sides of a building as its corridors use them, once these jobs are done (D61). Null is a side
+ * on Auto that nothing uses.
+ */
+export function portViews(state: SimState, id: number, others: readonly Job[] = []): readonly (PortView | null)[] {
+  if (others.length === 0) state = near(state, id);
+  const site = siteById(state, id, others)!;
   const links = linksOf(state, others);
-  return blockedSide(state, id, siteOf, others.filter((j) => j.type === 'link'))
-    ?? sharedReason(state, others, [id], links, links, (site) => (site.id === id ? { ...site, ...change } : site));
+  const layout = layoutOf(state, others, links);
+  const { sides, byCorridor } = portsOf(layout, id);
+
+  const isOpen = (side: number, way: PortWay): boolean => {
+    const hex = add(site.hex, DIRECTIONS[side]!);
+    const piece = layout.pieces.find((p) => equals(p.hex, hex));
+    if (piece) {
+      // With a building at both ends it would have joined if it could.
+      return piece[way === 'in' ? 'out' : 'in'] === oppositeSide(side)
+        && !hasBothEnds(linesOf(state, others).find((l) => l.pieces.some((p) => p.id === piece.id))!);
+    }
+    const found = layout.structures.find((s) => equals(s.hex, hex));
+    if (!found) return true;
+    const other = siteById(state, found.id, others)!;
+    const [from, to] = way === 'in' ? [other, site] : [site, other];
+    const channels = new Set(sharedResources(from.kind, to.kind).map((r) => resourceDef(r).channel));
+    return [...channels].some((channel) =>
+      (pairReason(from, to, channel, links) ?? linkReason(state, { from: from.id, to: to.id, channel }, others)) === undefined);
+  };
+
+  return fixedSides(site).map((fixed, side) => {
+    const way = fixed ?? sides[side];
+    if (!way) return null;
+    const own = links.flatMap((l, i) => (byCorridor.get(i) === side ? [(l as { readonly id?: number }).id] : []));
+    return { way, links: own, isOpen: own.length > 0 || isOpen(side, way) };
+  });
 }
 
 /** Why a building that gives to one other only (D37) gets no further corridor out. */
@@ -409,10 +508,15 @@ export function checkOrder(state: SimState, job: Job, others: readonly Job[]): s
   if (job.type === 'load') return checkLoad(state, job, others);
   if (job.type === 'relocate') return brokenByMove(state, job, others);
   if (job.type !== 'link') return undefined;
-  const [from, to] = [siteById(state, job.from, others)!, siteById(state, job.to, others)!];
+  return linkReason(state, job, others);
+}
+
+/** Why a link between buildings side by side does not work, apart from what `pairReason` says. */
+function linkReason(state: SimState, link: Link, others: readonly Job[]): string | undefined {
+  const [from, to] = [siteById(state, link.from, others)!, siteById(state, link.to, others)!];
   const links = linksOf(state, others);
-  return goodsReason(from, to, job.channel) ?? outTaken(state, job.from, others) ?? checkJobSides(state, job, others)
-    ?? sharedReason(state, others, [from.id, to.id], links, [...links, job]);
+  return goodsReason(from, to, link.channel) ?? outTaken(state, link.from, others) ?? sideReason(from, to, links)
+    ?? sharedReason(state, others, [from.id, to.id], links, [...links, link]);
 }
 
 /**
@@ -648,6 +752,7 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     ticks: () => JOB_BASE_TICKS.corridorPerHex,
     finish: (state, { id, from, to, channel }) => ({
       ...state,
+      unlinked: state.unlinked.filter((pair) => !(pair.includes(from) && pair.includes(to))),
       structures: state.structures.map((s) =>
         s.cutOff && (s.id === from || s.id === to) ? { ...s, cutOff: false } : s,
       ),

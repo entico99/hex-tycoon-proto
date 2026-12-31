@@ -1,9 +1,9 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals, hexKey,
   isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, resourceDef, structureDef, survey,
-  canRotate, fixedSides, hasPorts, jobSite, openJobs, siteById, totalOf,
+  canRotate, hasPorts, jobSite, linkChanges, openJobs, portViews, siteById, totalOf,
   type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type DepositDef, type Drift, type SimState, type Strain, type StructureKind,
-  type Bend, type PortWay, type Sides, type Structure, type StructureStatus,
+  type Bend, type PortView, type PortWay, type Sides, type Structure, type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
 import {
@@ -142,12 +142,13 @@ const CRYSTALS: readonly (readonly Point[])[] = [
 /** Plumes of steam over a vent: 1 to 4, by the power it gives. */
 export const plumesOf = (makes: number): number => Math.min(4, Math.max(1, Math.round(makes / 700)));
 
-const ALL_SIDES: ReadonlySet<number> = new Set([0, 1, 2, 3, 4, 5]);
-
 const middleOf = ({ a, b }: { a: Point; b: Point }): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-const glyphPoints = (kind: StructureKind): Point[] =>
-  GLYPHS[kind].map(([x, y]) => ({ x: x * HEX_SIZE, y: y * HEX_SIZE }));
+/** The shape of a building, turned counterclockwise like its sides if it has fixed ones. */
+const glyphPoints = (kind: StructureKind, facing = 0): Point[] => {
+  const [cos, sin] = [Math.cos((facing * Math.PI) / 3), Math.sin((facing * Math.PI) / 3)];
+  return GLYPHS[kind].map(([x, y]) => ({ x: (x * cos + y * sin) * HEX_SIZE, y: (y * cos - x * sin) * HEX_SIZE }));
+};
 
 /** Marks a structure that is held up. The shape differs too, not only the colour. */
 const BADGES: Readonly<Partial<Record<StructureStatus, string>>> = {
@@ -233,8 +234,9 @@ export interface Renderer {
   setSelection(selection: Selection): void;
   /** Drawn on a layer of its own, so the map is not redrawn. */
   setHover(hover: Hover | null): void;
-  /** What is about to be ordered: the jobs of this state from an id on. Also on the layer above the map. */
-  setGhost(state: SimState | null, fromId: number): void;
+  /** What is about to be ordered: the jobs of this state from an id on. Also on the layer above the map.
+   * With `turning`, the state is what turning that building leads to, and the map shows what changes. */
+  setGhost(state: SimState | null, fromId: number, turning?: number): void;
   /** Moves the view just enough to bring a hex into the top left part of this size. */
   bringIntoView(hex: Axial, area: Size, around?: number): void;
   /** Points out one channel, or how everything runs. The drift shows on the ecology lens. */
@@ -342,7 +344,7 @@ export function createRenderer(
   let zoomedAt = -Infinity;
   let zoomTimer: ReturnType<typeof setTimeout> | undefined;
   let hover: Hover | null = null;
-  let ghost: { readonly state: SimState; readonly fromId: number; readonly look: string } | null = null;
+  let ghost: { readonly state: SimState; readonly fromId: number; readonly turning: number | undefined; readonly look: string } | null = null;
   let pointer: Point | null = null;
   /** The mouse or the map moved since the hex under the mouse was last looked up. */
   let isHoverDue = false;
@@ -933,25 +935,32 @@ export function createRenderer(
     const side = Math.round(size * HEX_SIZE * scale);
     const [left, top, width, height] = motion.box.map((share) => Math.round(share * side)) as [number, number, number, number];
     if (width === 0 || height === 0) return;
+    // A picture turns around its middle, and its moving part goes round with it.
+    const strip = sprites.get(motion.src, width, height, look, motion.frames);
+    const [cellWidth, cellHeight] = [strip.width / motion.frames, strip.height];
+    const angle = ((look.turns ?? 0) * -Math.PI) / 3;
+    const [x, y] = [left + width / 2 - side / 2, top + height / 2 - side / 2];
+    const at = { x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle) };
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(
-      sprites.get(motion.src, width, height, look, motion.frames), frame * width, 0, width, height,
-      Math.round(e + center.x * scale - side / 2) + left, Math.round(f + center.y * scale - side / 2) + top, width, height,
+      strip, frame * cellWidth, 0, cellWidth, cellHeight,
+      Math.round(e + center.x * scale - side / 2) + Math.round(side / 2 + at.x - cellWidth / 2),
+      Math.round(f + center.y * scale - side / 2) + Math.round(side / 2 + at.y - cellHeight / 2), cellWidth, cellHeight,
     );
     ctx.restore();
   }
 
   /** The picture of a building, how it is toned and its state. Undefined where its shape is drawn: without art, and in the overview. */
-  function pictureOf(kind: StructureKind, state: ArtState, detail: boolean): { sprite: Sprite; look: Look } | undefined {
+  function pictureOf({ kind, facing }: Pick<Structure, 'kind' | 'facing'>, state: ArtState, detail: boolean): { sprite: Sprite; look: Look } | undefined {
     // Buildings have no tiers in the game yet, so it is always the first.
     const found = detail ? spriteOf(art?.buildings[kind] ?? null, 0, state) : undefined;
     if (!found || !isReady(found.sprite)) return undefined;
-    return { sprite: found.sprite, look: { state: found.isOwn ? undefined : state, isUnderLens: lens !== null } };
+    return { sprite: found.sprite, look: { state: found.isOwn ? undefined : state, isUnderLens: lens !== null, turns: canRotate(kind) ? facing : 0 } };
   }
 
-  function drawStructure(kind: StructureKind, center: Point, detail: boolean) {
-    tracePolygon(center, glyphPoints(kind), detail ? 1 : 1.25);
+  function drawStructure({ kind, facing }: Pick<Structure, 'kind' | 'facing'>, center: Point, detail: boolean) {
+    tracePolygon(center, glyphPoints(kind, facing), detail ? 1 : 1.25);
     ctx.fillStyle = theme.structure;
     ctx.strokeStyle = theme.structureOutline;
     ctx.lineWidth = 3;
@@ -961,18 +970,21 @@ export function createRenderer(
   }
 
   /**
-   * An arrow on every side that is IN or OUT. Sides without a corridor are faint. A side that the
-   * player forced has a bar.
+   * An arrow on every side that is IN or OUT, from what its corridors do now (D61). Where goods flow
+   * it is large with a bright rim, with an idle corridor it is filled, and on a side that is free it
+   * is only an outline. Where nothing could join there is none. A side that the player forced has a bar.
    */
-  function drawPorts(sides: Sides, used: ReadonlySet<number>, forced: Sides, center: Point, detail: boolean) {
-    const size = HEX_SIZE * (detail ? 0.12 : 0.2);
+  function drawPorts(views: readonly (PortView | null)[], live: ReadonlySet<number>, forced: Sides, center: Point, detail: boolean) {
     const alpha = ctx.globalAlpha;
-    sides.forEach((way, i) => {
-      if (!way) return;
+    views.forEach((view, i) => {
+      if (!view || !(view.isOpen || forced[i])) return;
+      const { way, links } = view;
+      const isLive = links.some((id) => id !== undefined && live.has(id));
+      const size = HEX_SIZE * (detail ? 0.12 : 0.2) * (isLive ? 1.25 : 1);
       const edge = edgeMiddle(i);
       const turn = way === 'in' ? -1 : 1;
       ctx.save();
-      ctx.globalAlpha = used.has(i) ? alpha : alpha * 0.5;
+      ctx.globalAlpha = links.length > 0 ? alpha : alpha * 0.6;
       ctx.translate(center.x + edge.x * PORT_AT, center.y + edge.y * PORT_AT);
       ctx.rotate(Math.atan2(edge.y, edge.x));
       ctx.fillStyle = theme.port[way];
@@ -989,8 +1001,20 @@ export function createRenderer(
       ctx.lineTo(-turn * size * 0.7, -size * 1.5);
       ctx.lineTo(-turn * size * 0.7, size * 1.5);
       ctx.closePath();
+      ctx.lineJoin = 'round';
+      if (isLive) {
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.strokeStyle = theme.corridor.flowing;
+        ctx.lineWidth = 2.5;
+      } else if (links.length === 0) {
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.strokeStyle = theme.port[way];
+        ctx.lineWidth = 1.2;
+      }
       ctx.stroke();
-      ctx.fill();
+      if (links.length > 0) ctx.fill();
       ctx.restore();
     });
   }
@@ -1041,11 +1065,10 @@ export function createRenderer(
   /** Buildings without anything on them: a picture with its own hex, or a shape. */
   function drawBodies(current: SimState, detail: boolean) {
     for (const structure of current.structures) {
-      const { hex, kind } = structure;
-      const center = hexToWorld(hex);
+      const center = hexToWorld(structure.hex);
       if (!within(center)) continue;
       const isOn = isShown(structure, lens);
-      const picture = pictureOf(kind, artState(structure), detail);
+      const picture = pictureOf(structure, artState(structure), detail);
       ctx.globalAlpha = isOn ? 1 : FADED;
       if (picture) {
         drawSprite(picture.sprite, center, picture.look);
@@ -1059,7 +1082,7 @@ export function createRenderer(
         ctx.fill();
         ctx.globalAlpha = 1;
       }
-      if (!picture) drawStructure(kind, center, detail);
+      if (!picture) drawStructure(structure, center, detail);
     }
     ctx.globalAlpha = 1;
   }
@@ -1082,7 +1105,7 @@ export function createRenderer(
       const center = hexToWorld(structure.hex);
       if (!moves(structure, zoom) || !within(center)) continue;
       const state = artState(structure);
-      const picture = pictureOf(structure.kind, state, detail);
+      const picture = pictureOf(structure, state, detail);
       if (!picture?.sprite.motion) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
       drawMotion(picture.sprite, center, picture.look, frameAt(picture.sprite.motion, motionTick, state));
@@ -1103,6 +1126,11 @@ export function createRenderer(
 
   const piecesById = remember((pieces: SimState['pieces']) => new Map(pieces.map((p) => [p.id, p])));
 
+  /** The corridors where goods flow now. */
+  const liveCorridors = remember((corridors: SimState['corridors']): ReadonlySet<number> =>
+    new Set(corridors.flatMap((c) => (c.status === 'flowing' || c.status === 'limited' ? [c.id] : []))));
+  const NOTHING_LIVE: ReadonlySet<number> = new Set();
+
   /** Ports, names, numbers and badges of buildings. */
   function drawStructures(current: SimState, detail: boolean) {
     const shares = shortShares(current.structures);
@@ -1112,9 +1140,7 @@ export function createRenderer(
       if (!within(center)) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
       if (hasPorts(kind)) {
-        const { sides, byCorridor } = ports.of(current, id);
-        const shown = fixedSides(structure).map((way, i) => way ?? sides[i]!);
-        drawPorts(shown, new Set(byCorridor.values()), forced, center, detail);
+        drawPorts(ports.views(current, id), liveCorridors(current.corridors), forced, center, detail);
       }
       if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * (0.76 - 0.1 * markScale()), 6.5 * markScale());
       // What a yard stores, so that a route can be read off the map.
@@ -1192,24 +1218,23 @@ export function createRenderer(
         ctx.setLineDash([3, 3]);
         continue;
       }
-      const kind =
-        job.type === 'build' ? job.kind
-        : job.type === 'relocate' ? siteById(current, job.structure, jobs)!.kind
+      const site =
+        job.type === 'build' ? job
+        : job.type === 'relocate' ? siteById(current, job.structure, jobs)!
         : undefined;
-      const picture = kind && pictureOf(kind, 'working', detail);
+      const picture = site && pictureOf(site, 'working', detail);
       if (picture && within(center)) {
         ctx.globalAlpha = GHOST_ALPHA;
         drawSprite(picture.sprite, center, picture.look);
         drawMotion(picture.sprite, center, picture.look, 0);
         ctx.globalAlpha = 1;
       }
-      if (kind && !picture) tracePolygon(center, glyphPoints(kind));
+      if (site && !picture) tracePolygon(center, glyphPoints(site.kind, site.facing));
       else tracePolygon(center, HEX_CORNERS, 0.8);
       ctx.stroke();
       if (job.type === 'build' && canRotate(job.kind)) {
         ctx.setLineDash([]);
-        const sides = fixedSides({ kind: job.kind, facing: job.facing, forced: [] });
-        drawPorts(sides, ALL_SIDES, [], center, detail);
+        drawPorts(portViews(current, job.id, jobs), NOTHING_LIVE, [], center, detail);
         ctx.setLineDash([3, 3]);
       }
     }
@@ -1249,8 +1274,70 @@ export function createRenderer(
     ctx.stroke();
   }
 
+  /**
+   * A building as it would stand after a turn, over the one that stands (D61). A cross marks each
+   * side that loses its corridor, and a plus each side that gets one.
+   */
+  function drawTurn(after: SimState, id: number, px: number, detail: boolean) {
+    const structure = ports.site(state!, id);
+    const site = after.structures.find((s) => s.id === id);
+    if (!structure || !site) return;
+    const center = hexToWorld(site.hex);
+    if (!within(center)) return;
+    const { added, dropped } = linkChanges(state!, after, id);
+    tracePolygon(center, HEX_CORNERS, 0.97);
+    ctx.fillStyle = theme.background;
+    ctx.fill();
+    const picture = pictureOf(site, 'working', detail);
+    if (picture) {
+      drawSprite(picture.sprite, center, picture.look);
+      drawMotion(picture.sprite, center, picture.look, 0);
+    } else drawStructure(site, center, detail);
+    tracePolygon(center, HEX_CORNERS, 0.94);
+    ctx.strokeStyle = theme.planned;
+    ctx.lineWidth = 2 * px;
+    ctx.setLineDash([5 * px, 4 * px]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const views = portViews(after, id, openJobs(after).filter((j) => !j.staged));
+    drawPorts(views, NOTHING_LIVE, site.forced, center, detail);
+    const old = portViews(state!, id, openJobs(state!).filter((j) => !j.staged));
+    const marks = [
+      ...dropped.map((l) => ({ link: l.id, sides: old, sign: '×', color: theme.strain.short })),
+      ...added.map((l) => ({ link: l.id, sides: views, sign: '+', color: theme.corridor.flowing })),
+    ].map((m) => ({ ...m, side: m.sides.findIndex((v) => v?.links.includes(m.link)) }));
+    marks.forEach(({ side, sign, color }, i) => {
+      if (side < 0) return;
+      const edge = edgeMiddle(side);
+      // Several on one side stand next to each other along it.
+      const here = marks.filter((m) => m.side === side);
+      const step = (here.indexOf(marks[i]!) - (here.length - 1) / 2) * 0.3;
+      const radius = HEX_SIZE * (detail ? 0.14 : 0.2);
+      const at = { x: center.x + edge.x - edge.y * step, y: center.y + edge.y + edge.x * step };
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, radius, 0, 2 * Math.PI);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = theme.structureOutline;
+      ctx.lineWidth = radius * 0.2;
+      ctx.stroke();
+      ctx.fill();
+      // Drawn as lines, so that it sits right in the middle at any size.
+      const arm = radius * 0.5;
+      const [a, b] = sign === '+' ? [[arm, 0], [0, arm]] : [[arm * 0.75, arm * 0.75], [arm * 0.75, -arm * 0.75]];
+      ctx.beginPath();
+      for (const [x, y] of [a, b] as [number, number][]) {
+        ctx.moveTo(at.x - x, at.y - y);
+        ctx.lineTo(at.x + x, at.y + y);
+      }
+      ctx.lineWidth = radius * 0.35;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    });
+  }
+
   function drawOverlay(_: SimState, detail: boolean, px: number) {
-    if (ghost) drawJobs(ghost.state, px, detail, ghost.fromId);
+    if (ghost?.turning !== undefined) drawTurn(ghost.state, ghost.turning, px, detail);
+    else if (ghost) drawJobs(ghost.state, px, detail, ghost.fromId);
     if (!hover) return;
     tracePolygon(hexToWorld(hover.hex), HEX_CORNERS, 0.97);
     ctx.lineWidth = 2 * px;
@@ -1360,14 +1447,27 @@ export function createRenderer(
   /** Stock levels are not drawn, so they are left out. */
   function looksOfBuildings(current: SimState): Looks {
     const shares = shortShares(current.structures);
+    const live = liveCorridors(current.corridors);
+    // Which corridors flow, at both of their ends. The sides that they use follow from the layout.
+    const flowing = new Map<number, string>();
+    for (const c of current.corridors) {
+      if (live.has(c.id)) for (const end of [c.from, c.to]) flowing.set(end, `${flowing.get(end) ?? ''},${c.id}`);
+    }
     const parts: [string, Point, string][] = current.structures.map((s) => [
       `s${s.id}`, hexToWorld(s.hex),
-      `${s.status} ${s.venting} ${s.stores} ${s.cutOff} ${shares.get(s.id)} ${lens === 'throughput' ? shownSpeed(s) : ''} ${isShown(s, lens)}`,
+      `${flowing.get(s.id) ?? ''} ${s.status} ${s.venting} ${s.stores} ${s.cutOff} ${shares.get(s.id)} ${lens === 'throughput' ? shownSpeed(s) : ''} ${isShown(s, lens)}`,
     ]);
     for (const c of current.corridors) {
       parts.push([`f${c.id}`, corridorAt(current, c), c.status === 'idle' ? '' : `${c.status} ${c.tier} ${shownFlow(c.flow)}`]);
     }
     return looksOf([layout, jobsLook(current)], parts);
+  }
+
+  /** A building that is shown turned: which way, and every corridor around it before and after. */
+  function turnLook(after: SimState, id: number): string {
+    const { kept, added, dropped } = linkChanges(state!, after, id);
+    const ids = [kept, added, dropped].map((links) => links.map((l) => l.id).join()).join('/');
+    return `turn ${id} ${after.structures.find((s) => s.id === id)?.facing} ${layout} ${ids}`;
   }
 
   /** Marks what looks different. Returns the new looks, to compare with the next time. */
@@ -1559,10 +1659,10 @@ export function createRenderer(
       hover = next;
       invalidate();
     },
-    setGhost(next, fromId) {
-      const look = next ? jobsLook(next, fromId) : '';
+    setGhost(next, fromId, turning) {
+      const look = !next ? '' : turning === undefined ? jobsLook(next, fromId) : turnLook(next, turning);
       if (look === (ghost?.look ?? '')) return;
-      ghost = next && { state: next, fromId, look };
+      ghost = next && { state: next, fromId, turning, look };
       overlay.changeAll();
       invalidate();
     },

@@ -736,19 +736,37 @@ test('a ghost on a hex where it cannot stand says why and cannot be ordered', ()
   expect(shownState(state, { ...at(0, -1), mode })).toBe(state);
 });
 
-test('Rotate turns a building as its corridors allow, and names the one that stops it', () => {
+test('Rotate shows a turn first, with what stays, joins and drops, and only a click on the building turns it (D61)', () => {
   const linked = factory([['yard', 0, 0, { scrap: 50 }], ['smelter', -1, 0]], []);
   const [yard, smelter] = [buildingAt(linked, { q: 0, r: 0 })!.id, buildingAt(linked, { q: -1, r: 0 })!.id];
   const corridor = { id: 90, from: yard, to: smelter, tier: 0, flow: 0, status: 'idle', channel: 'solids', pieces: [] } as const;
-  const state: SimState = { ...linked, nextId: 100, corridors: [corridor] };
-  const rotate = (s: SimState) => describePanel(s, at(-1, 0)).view!.actions.find((a) => a.label === 'Rotate')!;
-  expect(describePanel(state, at(-1, 0)).view!.lines).toContain('Takes in: South-east, North-east, North.');
-  expect(rotate(state)).toMatchObject({
-    enabled: true, detail: 'Free. Skips a turn: Storage Yard (0,0) → Grinder (-1,0) would not fit its sides. Unlink it first',
-  });
-  const turned = press(state, at(-1, 0), 'Rotate');
-  expect(buildingAt(turned, { q: -1, r: 0 })!.facing).toBe(4);
-  expect(rotate(turned)).toMatchObject({ detail: 'Free' });
+  const state: SimState = {
+    ...linked, nextId: 100, corridors: [corridor],
+    structures: linked.structures.map((s) => (s.id === yard ? { ...s, stores: 'scrap' as const } : s)),
+  };
+  const view = (focus: Focus) => describePanel(state, focus).view!;
+  expect(view(at(-1, 0)).lines).toContain('Takes in: South-east, North-east, North.');
+  expect(view(at(-1, 0)).actions.find((a) => a.label === 'Rotate')).toMatchObject({ enabled: true, detail: 'Shows it first. 1 joins, 1 drops' });
+
+  const once = open(state, at(-1, 0), 'Rotate');
+  expect(once.mode).toEqual({ type: 'turn', structure: smelter, facing: 1 });
+  expect(view(once).title).toBe('Turn Grinder');
+  expect(view(once).lines).toContain('✕ Drops ← Storage Yard (0,0), Solids');
+  // The other yard of the base lies on a side that takes in now.
+  expect(view(once).lines).toContain('+ Joins ← Storage Yard (0,-1), Solids');
+  expect(shownState(state, once).corridors).toMatchObject([{ to: smelter, from: 1 }]);
+  expect(modeTargets(state, once.mode!)).toEqual([]);
+  // A click elsewhere leaves it as it is, and one on the building turns it.
+  expect(tapMode(state, once.mode!, { q: 0, r: 0 })).toEqual({ type: 'none' });
+  expect(tapMode(state, once.mode!, { q: -1, r: 0 })).toEqual({ type: 'command', command: { type: 'rotate', structure: smelter, facing: 1 } });
+
+  // All the way round nothing changes, and there is nothing to confirm.
+  let focus = once;
+  for (let i = 0; i < 4; i++) focus = open(state, focus, 'Rotate');
+  expect(view(focus).lines).toContain('Stays ← Storage Yard (0,0), Solids');
+  focus = open(state, focus, 'Rotate');
+  expect(view(focus).actions[0]).toMatchObject({ label: 'Turn it', enabled: false, detail: 'It stands that way already' });
+  expect(tapMode(state, focus.mode!, { q: -1, r: 0 })).toEqual({ type: 'none' });
 });
 
 test('each side of storage steps through Auto, IN and OUT, and passes over what a corridor rules out', () => {

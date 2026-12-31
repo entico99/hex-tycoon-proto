@@ -18,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN, sourceAt } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 24;
+export const SAVE_VERSION = 25;
 
 /**
  * Older regions have no sources of power (D58), so nothing in them could be powered any more. They still
@@ -529,6 +529,13 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     if (!isObject(state) || !isListOf(state['structures'], isObject)) throw new SaveError(DAMAGED);
     return { ...save, state: { ...state, structures: state['structures'].map((s) => ({ ...s, source: null })) } };
   },
+  // Pairs that the player unlinked are remembered (D61). Older saves do not know them.
+  24: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state)) throw new SaveError(DAMAGED);
+    return { ...save, state: { ...state, unlinked: [] } };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -762,6 +769,8 @@ function isState(state: unknown): state is SimState {
         isCount(c['flow']) && isKey(CORRIDOR_STATUS, c['status'])
       );
     }) &&
+    Array.isArray(state['unlinked']) && state['unlinked'].every((pair: unknown) =>
+      Array.isArray(pair) && pair.length === 2 && pair[0] < pair[1] && pair.every((id) => structureIds.has(id))) &&
     isObject(state['pickup']) && Object.entries(state['pickup']).every(([kind, mode]) =>
       isStructureKind(kind) && PICKUP_MODES.some((m) => m === mode)) &&
     isListOf(techs, isTechId) && new Set(techs).size === techs.length && isResearch(state['research'], techs) &&

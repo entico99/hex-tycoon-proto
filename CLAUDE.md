@@ -41,6 +41,7 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - A move that would break a corridor is refused (Q2-B, `brokenByMove` in `jobs.ts`).
 - Rates of a building come from `workDef(kind, techs)`, which adds what was researched (`IMPROVEMENTS`), never from `structureDef` (D51). Research is a `TECHS` entry with a price in `components`, used up by the buildings with `opensResearch`; its rules are in `research.ts` (D54). Components become EU only in an Exploration Depot. What a technology unlocks is the `tech` of a building, a tool or a corridor tier.
 - What fits in storage comes only from `roomFor`, and which side a corridor uses from `portsOf`. Neither is saved. Saved are only `facing` and the sides the player `forced`.
+- Turning a building is never refused because of a corridor (D61): `turnTo` drops what does not fit and `reconnect` joins what does, except pairs in `state.unlinked`. What it changes comes from `linkChanges`, what each side shows from `portViews`.
 - Whether a corridor fits the sides comes only from `wrongEnd` in `ports.ts`, and whether two neighbours would share a side from `sharedSide`. That one refuses orders only, it never cuts what is there (D60). What a new building connects to comes only from `autoConnect`, for the ghost and for the order.
 - What a player may know about a hex comes only from `survey`. Never show the type or the technology of an unreadable deposit (D16).
 - Sim state is plain JSON. If its shape changes, raise `SAVE_VERSION`, add a migration and test it with an old save.

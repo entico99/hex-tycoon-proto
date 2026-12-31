@@ -178,9 +178,13 @@ test('11. a yard for another good, a forced side and a wrong Grinder side are re
   expect(reasonFor(s, lay(1, [h(-2, 0)], null, 'waste'))).toBe('Storage Yard gives nothing of that kind');
 });
 
-test('a building at the end of a line is not turned or forced against it, and the reason names the line', () => {
+test('a line comes apart when the building at its end is turned away, joins again when it is turned back, and stops a forced side', () => {
   const s = settle(play(turned(field(['yard', h(-3, 0), { scrap: 100 }], ['smelter', h(0, 0)]), 2, 2), lay(1, row(h(-2, 0), 2), h(0, 0))));
-  expect(reasonFor(s, { type: 'rotate', structure: 2, facing: 5 })).toBe('Storage Yard (-3,0) → Grinder (0,0) would not fit its sides. Unlink it first');
+  const away = play(s, { type: 'rotate', structure: 2, facing: 5 });
+  expect(away.corridors).toEqual([]);
+  // The pieces stay where they lie.
+  expect(away.pieces).toEqual(s.pieces);
+  expect(ends(play(away, { type: 'rotate', structure: 2, facing: 2 }))).toEqual([[1, 2]]);
   expect(reasonFor(s, { type: 'side', structure: 1, side: 0, way: 'in' })).toMatch(/would not fit its sides/);
   // Both ends use the very side that a piece lies at.
   const id = s.corridors[0]!.id;

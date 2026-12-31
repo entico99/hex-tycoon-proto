@@ -47,7 +47,8 @@ export interface Sprites {
   has(src: string): boolean;
   /**
    * The picture at exactly this size in pixels, toned. It is made once and kept, so drawing it only
-   * copies pixels. `frames` side by side are each `width` wide.
+   * copies pixels. Of several `frames` side by side each is turned in a cell of its own, which is
+   * then as large as it takes. All cells are alike.
    */
   get(src: string, width: number, height: number, look: Look, frames?: number): HTMLCanvasElement;
 }
@@ -79,9 +80,14 @@ export function createSprites(onLoad: () => void): Sprites {
       const picture = old ?? document.createElement('canvas');
       kept.set(key, picture);
       if (old) return old;
-      picture.width = width * frames;
-      picture.height = height;
-      pixels += picture.width * height;
+      const angle = ((look.turns ?? 0) * -Math.PI) / 3;
+      const [cos, sin] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+      // A picture of its own is turned in place: its corners are empty.
+      const [cellWidth, cellHeight] = frames === 1 ? [width, height]
+        : [Math.ceil(width * cos + height * sin - 0.001), Math.ceil(width * sin + height * cos - 0.001)];
+      picture.width = cellWidth * frames;
+      picture.height = cellHeight;
+      pixels += picture.width * picture.height;
       for (const [oldest, canvas] of kept) {
         if (pixels <= MAX_PIXELS || canvas === picture) break;
         pixels -= canvas.width * canvas.height;
@@ -90,20 +96,26 @@ export function createSprites(onLoad: () => void): Sprites {
       const ctx = picture.getContext('2d')!;
       const { image } = images.get(src)!;
       const drawImage = () => {
-        ctx.setTransform(1, 0, 0, 1, picture.width / 2, height / 2);
-        ctx.rotate(((look.turns ?? 0) * -Math.PI) / 3);
-        ctx.drawImage(image, -picture.width / 2, -height / 2, picture.width, height);
+        const share = image.width / frames;
+        for (let i = 0; i < frames; i++) {
+          ctx.setTransform(1, 0, 0, 1, (i + 0.5) * cellWidth, cellHeight / 2);
+          ctx.rotate(angle);
+          ctx.drawImage(image, i * share, 0, share, image.height, -width / 2, -height / 2, width, height);
+        }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
       };
       ctx.imageSmoothingQuality = 'high';
       drawImage();
       const tone = look.isUnderLens ? LENS_TONE : look.state && look.state !== 'working' ? TONES[look.state] : undefined;
       if (!tone) return picture;
+      const outline = document.createElement('canvas');
+      [outline.width, outline.height] = [picture.width, picture.height];
+      outline.getContext('2d')!.drawImage(picture, 0, 0);
       applyTone(ctx, picture, tone);
       // Some modes fill what was transparent, so the outline is cut again.
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'destination-in';
-      drawImage();
+      ctx.drawImage(outline, 0, 0);
       return picture;
     },
   };

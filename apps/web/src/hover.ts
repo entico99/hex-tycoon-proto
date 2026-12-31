@@ -1,11 +1,11 @@
 import {
-  applyCommand, buildingAt, canReadSignal, clearances, entries, equals, hexKey, isClaimed, isStorage, isThrottled, lineProblem, linesOf, openJobs,
+  applyCommand, buildingAt, canReadSignal, canRotate, clearances, entries, equals, hexKey, isClaimed, isStorage, isThrottled, lineProblem, linesOf, openJobs,
   pieceAt, powerReports, reaches, resourceDef, structureDef, survey, UNIT, UNREADABLE_SIGNAL,
   type Axial, type SimState, type Structure,
 } from '@hex/sim';
 import type { TooltipView } from '@hex/ui';
 import {
-  asPlanned, cargoLabel, describeFlow, describeSource, describeWork, isJoined, jobLabel, jobStatus, structureName, tapMode, type Mode,
+  asPlanned, cargoLabel, describeFlow, describeSource, describeWork, isJoined, jobLabel, jobStatus, structureName, tapMode, turnSummary, type Mode,
 } from './panel.ts';
 
 /** A tooltip stays short. The panel tells the rest. */
@@ -31,6 +31,7 @@ function describeBuilding(state: SimState, structure: Structure): string[] {
     ...(cutOff ? ['⚠ A corridor was cut here'] : []),
     ...stockLine(structure),
     ...(venting ? clearances(state, structure).slice(0, 1).map(({ resource }) => `${resourceDef(resource).label} must leave before it can be removed`) : []),
+    ...(canRotate(structure.kind) ? [`R rotates it: ${turnSummary(state, { type: 'turn', structure: id, facing: (structure.facing + 1) % 6 })}`] : []),
     ...flows.slice(0, FLOWS_SHOWN),
     ...(flows.length > FLOWS_SHOWN ? [`and ${flows.length - FLOWS_SHOWN} more corridors`] : []),
   ];

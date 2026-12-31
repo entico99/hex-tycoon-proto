@@ -276,7 +276,7 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 - A Grinder and a Recycler have three IN sides next to each other and three OUT sides across from them. Every corridor obeys them, also one that the player links by hand.
 - A corridor uses the side that faces the other building. A line that runs right between two sides may use either.
 - Two corridors between the same two buildings, one each way, are the exception: the one back may use the side right next to the first one. So one depot can still serve a Grinder's whole loop (D32). That side must be free (D60).
-- Turning a building is free and happens at once. Turning is refused if a corridor would end on a wrong side. The refusal names that corridor. A move that would break a corridor is refused, too (D48).
+- Turning a building is free and happens at once. Since D61 it is never refused because of a corridor. A move that would break a corridor is refused, too (D48).
 - "Link to…" marks only what a right side faces. A refusal names the side and says to rotate.
 - Extractors and Pumps only give, and Waste Processors and Wetlands only take. All their sides are alike, so they do not turn. Neither does storage (D35).
 - A copied block keeps how its buildings are turned, but not the forced sides of storage.
@@ -314,7 +314,7 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 - Never by itself, though the player may link it: storage to storage, and waste into storage. Waste goes only to buildings that clear it.
 - An Exploration Depot takes only from a Grinder by itself, because goods there turn into EU for good. Storage and Extractors do not feed it unless the player links them (Marcin, 2026-12-30).
 - A Salvage Extractor gets one corridor out at most, to a building that uses Scrap before storage. One that already gives somewhere is left alone (D37).
-- It happens only when a building is placed. Moving, turning or unlinking never adds a corridor.
+- It happens only when a building is placed. Moving or unlinking never adds a corridor. Turning does since D61.
 
 ### D37. An Extractor gives to one building
 
@@ -371,7 +371,7 @@ Marcin decided this on 2026-12-30. It takes the price off every corridor, and re
 
 - IN and OUT bays are a part of every building. Linking, upgrading a corridor and moving a building cost nothing, at any length. Nothing comes back for a corridor either, so Unlink only stops a flow.
 - **Two buildings side by side** link at once and without the robot, as soon as both stand. A link to a building that is still on order opens in the tick that it is finished. One that counts on an earlier move waits for that.
-- A link still exists only where auto-connect or the player makes it. Two buildings never start trading by themselves, and an unlinked pair stays unlinked.
+- A link still exists only where auto-connect or the player makes it. Two buildings never start trading by themselves, and an unlinked pair stays unlinked, also when one of the two is turned (D61).
 - **Longer corridors** are pieces that the robot lays (D42). Laying, upgrades and moves follow the rules for claimed land (D39). Buildings side by side need no way for the robot.
 - Everything else about corridors stays: sides and rotation (D33), Auto, Force IN and Force OUT (D35), one good per yard (D23), empty-only moves of a depot (D32), one way, one OUT per Extractor (D37), nothing built on a corridor (D24), and water and unexplored land (D34).
 - In an older save, what was paid for corridors, and for ordered links, upgrades and moves, goes back to storage once, when it is loaded. Those jobs stay in the queue.
@@ -413,7 +413,7 @@ Step 1 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule. T
 - **The build bar** lists every building with its key and price. A building picked there follows the mouse as a ghost and turns by itself to get the most corridors, until the player turns it. A click builds it, and the ghost stays for the next one.
 - A building opened from a hex works as before: its ghost stays put. A click on the ghost builds it, one elsewhere takes it there.
 - Keys: 1 to 9, 0, -, = and [ pick a building, T opens research (D53), R and Shift+R rotate, Esc or right click goes back, C claims, I opens the robot (D50), WASD or arrows move the map, Q and E zoom. The middle button drags the map too.
-- R turns the ghost, or else the building or piece under the mouse. It passes over rotations that a corridor rules out, like the button.
+- R turns the ghost, or else the piece under the mouse. For a building it shows the turn first (D61).
 - Hover and ghosts of buildings are drawn on a canvas above the map, so moving them never redraws it.
 
 ### D45. Where construction gets its goods, and gathering by hand
@@ -629,9 +629,22 @@ Marcin asked for it on 2026-12-31: players should route several machines into fe
 - **It takes Waste on all six sides**, so up to six corridors reach it. Its panel says how many Grinders it keeps up with, and how much comes in.
 - With less Waste than it could clear, it counts as running, not as short of input, so the Blockers lens leaves it alone (Claude).
 - Buildings side by side still join by themselves. Nothing forbids a processor beside each Grinder. It is only not worth its Power any more.
-- **A side of a Grinder or Recycler serves one neighbour.** Before, a corridor that leaned on the side next to its own (D33) could end up on the same side as the corridor to another neighbour. Such an order is refused now, and so is a turn. The refusal names the corridor that has the side. Goods and Waste to the same neighbour may share one. What older games have stays.
+- **A side of a Grinder or Recycler serves one neighbour.** Before, a corridor that leaned on the side next to its own (D33) could end up on the same side as the corridor to another neighbour. Such an order is refused now, and a turn drops the newer of the two (D61). The refusal names the corridor that has the side. Goods and Waste to the same neighbour may share one. What older games have stays.
 - Storage picks free sides first, so corridors share a side there only if none beside it is left (Claude).
 - The times in D51 and D53 were measured before this and before D58. They have to be measured again.
+
+### D61. Turning a building sorts out its corridors
+
+Marcin asked for it on 2026-12-31. It replaces the refusal of D33 for turning only. Moving a building and forcing a side of storage are still refused (D48, D35). Points marked (Claude) are Claude's readings.
+
+- **A turn is never refused because of a corridor.** What still fits stays as it is, with its tier. What does not fit is dropped, also a link that is only ordered. Of two corridors that would share a side, the older one stays (Claude).
+- **Then each neighbour without a corridor gets one if it fits**, by the rules for a new building (D36). So storage and Exploration Depots keep their limits, and an Extractor still gives to one building. A corridor that comes back is new and starts at the basic tier.
+- **A pair that the player unlinked stays apart** until the player links it again (D41). The game remembers these pairs (`unlinked`, save version 25) (Claude).
+- A line of pieces comes apart when the building at its end is turned away. The pieces stay where they are, and the line joins again when a side fits.
+- **The turn shows first** (Claude): R or the button Rotate shows the building turned, with a cross on each side that loses its corridor and a plus on each that gets one. The panel names them. R goes on, a click on the building does it, Esc or a click elsewhere leaves it. The tooltip says what the next turn would do.
+- **Arrows on the map follow the corridors that are there**, for buildings that turn and for storage: large with a bright rim where goods flow, filled where a corridor has nothing to move, an outline where a corridor could still join, and none where a neighbour or a piece is in the way.
+- **Pictures turn with the building**, moving parts too, and so do shapes. The light and shadows of the picture turn along (Claude).
+- Arrows are on the layer of marks, which is painted again only where a corridor starts or stops to flow. Turned pictures are kept by file, size, rotation and tone, so moving the map only copies them.
 
 ## Rules and numbers
 

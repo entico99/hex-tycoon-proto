@@ -71,17 +71,31 @@ function neverAlone(from: Site, to: Site, channel: ChannelId): string | undefine
 export function autoConnect(start: SimState, build: BuildOrder): Connections {
   const added = addJob(start, build);
   if (typeof added === 'string') return { preview: null, reason: added, links: [], lines: [], skipped: [] };
-  let { state } = added;
   const { id } = added.job;
+  const { state, links, skipped } = joinNeighbors(added.state, id, build.staged === true);
+  return { preview: state, links, lines: linesAt(state, id, build.staged ? openJobs(state) : orderedJobs(state)), skipped };
+}
+
+/**
+ * The corridors that a building gets once it is turned: to each neighbour that it has none with,
+ * unless the player unlinked the two (D61).
+ */
+export const reconnect = (state: SimState, id: number): Pick<Connections, 'links' | 'skipped'> => joinNeighbors(state, id, false);
+
+/** Adds what fits between a building and those around it that it has no corridor with yet. */
+function joinNeighbors(state: SimState, id: number, staged: boolean): Pick<Connections, 'links' | 'skipped'> & { state: SimState } {
   const links: AutoLink[] = [];
   const skipped: SkippedNeighbor[] = [];
-  const jobsNow = () => (build.staged ? openJobs(state) : orderedJobs(state));
+  const jobsNow = () => (staged ? openJobs(state) : orderedJobs(state));
 
-  const siteIds = [...start.structures, ...jobsNow().filter((j) => j.type === 'build')].map((s) => s.id);
-  const sites = siteIds.map((n) => siteById(state, n, jobsNow())!);
-  const neighbors = DIRECTIONS.flatMap((d) => sites.find((s) => equals(s.hex, add(build.hex, d))) ?? []);
+  const { hex, kind } = siteById(state, id, jobsNow())!;
+  const linked = [...state.corridors, ...jobsNow().filter((j) => j.type === 'link')]
+    .flatMap(({ from, to }) => (from === id ? [to] : to === id ? [from] : []));
+  const siteIds = [...state.structures, ...jobsNow().filter((j) => j.type === 'build')].map((s) => s.id);
+  const sites = siteIds.filter((n) => n !== id && !linked.includes(n)).map((n) => siteById(state, n, jobsNow())!);
+  const neighbors = DIRECTIONS.flatMap((d) => sites.find((s) => equals(s.hex, add(hex, d))) ?? []);
   // With only one corridor to give, a building that uses the goods comes before one that keeps them.
-  if (structureDef(build.kind).singleOut) {
+  if (structureDef(kind).singleOut) {
     neighbors.sort((a, b) => Number(isStorage(a.kind)) - Number(isStorage(b.kind)));
   }
 
@@ -93,10 +107,10 @@ export function autoConnect(start: SimState, build: BuildOrder): Connections {
       const channels = new Set(sharedResources(from.kind, to.kind).map((r) => resourceDef(r).channel));
       return [...channels].some((channel) => {
         const order: LinkOrder = {
-          type: 'link', from: from.id, to: to.id, channel, ...(build.staged ? { staged: true } : {}),
+          type: 'link', from: from.id, to: to.id, channel, ...(staged ? { staged: true } : {}),
         };
         const goods = linkGoods(from, to, channel);
-        const blocker = neverAlone(from, to, channel) ?? otherGood(from, to, goods, jobs);
+        const blocker = (isUnlinked(from.id, to.id) ? 'You unlinked it. Link it yourself' : undefined) ?? neverAlone(from, to, channel) ?? otherGood(from, to, goods, jobs);
         const result = blocker ?? addJob(state, order);
         if (typeof result === 'string') {
           reason ??= result;
@@ -109,7 +123,11 @@ export function autoConnect(start: SimState, build: BuildOrder): Connections {
     });
     if (!isLinked) skipped.push({ neighbor: neighbor.id, reason: reason ?? 'They have no goods for each other' });
   }
-  return { preview: state, links, lines: linesAt(state, id, jobsNow()), skipped };
+  return { state, links, skipped };
+
+  function isUnlinked(from: number, to: number): boolean {
+    return state.unlinked.some((pair) => pair.includes(from) && pair.includes(to));
+  }
 
   /** A yard that will fill with another good would never let this corridor run. */
   function otherGood(from: Sited & Site, to: Sited & Site, goods: readonly ResourceId[], jobs: readonly Job[]) {

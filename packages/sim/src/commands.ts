@@ -1,12 +1,12 @@
 import { blockedByGoods, storesOneGood } from './accepts.ts';
 import type { Blueprint } from './blueprint.ts';
-import { autoConnect } from './connect.ts';
+import { autoConnect, reconnect } from './connect.ts';
 import { credit, isBank } from './economy.ts';
 import type { ChannelId } from './channels.ts';
 import { add, distance, equals, type Axial } from './hex.ts';
 import {
   blockedByReserve, blockedByWaste, cancelJob, checkLine, checkSides, isCovered, joinUp, linesOf, mendSources, moveToFront, openJobs, orderedJobs, payForJob,
-  priceReason, pruneJobs, quoteJob, siteById, sumQuotes, type Quote,
+  priceReason, pruneJobs, quoteJob, siteById, sumQuotes, turnTo, type Quote,
 } from './jobs.ts';
 import { hexAfter, oppositeSide, sideToward } from './lines.ts';
 import { addJob, checkAll, type JobOrder } from './orders.ts';
@@ -60,7 +60,7 @@ export type Command =
     }
   /** Takes pieces away, at once (D42). */
   | { readonly type: 'lift'; readonly pieces: readonly number[] }
-  /** Turns a building, at once and for free (D33). */
+  /** Turns a building, at once and for free. Corridors that do not fit then are dropped, and neighbours that do are linked (D61). */
   | { readonly type: 'rotate'; readonly structure: number; readonly facing: number }
   /** Forces a side of storage to IN or OUT, or gives it back to Auto with null (D35). */
   | { readonly type: 'side'; readonly structure: number; readonly side: number; readonly way: PortWay | null }
@@ -221,8 +221,8 @@ const HANDLERS: Handlers = {
     if (!canRotate(structure.kind)) return refuse('Turning it makes no difference');
     if (!Number.isInteger(facing) || facing < 0 || facing > 5) return refuse('There is no such rotation');
     if (structure.facing === facing) return refuse('It stands that way already');
-    const reason = checkSides(state, id, { facing });
-    return reason ? refuse(reason) : ok(change(state, structure, { facing }));
+    const turned = turnTo(state, id, facing);
+    return orderAll(turned, reconnect(turned, id).links.map(({ order: link }) => () => link));
   },
 
   side(state, { structure: id, side, way }) {
@@ -231,7 +231,7 @@ const HANDLERS: Handlers = {
     if (!isStorage(structure.kind) || structure.forced[side] === undefined) return refuse('It has no such side to set');
     if (structure.forced[side] === way) return refuse('It is set to that already');
     const forced = structure.forced.map((old, i) => (i === side ? way : old));
-    const reason = checkSides(state, id, { forced });
+    const reason = checkSides(state, id, forced);
     return reason ? refuse(reason) : ok(change(state, structure, { forced }));
   },
 
@@ -288,7 +288,12 @@ const HANDLERS: Handlers = {
     if (!corridor) return refuse('That corridor is gone');
     const corridors = state.corridors.filter((c) => c !== corridor);
     const pieces = state.pieces.filter((p) => !corridor.pieces.includes(p.id));
-    return ok(pruneJobs({ ...state, corridors, pieces }));
+    const { from, to } = corridor;
+    // As long as another corridor joins the two, they still belong together.
+    const isApart = corridor.pieces.length === 0
+      && !corridors.some((c) => [c.from, c.to].includes(from) && [c.from, c.to].includes(to));
+    const unlinked = isApart ? [...state.unlinked, [Math.min(from, to), Math.max(from, to)] as const] : state.unlinked;
+    return ok(pruneJobs({ ...state, corridors, pieces, unlinked }));
   },
 
   filter(state, { structure: id, resource, allow }) {
@@ -336,7 +341,7 @@ const HANDLERS: Handlers = {
     if (isYard(structure) && !structures.some(isYard)) return refuse('Keep at least one Storage Yard');
     const corridors = state.corridors.filter((c) => c.from !== id && c.to !== id);
     const refund = sumAmounts(structure.paid, structure.stock);
-    return ok(pruneJobs(credit({ ...state, structures, corridors }, refund)));
+    return ok(pruneJobs(credit({ ...state, structures, corridors, unlinked: state.unlinked.filter((pair) => !pair.includes(id)) }, refund)));
   },
 };
 

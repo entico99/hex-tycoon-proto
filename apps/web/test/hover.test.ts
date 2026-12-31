@@ -1,4 +1,4 @@
-import { applyCommand, buildingAt, tick, UNIT, type Command, type SimState } from '@hex/sim';
+import { applyCommand, tick, UNIT, type Command, type SimState } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { lit, opened } from '../../../packages/sim/test/helpers.ts';
 import { createHoverCache, describeHover } from '../src/hover.ts';
@@ -74,13 +74,16 @@ test('once the player turned the ghost, it keeps its rotation on the way', () =>
   expect(moveGhost(START, turned.mode, { q: -1, r: 0 }, false).facing).toBe(turned.mode.facing);
 });
 
-test('the rotate key turns the building under the mouse both ways, and leaves the rest alone', () => {
+test('the rotate key shows the building under the mouse turned, both ways and on from there, and leaves the rest alone', () => {
   const state = run(order(START, { type: 'build', kind: 'smelter', hex: HOME, facing: 0 }), 200);
   const facing = (way: 1 | -1) => {
     const turn = rotateAt(state, null, HOME, way);
-    return turn.type === 'command' ? buildingAt(order(state, turn.command), HOME)!.facing : undefined;
+    return turn.type === 'mode' && turn.mode.type === 'turn' ? turn.mode : undefined;
   };
-  expect([facing(1), facing(-1)]).toEqual([1, 5]);
+  expect([facing(1), facing(-1)]).toMatchObject([{ facing: 1 }, { facing: 5 }]);
+  // The mouse may be anywhere by then.
+  expect(rotateAt(state, facing(1)!, null, 1)).toMatchObject({ mode: { type: 'turn', facing: 2 } });
+  expect(describeHover(state, null, HOME).tooltip!.lines).toContain('R rotates it: 1 joins');
   expect(rotateAt(state, null, { q: -1, r: 0 }, 1)).toEqual({ type: 'none' });
 });
 

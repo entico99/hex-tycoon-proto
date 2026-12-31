@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, autoConnect, captureBlueprint, deserialize, serialize, bestRotation, buildingAt, DIRECTIONS, fixedSides, funds, portsOf, structureById, UNIT, wrongEnd,
+  applyCommand, autoConnect, captureBlueprint, deserialize, serialize, bestRotation, buildingAt, DIRECTIONS, fixedSides, funds, portsOf, portViews, reconnect, sharedSide, structureById, UNIT, wrongEnd,
 } from '../src/index.ts';
 import type { Axial, Command, PortWay, SimState, StructureKind } from '../src/index.ts';
 import { base, link, lit, ownAll, play, reasonFor, run, SEED, settle, turned, units, via } from './helpers.ts';
@@ -30,25 +30,103 @@ test('a corridor on a wrong side is refused by name, ordered or planned, and fit
   const order: Command = { type: 'link', from: 1, to: 2 };
   expect(reasonFor(s, order)).toBe('The North-west side of Grinder (0,0) is OUT. Rotate it first');
   expect(reasonFor(s, { ...order, staged: true })).toBe('The North-west side of Grinder (0,0) is OUT. Rotate it first');
-  play(play(s, rotate(2, 3)), order);
+  // Turned the right way, the two join by themselves (D61).
+  expect(play(s, rotate(2, 3)).corridors).toMatchObject([{ from: 1, to: 2 }]);
   // A line of pieces needs the very side that its last piece lies at, here the one to the north-east.
   const allowed = [0, 1, 2, 3, 4, 5].filter((f) => applyCommand(turned(s, 2, f), via(3, [{ q: 1, r: -1 }], HOME)).ok);
   expect(allowed).toEqual([0, 1, 5]);
 });
 
-test('turning a building is free and at once, and names the corridor that stops it', () => {
+// What a turn does to corridors (D61)
+
+const pairs = (s: SimState) => s.corridors.map((c) => [c.from, c.to, c.channel]);
+
+test('turning a building is free and at once, keeps what fits and drops what does not', () => {
   const s = settle(play(base(['yard', EAST, { scrap: 50 }], ['smelter', HOME]), { type: 'link', from: 1, to: 2 }));
-  expect(structureById(play(s, rotate(2, 5)), 2)!.facing).toBe(5);
-  expect(funds(play(s, rotate(2, 5)))).toEqual(funds(s));
-  expect(reasonFor(s, rotate(2, 1))).toBe('Storage Yard (1,0) → Grinder (0,0) would not fit its sides. Unlink it first');
+  const kept = play(s, rotate(2, 5));
+  expect(structureById(kept, 2)!.facing).toBe(5);
+  expect(funds(kept)).toEqual(funds(s));
+  expect(kept.corridors).toEqual(s.corridors);
+  const away = play(s, rotate(2, 1));
+  expect(structureById(away, 2)!.facing).toBe(1);
+  expect(away.corridors).toEqual([]);
+  // Back again, the two join by themselves.
+  expect(pairs(play(away, rotate(2, 0)))).toEqual(pairs(s));
   expect(reasonFor(s, rotate(2, 0))).toBe('It stands that way already');
   expect(reasonFor(s, rotate(2, 6))).toBe('There is no such rotation');
   expect(reasonFor(s, rotate(1, 1))).toBe('Turning it makes no difference');
-  play(play(s, { type: 'unlink', corridor: s.corridors[0]!.id }), rotate(2, 1));
-  // An ordered link counts too, while it waits for a move.
+});
+
+test('an ordered link that does not fit after a turn is dropped too', () => {
   const ordered = play(ownAll(base(['yard', { q: 2, r: 0 }, { scrap: 50 }], ['smelter', HOME])),
     { type: 'relocate', structure: 1, hex: EAST }, { type: 'link', from: 1, to: 2 });
-  expect(reasonFor(ordered, rotate(2, 1))).toBe('Storage Yard (1,0) → Grinder (0,0) would not fit its sides. Cancel that link first');
+  expect(play(ordered, rotate(2, 5)).jobs.map((j) => j.type)).toEqual(ordered.jobs.map((j) => j.type));
+  const turnedAway = play(ordered, rotate(2, 1));
+  expect([...turnedAway.jobs, turnedAway.bots[0]!.job].some((j) => j?.type === 'link')).toBe(false);
+});
+
+test('whatever way it is turned from and to, every corridor fits, no side serves two neighbours, and it is the same each time', () => {
+  for (let start = 0; start < 6; start++) {
+    const s = settle(play(crowd(), place('smelter', HOME, start)));
+    for (let facing = 0; facing < 6; facing++) {
+      if (facing === start) continue;
+      const after = play(s, rotate(7, facing));
+      expect(fits(after)).toBe(true);
+      expect(sharedSide(after, 7)).toBeUndefined();
+      expect(after).toEqual(play(s, rotate(7, facing)));
+      expect(after.jobs).toEqual(s.jobs);
+      for (const c of after.corridors.filter((x) => x.to === 7 || x.from === 7)) {
+        const { sides, byCorridor } = portsOf(after, 7);
+        const used = byCorridor.get(c.id)!;
+        expect(sides[used]).toBe(c.to === 7 ? 'in' : 'out');
+        expect(fixedSides(structureById(after, 7)!)[used]).toBe(sides[used]);
+      }
+      // What fits both ways is not touched, so it keeps its id and its tier.
+      for (const c of s.corridors) {
+        if (after.corridors.some((x) => x.from === c.from && x.to === c.to && x.channel === c.channel)) expect(after.corridors).toContainEqual(c);
+      }
+    }
+  }
+});
+
+test('turned half way round, a depot that fed the Grinder takes its Components instead', () => {
+  const s = link(base(['hub', EAST, { scrap: 50 }], ['smelter', HOME]), 1, 2);
+  expect(pairs(play(s, rotate(2, 3)))).toEqual([[2, 1, 'solids']]);
+});
+
+test('a loop with one depot stays as long as both ways fit', () => {
+  const s = link(link(base(['hub', EAST, { scrap: 50 }], ['smelter', HOME]), 1, 2), 2, 1);
+  for (const facing of [1, 3, 4]) expect(play(s, rotate(2, facing)).corridors).toHaveLength(2);
+  for (const facing of [2, 5]) expect(play(s, rotate(2, facing)).corridors).toHaveLength(1);
+});
+
+test('a pair that the player unlinked stays apart in a turn, until the player links it again', () => {
+  const s = link(base(['yard', EAST, { scrap: 50 }], ['smelter', HOME]), 1, 2);
+  const cut = play(s, { type: 'unlink', corridor: s.corridors[0]!.id });
+  expect(cut.unlinked).toEqual([[1, 2]]);
+  expect(play(cut, rotate(2, 1), rotate(2, 0)).corridors).toEqual([]);
+  expect(reconnect(play(cut, rotate(2, 5)), 2).skipped).toEqual([{ neighbor: 1, reason: 'You unlinked it. Link it yourself' }]);
+  const again = play(cut, { type: 'link', from: 1, to: 2 });
+  expect(again.unlinked).toEqual([]);
+  expect(play(again, rotate(2, 1), rotate(2, 0)).corridors).toHaveLength(1);
+  // It is saved, and a building that goes takes it along.
+  expect(deserialize(serialize(cut, SEED)).state.unlinked).toEqual([[1, 2]]);
+  expect(play(cut, { type: 'remove', structure: 2 }).unlinked).toEqual([]);
+});
+
+test('sides tell what is on them, what could join, and where nothing can', () => {
+  // The yard for Components is in the way of an IN side, and the processor of an OUT side takes Waste.
+  const s = play(base(['yard', EAST, { scrap: 50 }], ['smelter', HOME], ['yard', NORTH_EAST, { metal: 5 }], ['processor', WEST]), { type: 'link', from: 1, to: 2 });
+  expect(portViews(s, 2)).toEqual([
+    { way: 'in', links: [s.corridors[0]!.id], isOpen: true },
+    { way: 'in', links: [], isOpen: false },
+    { way: 'in', links: [], isOpen: true },
+    { way: 'out', links: [], isOpen: true },
+    { way: 'out', links: [], isOpen: true },
+    { way: 'out', links: [], isOpen: true },
+  ]);
+  // Storage shows only the sides in use.
+  expect(portViews(s, 1).map((v) => v?.way ?? null)).toEqual([null, null, null, 'out', null, null]);
 });
 
 test('a move to a wrong side is refused, and one to a side that fits keeps the link', () => {

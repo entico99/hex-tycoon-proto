@@ -36,8 +36,8 @@ const stocked = (state: SimState, units: number): SimState => ({
   )),
 });
 
-/** A game without what version 24 notes about sources, to compare it with older saves. */
-const bare = (state: SimState) => ({ ...state, structures: state.structures.map((x) => ({ ...x, source: undefined })) });
+/** A game without what versions 24 and 25 note, sources and unlinked pairs, to compare it with older saves. */
+const bare = ({ unlinked: _, ...state }: SimState) => ({ ...state, structures: state.structures.map((x) => ({ ...x, source: undefined })) });
 
 /** Mid-step, with a corridor, an active job and most kinds of waiting ones, so every part of the state is in the save. */
 const busy = () =>
@@ -581,6 +581,15 @@ test('a version 20 save: the old waste research becomes Waste Relief, and upgrad
   expect(loaded([], (s) => (s.corridors[1].tier = 2)).techs).toEqual(['logistic-channel']);
   expect(loaded([], (s) => (s.jobs = before.jobs)).techs).toEqual(['logistic-channel']);
   expect(state.structures.some((x) => x.kind === 'studio')).toBe(false);
+});
+
+test('a version 24 save: no pair counts as unlinked yet (D61)', () => {
+  const save = JSON.parse(serialize(opened(7), 7));
+  const { unlinked, ...state } = save.state;
+  expect(unlinked).toEqual([]);
+  expect(loadGame(JSON.stringify({ ...save, version: 24, state })).state).toEqual(save.state);
+  const broken = JSON.stringify({ ...save, state: { ...state, unlinked: [[1, 99]] } });
+  expect(() => deserialize(broken)).toThrow(SaveError);
 });
 
 test('a version 21 save: what was bought stays known, EU and all, and the Studio starts to need Components', () => {
