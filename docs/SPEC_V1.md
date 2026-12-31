@@ -574,12 +574,13 @@ Marcin asked for this on 2026-12-31. It changes no game rule. Points marked (Cla
 
 - **The manifest** (`apps/web/src/art.ts`) names a picture for each building by tier and state, each shape of a channel by corridor tier, and each robot tier. What has no picture, or one that does not load, is drawn as a shape like before. Tiers of buildings, junctions and larger robots have places there, but do not exist in the game.
 - **States**: working, throttled, no power, waste jammed and paused. Until a state has a picture of its own, the base is toned: grey and dark without power, a little green with full waste. "Paused" is any machine that stands still for another reason, such as missing input or a full output (Claude).
-- **Pictures of buildings bring their own hex.** The sheets draw the machine on a hex with a flat top, and the map has the same hexes (D57).
+- **Pictures from the sheets bring their own hex**, vector ones do not. The sheets draw the machine on a hex with a flat top, and the map has the same hexes (D57).
 - **Channels** run through the middles of the sides. One picture for each shape is enough: the map turns it in steps of 60 degrees and draws the direction and the status on it.
 - **Motion**: the arm of the Extractor, the rollers of the Grinder, and a light that steps along corridors where goods flow. It shows from zoom 1 on, only on the screen, and stops while the map moves or if the system asks for less motion. A throttled machine moves at a third of the speed. The light shows a direction, never goods (guardrail 2).
 - **Overview**: below zoom 0.7 buildings stay simple shapes (Claude).
 - **Closest zoom**: the edge of a hex is 200 pixels long there, as Marcin asked on 2026-12-31. Pictures are 1024 pixels wide, enough for screens with double density. Names, numbers and badges stop growing at zoom 3, so that they do not cover the art (Claude).
 - **States stay shared**: one picture for each building, with the same tints, badges and lenses over all of them. No state needs a picture of its own.
+- **Vector art** (Marcin, 2026-12-31): pictures come as SVG for now, for exact geometry and tiles that link. The Salvage Extractor is the first. It has no ground of its own: the background is transparent, so that the machine can stand on any tile (Marcin). Its belt ends at the middle of the wall of its way out, and the collar lies over it. Import turned it so that the way out is south, took off the drawn arrow, and put the arm in groups of its own to move (Claude). The Grinder keeps its picture until it has a vector one.
 - **Lenses** mute every picture alike, so that their colours and the badges stand out. Badges, numbers and names are always above the art. The robot is above buildings, because pictures fill their hex (Claude).
 
 ### D57. Hexes with a flat top

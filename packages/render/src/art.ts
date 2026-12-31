@@ -14,7 +14,7 @@ export interface Motion {
   readonly box: readonly [number, number, number, number];
 }
 
-/** A square picture with a transparent background. That of a building brings the hex it stands on. */
+/** A square picture with a transparent background. That of a building may bring the hex it stands on. */
 export interface Sprite {
   readonly src: string;
   /** Its side on the map, in units of HEX_SIZE. A hex is 2 wide and 1.73 high. */

@@ -2,17 +2,22 @@ import type { ArtManifest, ChannelShape, Sprite } from '@hex/render';
 import type { ResourceId, StructureKind } from '@hex/sim';
 
 /**
- * Which file shows what. To add a picture, put a WebP or PNG with a transparent background in
+ * Which file shows what. To add a picture, put an SVG, WebP or PNG with a transparent background in
  * `public/art/` and name it here instead of a null. Everything that is null is drawn as a shape.
- * It should have about 1024 pixels for each side: at the closest zoom the edge of a hex is 200 pixels
- * long, and twice that on a screen with double density.
- * A picture of a building includes the hex it stands on, with a flat top like the hexes of the map (D57).
+ * An SVG needs a width and a height, and no ports or arrows. Others should have about 1024 pixels for
+ * each side: at the closest zoom the edge of a hex is 200 pixels long, and twice that on a screen with
+ * double density.
+ * A vector picture is only the machine, so that the tile of the map shows around it. The older pictures of
+ * buildings include the hex they stand on, with a flat top like the hexes of the map (D57).
  */
 
 const file = (name: string): string => `art/${name}.webp`;
+const vector = (name: string): string => `art/${name}.svg`;
 
 /** With this size the hex on both pictures is 0.97 of a hex on the map. It is exactly regular, so it fits however it is turned. */
 const PICTURE_SIZE = 1.964;
+/** Vector pictures are 250 wide. The tile they are drawn for has a radius of 116, and gets the same 0.97 of a hex on the map. */
+const VECTOR_SIZE = (0.97 * 250) / 116;
 
 /** No channel has a picture yet. A tier is one more of these. */
 const NO_CHANNEL: Readonly<Record<ChannelShape, Sprite | null>> = {
@@ -27,8 +32,8 @@ export const ART: ArtManifest = {
     extractor: {
       tiers: [{
         base: {
-          src: file('extractor'), size: PICTURE_SIZE,
-          motion: { src: file('extractor-arm'), frames: 8, ticks: 2, box: [792 / 1024, 259 / 1024, 186 / 1024, 336 / 1024] },
+          src: vector('extractor'), size: VECTOR_SIZE,
+          motion: { src: vector('extractor-arm'), frames: 8, ticks: 2, box: [90 / 250, 10 / 250, 80 / 250, 105 / 250] },
         },
         // A state gets a picture of its own like this: states: { no_power: { src: file('extractor-no-power'), size: PICTURE_SIZE } }
       }],
@@ -54,7 +59,7 @@ export const THUMBS: {
   readonly goods: Readonly<Partial<Record<ResourceId, string>>>;
   readonly robot: string | null;
 } = {
-  buildings: { extractor: file('extractor-thumb'), smelter: file('grinder-thumb') },
+  buildings: { extractor: vector('extractor-thumb'), smelter: file('grinder-thumb') },
   goods: { scrap: file('scrap-thumb'), metal: file('metal-thumb') },
   robot: null,
 };
