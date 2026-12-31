@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D55 on 2026-12-31. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D56 on 2026-12-31. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -563,6 +563,18 @@ Marcin asked for it on 2026-12-31 and approved the plan. Points marked (Claude) 
 - **Room for a job** still comes only from storage. The robot never puts goods into a machine or a depot by itself.
 - **After a cancel** the robot brings back what it carried for that job, to storage in reach that has room. This is an unload order in the queue, so the player can cancel it to keep the goods, and any new order may use them first (Claude). Without room they stay on the robot. This changes D50.
 - Refusals: "No claimed path", "The robot has no room for Scrap", "All Scrap here is set aside for orders", "No Scrap here", "Grinder has no Scrap to give", "It blocks Scrap. Allow it there first", "It takes nothing until it is moved". A load goes away with its building, and its goods go back to storage.
+
+### D56. Concept art on the map
+
+Marcin asked for this on 2026-12-31. It changes no game rule. Points marked (Claude) are Claude's readings.
+
+- **The manifest** (`apps/web/src/art.ts`) names a picture for each building by tier and state, each shape of a channel by corridor tier, and each robot tier. What has no picture, or one that does not load, is drawn as a shape like before. Tiers of buildings, junctions and larger robots have places there, but do not exist in the game.
+- **States**: working, throttled, no power, waste jammed and paused. Until a state has a picture of its own, the base is toned: grey and dark without power, a little green with full waste. "Paused" is any machine that stands still for another reason, such as missing input or a full output (Claude).
+- **Only the machine is cut out of a sheet** (Claude). The sheets show it on a hex with a flat top, and hexes on the map have a corner at the top, so the map draws the plate below it.
+- **Channels** run through the middles of the sides. One picture for each shape is enough: the map turns it in steps of 60 degrees and draws the direction and the status on it.
+- **Motion**: the arm of the Extractor, the rollers of the Grinder, and a light that steps along corridors where goods flow. It shows from zoom 1 on, only on the screen, and stops while the map moves or if the system asks for less motion. A throttled machine moves at a third of the speed. The light shows a direction, never goods (guardrail 2).
+- **Overview**: below zoom 0.7 buildings stay simple shapes (Claude).
+- **Lenses** mute every picture alike, so that their colours and the badges stand out. Badges, numbers and names are always above the art. The robot is above buildings, because pictures fill their hex (Claude).
 
 ## Rules and numbers
 

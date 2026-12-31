@@ -7,6 +7,7 @@ import {
 } from '@hex/sim';
 import { createHud, type TooltipView } from '@hex/ui';
 import { registerSW } from 'virtual:pwa-register';
+import { ART } from './art.ts';
 import { createAutoSave, restore, SAVE_KEY, startAutoSave, type Store } from './autosave.ts';
 import { createHoverCache } from './hover.ts';
 import { attachKeys } from './keys.ts';
@@ -61,7 +62,7 @@ const renderer = createRenderer(canvas, {
     addTime?.('map', map);
     addTime?.('overlay', overlay);
   },
-});
+}, { art: ART });
 
 const hud = createHud(hudRoot, {
   onSave() {

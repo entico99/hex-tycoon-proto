@@ -28,6 +28,8 @@ export interface PanelAction {
   /** Second line: the price, or why it is not possible now. */
   readonly detail?: string;
   readonly enabled: boolean;
+  /** Address of a picture. The label says the same. */
+  readonly icon?: string;
 }
 
 /** One hex-shaped slot. */
@@ -38,10 +40,14 @@ export interface PanelCell {
   readonly fill: number;
   /** A third line, for a part that is spoken for. */
   readonly note?: string;
+  /** Address of a picture. The label says the same. */
+  readonly icon?: string;
 }
 
 export interface PanelView {
   readonly title: string;
+  /** Address of a picture beside the title. */
+  readonly icon?: string;
   readonly cells: readonly PanelCell[];
   readonly lines: readonly string[];
   readonly actions: readonly PanelAction[];
@@ -68,6 +74,8 @@ export interface BuildItem {
   readonly enabled: boolean;
   /** It is being placed right now. */
   readonly active: boolean;
+  /** Address of a picture. The label says the same. */
+  readonly icon: string;
 }
 
 export interface LensItem {
@@ -126,6 +134,24 @@ const setText = (el: Element, text: string) => {
   if (el.textContent !== text) el.textContent = text;
 };
 
+/** A picture that says nothing that the text beside it does not. */
+const picture = (): HTMLImageElement => {
+  const el = document.createElement('img');
+  el.className = 'hud-icon';
+  el.alt = '';
+  el.draggable = false;
+  el.hidden = true;
+  return el;
+};
+
+const setPicture = (el: Element, src = '') => {
+  const image = el as HTMLImageElement;
+  if (image.getAttribute('src') === src || (!src && image.hidden)) return;
+  image.hidden = !src;
+  if (src) image.src = src;
+  else image.removeAttribute('src');
+};
+
 /** Reuses child elements by position, so that updates never disturb the rest of the page. */
 function setLines(parent: Element, tag: string, texts: readonly string[]) {
   while (parent.children.length > texts.length) parent.lastElementChild!.remove();
@@ -176,13 +202,14 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   legend.hidden = true;
 
   const title = element('h2', 'hud-title');
+  const titleIcon = picture();
   const cells = element('div', 'hud-cells');
   const lines = element('div', 'hud-lines');
   const buttons = element('div', 'hud-actions');
   const panel = element(
     'section',
     'hud-panel',
-    element('div', 'hud-panel-head', title, button('×', () => actions.onClosePanel(), 'Close')),
+    element('div', 'hud-panel-head', titleIcon, title, button('×', () => actions.onClosePanel(), 'Close')),
     cells,
     lines,
     buttons,
@@ -249,12 +276,13 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   function setCells(list: readonly PanelCell[]) {
     while (cells.children.length > list.length) cells.lastElementChild!.remove();
     cells.classList.toggle('hud-cells-large', list.length <= 4);
-    list.forEach(({ label, value, fill, note = '' }, i) => {
+    list.forEach(({ label, value, fill, note = '', icon }, i) => {
       const el = (cells.children[i] ??
-        cells.appendChild(element('div', 'hud-cell', element('span', ''), element('span', ''), element('span', 'hud-cell-note')))) as HTMLElement;
-      setText(el.children[0]!, label);
-      setText(el.children[1]!, value);
-      setText(el.children[2]!, note);
+        cells.appendChild(element('div', 'hud-cell', picture(), element('span', 'hud-cell-label'), element('span', ''), element('span', 'hud-cell-note')))) as HTMLElement;
+      setPicture(el.children[0]!, icon);
+      setText(el.children[1]!, label);
+      setText(el.children[2]!, value);
+      setText(el.children[3]!, note);
       const level = `${Math.round(fill * 100)}%`;
       if (el.style.getPropertyValue('--fill') !== level) el.style.setProperty('--fill', level);
     });
@@ -267,18 +295,20 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
       el.remove();
       byId.delete(id);
     }
-    list.forEach(({ id, label, detail = '', enabled }, i) => {
+    list.forEach(({ id, label, detail = '', enabled, icon }, i) => {
       let el = byId.get(id);
       if (!el) {
         el = button('', () => {
           if (el!.getAttribute('aria-disabled') !== 'true') actions.onAction(id);
         });
-        el.append(element('span', 'hud-label'), element('span', 'hud-detail'));
+        el.append(picture(), element('span', 'hud-label'), element('span', 'hud-detail'));
         byId.set(id, el);
       }
       if (buttons.children[i] !== el) buttons.insertBefore(el, buttons.children[i] ?? null);
-      setText(el.children[0]!, label);
-      setText(el.children[1]!, detail);
+      setPicture(el.children[0]!, icon);
+      el.classList.toggle('hud-card', icon !== undefined);
+      setText(el.children[1]!, label);
+      setText(el.children[2]!, detail);
       // Not `disabled`: the button stays focusable, so its reason can still be read out.
       if (el.getAttribute('aria-disabled') !== String(!enabled)) {
         el.setAttribute('aria-disabled', String(!enabled));
@@ -296,17 +326,18 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
       });
     },
     setBuildBar(items) {
-      for (const { id, key, label, detail, enabled, active } of items) {
+      for (const { id, key, label, detail, enabled, active, icon } of items) {
         let el = buildButtons.get(id);
         if (!el) {
           el = button('', () => actions.onPickBuilding(id));
-          el.append(element('kbd', ''), element('span', 'hud-label'), element('span', 'hud-detail'));
+          el.append(element('kbd', ''), picture(), element('span', 'hud-label'), element('span', 'hud-detail'));
           buildButtons.set(id, el);
           builds.append(el);
         }
         setText(el.children[0]!, key);
-        setText(el.children[1]!, label);
-        setText(el.children[2]!, detail);
+        setPicture(el.children[1]!, icon);
+        setText(el.children[2]!, label);
+        setText(el.children[3]!, detail);
         // The bar cuts long texts off.
         if (el.title !== `${label}: ${detail}`) el.title = `${label}: ${detail}`;
         if (el.getAttribute('aria-disabled') !== String(!enabled)) el.setAttribute('aria-disabled', String(!enabled));
@@ -364,6 +395,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
       if (title.textContent !== view.title) panel.scrollTop = 0;
       panel.classList.toggle('hud-buttons-first', view.buttonsFirst === true);
       setText(title, view.title);
+      setPicture(titleIcon, view.icon);
       setCells(view.cells);
       setLines(lines, 'p', view.lines);
       setActions(view.actions);
