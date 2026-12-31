@@ -1,7 +1,7 @@
 import {
   absorptionAt, addJob, applyCommand, autoConnect, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, BACKPACK_SLOTS, HAND_GRIND, isHaulGround, ORIGIN, packBeside, slotsTaken, ECOLOGY, ecologyAt, entries,
   distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
-  amountOf, homeFor, lacksRoom, leftOutNote, nextJob, packSlots, reliefFor, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
+  amountOf, gives, homeFor, loadAmount, reservedAt, lacksRoom, leftOutNote, nextJob, packSlots, reliefFor, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
   isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   canResearch, RESEARCH, researchProgress, workDef, type TechId,
   stacksOf, stageOf, sumAmounts, type Stack, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
@@ -330,7 +330,7 @@ class Actions {
     const job = result.state.jobs.find((j) => j.id === this.state.nextId)!;
     const quote = quoteJob(this.state, job, this.planning ? openJobs(this.state) : undefined);
     // The work is nothing beside the walk, which no button counts.
-    if (job.type === 'unload') return this.add(label, intent, true, 'The robot walks there');
+    if (job.type === 'unload' || job.type === 'load') return this.add(label, intent, true, `The robot walks there${effect}`);
     const { eu, pays } = quote;
     const cost = eu === null ? price(pays) : `${eu} EU`;
     const trips = tripsFor(scaleAmounts(pays, UNIT));
@@ -356,7 +356,7 @@ export const structureName = (state: SimState, id: number): string => {
 
 const JOB_LABEL: Readonly<Record<Job['type'], string>> = {
   scout: 'Scout', signal: 'Re-scan', claim: 'Claim', build: 'Build', relocate: 'Move',
-  gather: 'Gather by hand', grind: 'Grind by hand', unload: 'Unload', link: 'Link', lay: 'Lay corridor piece', upgrade: 'Upgrade', retool: 'Better tools',
+  gather: 'Gather by hand', grind: 'Grind by hand', load: 'Load', unload: 'Unload', link: 'Link', lay: 'Lay corridor piece', upgrade: 'Upgrade', retool: 'Better tools',
 };
 
 export function jobLabel(state: SimState, job: Job): string {
@@ -371,7 +371,8 @@ export function jobLabel(state: SimState, job: Job): string {
       const tier = CORRIDOR_TIERS[corridor.tier + 1]!.label;
       return `${tier} ${structureName(state, corridor.from)} → ${structureName(state, corridor.to)}`;
     }
-    case 'unload': return `${name} ${resourceDef(job.resource).label} into ${structureName(state, job.structure)}`;
+    case 'load': return `${name} ${goodsList(job.paid) || resourceDef(job.resource).label} from ${structureName(state, job.structure)}`;
+    case 'unload': return `${name} ${job.amount === null ? '' : `${amountOf(job.amount)} `}${resourceDef(job.resource).label} into ${structureName(state, job.structure)}`;
     case 'retool': return name;
     default: return `${name} ${at(job.hex)}`;
   }
@@ -618,7 +619,7 @@ function describeRobot(state: SimState, actions: Actions): string[] {
     ...reserved.slice(0, RESERVED_SHOWN),
     ...(reserved.length > RESERVED_SHOWN ? [`and ${reserved.length - RESERVED_SHOWN} more. See Jobs.`] : []),
     `A slot holds ${sizes.join(' or ')}.`,
-    'Goods stay on the robot until an order uses them, you unload them, or a job needs the room.',
+    'Goods stay on the robot until an order uses them, you unload them, or a job needs the room. Load and unload from the panel of a building.',
   ];
 }
 
@@ -639,7 +640,7 @@ export function jobStatus(state: SimState, job: Job): string {
 const offerCancel = (state: SimState, job: Job, actions: Actions) =>
   actions.command(
     `Cancel: ${jobLabel(state, job)}`, { type: 'cancel', job: job.id },
-    entries(job.paid).length > 0 || job.paidEu > 0 ? 'Full refund' : 'Nothing was paid',
+    job.type === 'load' ? 'The goods stay there' : job.type === 'unload' ? 'The goods stay on the robot' : entries(job.paid).length > 0 || job.paidEu > 0 ? 'Full refund' : 'Nothing was paid',
   );
 
 /** Buttons shown for the job list. A longer plan is summed up, so the panel stays quick. */
@@ -857,15 +858,32 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
     lines.push(`To remove it, empty it first: ${left}${when}.`);
   }
   offerPickup(state, kind, actions, 'Allow build pickup');
-  if (isStorage(kind)) {
-    for (const [resource, held] of freeCargo(state)) actions.order(unloadLabel(resource, held, 'here'), { type: 'unload', structure: id, resource });
-  }
+  offerCargo(state, structure, actions);
   const held = blockedMove(state, structure);
   const relocate: Intent = { type: 'mode', mode: { type: 'relocate', structure: id } };
   actions.add(`Move ${def.label}`, relocate, !held, held ?? (state.corridors.some((c) => c.from === id || c.to === id)
     ? 'Only to where its corridors still fit. Unlink it to go further' : 'Takes its goods along'));
   actions.command(`Remove ${def.label}`, { type: 'remove', structure: id }, 'Full refund');
   return lines;
+}
+
+/** Buttons to take goods from a building onto the robot, and to put down what it holds (D50, D55). */
+function offerCargo(state: SimState, { id, kind, stock }: Structure, actions: Actions) {
+  const { slots, convertsToEu } = structureDef(kind);
+  const reserved = reservedAt(orderedJobs(state), id);
+  for (const { id: resource, label, channel } of RESOURCES) {
+    if (channel !== 'solids' || !gives(kind, resource)) continue;
+    // Storage lists only what lies there, a machine always what it makes.
+    if (isStorage(kind) && !stock[resource] && !reserved[resource]) continue;
+    const amount = loadAmount(state, id, resource);
+    actions.order(`Load ${amount > 0 ? `${amountOf(amount)} ` : ''}${label}`, { type: 'load', structure: id, resource },
+      amount < stock[resource]! ? '. No room for more' : '');
+  }
+  for (const [resource, held] of freeCargo(state)) {
+    if (!isStorage(kind) && !slots.some((s) => s.accepts && s.resource === resource)) continue;
+    actions.order(unloadLabel(resource, held, 'here'), { type: 'unload', structure: id, resource },
+      convertsToEu ? '. It becomes EU at once' : isStorage(kind) ? '' : '. What does not fit stays on the robot');
+  }
 }
 
 /** Beside a hub there can be a corridor for goods and one for waste, so the one for waste says so. */

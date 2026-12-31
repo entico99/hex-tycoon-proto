@@ -18,7 +18,7 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 22;
+export const SAVE_VERSION = 23;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -501,6 +501,21 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // An order to unload can have an amount, and there are orders to load (D55).
+  22: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['jobs'], isObject) || !isListOf(state['bots'], isObject)) throw new SaveError(DAMAGED);
+    const whole = (job: Json) => (job['type'] === 'unload' ? { ...job, amount: null } : job);
+    return {
+      ...save,
+      state: {
+        ...state,
+        jobs: state['jobs'].map(whole),
+        bots: state['bots'].map((b) => (isObject(b['job']) ? { ...b, job: whole(b['job']) } : b)),
+      },
+    };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -632,7 +647,8 @@ const JOB_FIELDS: Readonly<
   lay: ({ hex, in: takes, out, channel }, is) => is.hex(hex) && isBend(takes, out) && isChannel(channel),
   relocate: (job, is) => is.hex(job['hex']) && is.structure(job['structure']),
   link: ({ from, to, channel }, is) => is.site(from) && is.site(to) && isChannel(channel),
-  unload: (job, is) => is.structure(job['structure']) && isResourceId(job['resource']),
+  load: (job, is) => is.structure(job['structure']) && isResourceId(job['resource']),
+  unload: ({ structure, resource, amount }, is) => is.structure(structure) && isResourceId(resource) && (amount === null || isCount(amount)),
   upgrade: (job, is) => is.corridor(job['corridor']),
   retool: () => true,
 };

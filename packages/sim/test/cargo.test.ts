@@ -48,7 +48,7 @@ test('an order to unload brings one good to the storage it names, and leaves the
 test('unloading is refused with the reason, and what does not fit stays on the robot', () => {
   const s = holding(base(['yard', YARD, { scrap: 190 }], ['smelter', WEST], ['hub', NEAR]), { scrap: 30, metal: 5 });
   expect(reasonFor(s, unload(1, 'metal'))).toBe('This yard stores only Scrap');
-  expect(reasonFor(s, unload(2, 'scrap'))).toBe('Only storage takes goods from the robot');
+  expect(reasonFor(s, unload(2, 'metal'))).toBe('Grinder takes no Components');
   expect(reasonFor(s, unload(9, 'scrap'))).toBe('That structure is gone');
   expect(reasonFor(holding(s, {}), unload(1, 'scrap'))).toBe('The robot holds no free Scrap');
   expect(reasonFor(play(s, { type: 'relocate', structure: 3, hex: HOME }), unload(3, 'scrap'))).toBe('It has to stay empty until it is moved');
