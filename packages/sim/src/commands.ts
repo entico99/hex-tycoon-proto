@@ -6,7 +6,7 @@ import type { ChannelId } from './channels.ts';
 import { add, distance, equals, type Axial } from './hex.ts';
 import {
   blockedByReserve, blockedByWaste, cancelJob, cargoBetween, checkLine, checkSides, corridorName, cutByTurn, isCovered, joinUp, linesOf, mendSources, moveToFront, openJobs, orderedJobs, payForJob,
-  priceReason, pruneJobs, quoteJob, siteById, sumQuotes, turnTo, type Quote,
+  priceReason, pruneJobs, quoteJob, siteById, sumQuotes, turnTo, UNPAID, walkTo, type Quote,
 } from './jobs.ts';
 import { bendReason, hasBothEnds, hexAfter, oppositeSide, pieceAt, sideToward } from './lines.ts';
 import { addJob, checkAll, type JobOrder } from './orders.ts';
@@ -22,6 +22,8 @@ import { structureById } from './world.ts';
 /** Everything a player can do. Commands run between ticks. */
 export type Command =
   | JobOrder
+  /** Sends the robot to a hex, before anything else and never as part of a plan (D65). */
+  | { readonly type: 'walk'; readonly hex: Axial }
   /** Orders a whole layout around a hex, or nothing if any part does not fit. */
   | {
       readonly type: 'stamp';
@@ -150,6 +152,11 @@ const HANDLERS: Handlers = {
   lay: order,
   upgrade: order,
   retool: order,
+
+  walk(state, { hex }) {
+    const reason = checkAll(state, { ...UNPAID, id: state.nextId, type: 'walk', staged: false, hex }, []);
+    return reason ? refuse(reason) : ok(walkTo(state, hex));
+  },
 
   stamp(state, { blueprint, hex, staged = false }) {
     if (blueprint.structures.length + blueprint.pieces.length === 0) return refuse('The blueprint is empty');

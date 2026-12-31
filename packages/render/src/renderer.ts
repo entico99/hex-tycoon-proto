@@ -55,7 +55,7 @@ export interface Theme {
   readonly ecology: { readonly good: string; readonly neutral: string; readonly bad: string };
   /** Sides that take in, and that give out. */
   readonly port: Readonly<Record<PortWay, string>>;
-  /** A rail that leads out of a building, its ties and its gates, in the colours of the vector pictures (D65). */
+  /** A rail that leads out of a building, its ties and its gates, in the colours of the vector pictures (D66). */
   readonly rail: { readonly bed: string; readonly tie: string; readonly gate: Readonly<Record<PortWay, string>> };
   /** Goods on their way, where a mite would be too small. */
   readonly goods: Readonly<Record<ResourceId, string>>;
@@ -262,7 +262,7 @@ export interface MapEvents {
   /** The hex under the mouse, and where the mouse is on the canvas, at most once per frame. Null once it left or drags the map. */
   onHover(hex: Axial | null, at: Point): void;
   /** Right click. */
-  onCancel(): void;
+  onRightClick(hex: Axial): void;
   /** A drag with the left button of a mouse begins on this hex. True takes it, so that the map stays where it is. */
   onGrab(hex: Axial): boolean;
   /** The hex under the mouse during a drag that was taken. */
@@ -1113,7 +1113,7 @@ export function createRenderer(
     ctx.stroke();
   }
 
-  /** The light of a rail where goods flow, or the green of a link that a turn makes or keeps. A rail at rest has none (D65). */
+  /** The light of a rail where goods flow, or the green of a link that a turn makes or keeps. A rail at rest has none (D66). */
   function drawBay(way: PortWay, cue: Cue | undefined) {
     const alpha = ctx.globalAlpha;
     ctx.fillStyle = ctx.strokeStyle = cue === 'joins' ? theme.cue.joins : theme.port[way];
@@ -1187,7 +1187,7 @@ export function createRenderer(
 
   /**
    * What the walls of a building tell: light on the rails where goods flow, and what a turn does (D61, D62,
-   * D65). A rail at rest stays as its picture shows it. A side that the player forced has a bar.
+   * D66). A rail at rest stays as its picture shows it. A side that the player forced has a bar.
    */
   function drawPorts(
     views: readonly (PortView | null)[], live: ReadonlyMap<number, unknown>, forced: Sides, center: Point, detail: boolean,
@@ -1966,9 +1966,9 @@ export function createRenderer(
       if (point) invalidate();
       else if (last) events.onHover(null, last);
     },
-    onCancel() {
+    onRightClick(point) {
       reportHover();
-      events.onCancel();
+      events.onRightClick(hexUnder(point));
     },
     onGrab(point) {
       reportHover();

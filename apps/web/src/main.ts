@@ -3,7 +3,7 @@ import './style.css';
 import { createRenderer, type Lens } from '@hex/render';
 import {
   applyCommand, createInitialState, FIXED_STEP_MS, loadGame, SaveError, serialize, siteById,
-  driftOf, equals, openJobs, ORIGIN, tick, type Axial, type Command, type StructureKind,
+  driftOf, equals, isAtWork, openJobs, ORIGIN, tick, type Axial, type Command, type StructureKind,
 } from '@hex/sim';
 import { createHud, type TooltipView } from '@hex/ui';
 import { registerSW } from 'virtual:pwa-register';
@@ -57,7 +57,7 @@ if (import.meta.env.DEV || new URLSearchParams(location.search).has('perf')) {
 }
 
 const renderer = createRenderer(canvas, {
-  onTap, onHover, onCancel: goBack, onGrab, onDrag, onDrop,
+  onTap, onHover, onRightClick, onGrab, onDrag, onDrop,
   onFrame({ map, overlay }) {
     addTime?.('map', map);
     addTime?.('overlay', overlay);
@@ -265,6 +265,14 @@ function run(command: Command): boolean {
   if (result.ok) state = result.state;
   else hud.notify(result.reason);
   return result.ok;
+}
+
+/** Leaves what is being placed or drawn. With nothing to leave, it sends the robot there (D65). */
+function onRightClick(hex: Axial) {
+  if (focus.mode || route) return goBack();
+  const isBusy = isAtWork(state, state.bots[0]!) && state.bots[0]!.job!.type !== 'walk';
+  if (run({ type: 'walk', hex }) && isBusy) hud.notify('The robot finishes its work here first, then walks there');
+  refresh();
 }
 
 function onTap(hex: Axial) {
