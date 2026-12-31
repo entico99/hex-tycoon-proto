@@ -78,6 +78,8 @@ export interface StructureDef {
    * A hub (D32): all its goods share this many slots, one stack each. It moves only while it is empty.
    */
   readonly storageSlots?: number;
+  /** A Junction: goods only pass through it, so corridors can join and split there. It goes on top of a laid piece (D63). */
+  readonly relay?: boolean;
   /** Whatever arrives becomes EU in the same tick (D22). It never holds goods. */
   readonly convertsToEu?: boolean;
   /** A Studio: it uses up Components for the technology that the player picked, and only for that (D54). */
@@ -88,6 +90,9 @@ export interface StructureDef {
 export const WASTE_ABSORPTION = 100;
 
 const HUB_SLOTS = 6;
+
+/** What a Junction holds of a good on its way: enough for three full Trunks at a tick of 250 ms. */
+const JUNCTION_ROOM = 20;
 
 /** As many as a backpack has (D48). It still keeps to one good. */
 export const YARD_SLOTS = 4;
@@ -290,6 +295,18 @@ export const STRUCTURES = [
     taps: 'seam',
     // `makes` is for one in an older save, which stands on no seam.
     power: { makes: 2000, range: 2 },
+  },
+  {
+    // Has no numbers of its own: what goes through is up to the corridors on it (D63).
+    id: 'junction',
+    label: 'Junction',
+    cost: { metal: 2 },
+    buildTicks: 10,
+    tech: 'logistic-channel',
+    slots: RESOURCES.map(({ id, channel }) => ({
+      resource: id, capacity: JUNCTION_ROOM, accepts: true, offers: true, blocksRemoval: channel === 'waste',
+    })),
+    relay: true,
   },
 ] as const satisfies readonly StructureDef[];
 

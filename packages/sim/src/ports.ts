@@ -36,8 +36,11 @@ export const isStorage = (kind: StructureKind): boolean => structureDef(kind).ba
 /** Whether turning a building makes a difference: its sides are not all alike. */
 export const canRotate = (kind: StructureKind): boolean => structureDef(kind).sides !== undefined;
 
+/** A Junction, where corridors join and split (D63). */
+export const isRelay = (kind: StructureKind): boolean => structureDef(kind).relay === true;
+
 /** Whether it has sides worth showing. */
-export const hasPorts = (kind: StructureKind): boolean => isStorage(kind) || canRotate(kind);
+export const hasPorts = (kind: StructureKind): boolean => isStorage(kind) || isRelay(kind) || canRotate(kind);
 
 /** What the sides of a building are fixed to, by its kind and rotation or by the player. */
 export function fixedSides({ kind, facing, forced }: Pick<Sited, 'kind' | 'facing' | 'forced'>): FixedSides {

@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57, D61 and D62 on 2026-12-31. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D63 on 2026-12-31. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -382,7 +382,7 @@ Marcin decided this on 2026-12-30: "longer corridors are placed on hex grid like
 
 - A **piece** takes one hex. It has one IN side, one OUT side and one channel. OUT can lie at any of the five other sides: straight, or a wide or sharp bend to the left or right. Nothing else can stand on its hex, and no two pieces share one.
 - Pieces hand on to each other where OUT meets IN on the same channel. A **line** that starts at the OUT side of a building and ends at the IN side of another is a corridor, and goods flow. It joins by itself, without an order, as soon as the last part stands. Each end uses exactly the side that its piece touches.
-- A line that is open carries nothing and holds nothing. The map rings its open ends, and the panel names the hex and the side. A line never splits or merges.
+- A line that is open carries nothing and holds nothing. The map rings its open ends, and the panel names the hex and the side. A line never splits or merges, except at a Junction (D63).
 - A line has the tier of its slowest piece. An upgrade lifts every piece of the line that is behind, in one job.
 - A piece is free. The robot lays it, over claimed land (D39), on claimed land that is not water. So each piece is a job, at the ticks of one hex.
 - **Laying:** "Link to…" marks the hexes around the building. Tap a building side by side to link at once, or tap free hexes one by one, then a building to finish. Tapping a piece that is drawn takes it back, with all after it. A line can also stay open and go on later. A single piece is in the build list.
@@ -390,7 +390,7 @@ Marcin decided this on 2026-12-30: "longer corridors are placed on hex grid like
 - Moving a building leaves pieces where they lie. A move that would break a line is refused (D48), and lines at the new place can join it.
 - A copied block takes its pieces along.
 - **Older saves:** each long corridor becomes a line of pieces on the shortest free way over claimed land, the oldest first. It keeps its tier. Where there is no way it is cut, and both buildings say so. A long link that was only ordered is dropped with the same warning.
-- Later, from research (Parking Lot): pieces with 2 IN and 1 OUT, 1 IN and 2 OUT, 3 IN and 1 OUT, and bridges.
+- Later, from research (Parking Lot): bridges. Joining and splitting are the Junction (D63).
 - `lines.ts` holds the shapes and follows lines. Corridors are worked out from where pieces lie (`joinUp` in `jobs.ts`), after every command and finished job.
 
 ### D43. Building needs no power, and a Crystal Focus needs no ring
@@ -668,6 +668,22 @@ Marcin's prompt of 2026-12-31, with two hulls and a sheet of ports. It goes furt
 - A building with a waste jam says whether nothing takes its waste away or its corridor is too slow, and names a corridor that is not finished.
 - An older save turns each Grinder and Extractor so that its corridors keep their sides.
 
+### D63. Junctions join and split corridors
+
+Marcin, 2026-12-31: corridors that join and split are "a feature that will be enabled by a research". It answers TBD 1. Marcin did not name the research or the rule for splitting, so the points marked (Claude) are Claude's choices.
+
+- The **Junction** takes one hex. Any of its six sides takes in or gives out, as the corridors on it ask, so one building joins, splits, or does both (Claude). Pieces keep one IN and one OUT (D42).
+- It needs the **Logistic Channel** research, costs 2 Components and needs no power (Claude).
+- **Even shares** (Claude): what comes in is split evenly over the corridors that lead on. What one cannot take goes to the others. Corridors that come in share an exit that is too small evenly, too. That is the rule of D6 for buildings.
+- It has no speed of its own. The tiers of its corridors are the limit. It holds up to 20 of a good on its way, enough for three full Trunks.
+- **One kind of cargo**: its first corridor decides between Solids, Water and Waste. A line laid for another kind takes that when it joins, if its building gives it. Else it is refused, with the reason (Claude).
+- **It goes on a laid piece** and takes its place, and nothing else does (Q2-B). The corridor runs until the Junction stands, then goes to it and on from it. If a building stands right beside, the bays touch. A move onto a piece is still refused.
+- An Extractor still gives to one corridor only (D37), and that one can split at a Junction.
+- Storage keeps its reserve from an Exploration Depot behind a Junction, too.
+- Beside storage or another Junction it joins nothing by itself, because goods could go either way.
+- Waste in it has to leave before it can be removed (D14). Without a corridor out it fills up and holds back what comes in, and the panel says so.
+- Saves do not change shape.
+
 ## Rules and numbers
 
 All numbers are placeholders for balancing. They live in `structures.ts`, `ecology.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
@@ -707,7 +723,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 |---|---|---|
 | Lay a piece, or upgrade a corridor. A link between buildings side by side takes no time | 4 per piece | 50% |
 | Move a building | Its build time | 50% |
-| Build | Extractor 20, Grinder 40, yard 30, processor 30, depot 40, focus 40, pylon 20, pump 30, recycler 40, wetland 40 | 100% |
+| Build | Extractor 20, Grinder 40, yard 30, processor 30, depot 40, focus 40, pylon 20, pump 30, recycler 40, wetland 40, junction 10 | 100% |
 | Scout | 5 | 100% |
 | Gather by hand: 20 Scrap | 200, whatever the tools | 100% |
 | Grind by hand: 20 Scrap into 5 Components (D48) | 100, whatever the tools | 100% |
@@ -741,19 +757,14 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 
 New ones go here, marked TBD, with two options and a recommendation. The option that is built stays until Marcin decides.
 
-**TBD 1. Can corridors join on the way?** Today each Grinder needs a line of its own to the processor.
-
-- A) A Junction piece with up to 3 IN and 1 OUT. Several Grinders share one line and one side of the processor. It comes with the Logistic Channel research. *(Claude recommends)*
-- B) No joining. Each machine keeps its own line, and the six sides of the processor are the limit.
-
-B is what is built.
+None at the moment.
 
 ## Parked for v2 and Phase 3
 
 Marcin's direction from 2026-12-29. None of it is built, and none of it changes a Phase 1 rule. Where it differs from D1, D5 or D7, those stay in force until Marcin replaces them.
 
 - **Hex belts and ports**: pieces with one way in and one way out are built (D42).
-  - Routing parts from research: mergers, splitters, sorters, later logic gates.
+  - Routing parts from research: sorters, later logic gates.
   - Easy rotation, and blueprints to copy and paste.
 - **Grinders with several inputs**: ore plus coal or another fuel.
 - **Connector tiers** told apart by silhouette and colour: Gray, Green, Blue, Purple. Late in the game, shuttles flown by logistics bots.

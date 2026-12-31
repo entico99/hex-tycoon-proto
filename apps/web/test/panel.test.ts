@@ -42,6 +42,7 @@ test('own land offers every structure, with its price and time, or what is missi
     { label: 'Research Studio', enabled: false, detail: 'Costs 10 Components. Missing: 10 Components' },
     { label: 'Basalt Extractor', enabled: false, detail: 'Research Basalt Extractor first' },
     { label: 'Crystal Focus', enabled: false, detail: 'Research Crystal Harness first' },
+    { label: 'Junction', enabled: false, detail: 'Research Logistic Channel first' },
     { label: 'Corridor piece', enabled: true, detail: '0.2 s' },
     { label: 'Send bot here' },
   ]);
@@ -591,7 +592,7 @@ test('an unfinished corridor says where it is open, at the piece and at its buil
   const { title, lines, actions } = describePanel(state, at(0, 1)).view!;
   expect(title).toBe('Corridor (0,1)');
   expect(lines).toEqual(['Straight. Takes in: North-east. Gives out: South-west.', 'Carries: Solids.', `⚠ It carries nothing yet. ${open}`]);
-  expect(actions.slice(0, 5).map((a) => a.label)).toEqual(['Continue from here…', 'Rotate', 'Shape', 'Carries Solids', 'Remove this piece']);
+  expect(actions.slice(0, 5).map((a) => a.label)).toEqual(['Continue from here…', 'Rotate', 'Shape', 'Carries Solids', 'Junction here']);
   expect(describePanel(state, at(1, 0)).view!.lines).toContain(`→ Unfinished corridor, 1 piece. ${open}`);
   const { intents, view } = describePanel(state, at(0, 1));
   const go = intents.get(view!.actions[0]!.id)!;
@@ -1011,7 +1012,7 @@ test('research has a panel of its own, needs a Studio, and shows how far it is (
   const [channel, waste, basalt, crystal] = ['Research Logistic Channel: 40 Components', 'Research Waste Relief: 60 Components', 'Research Basalt Extractor: 80 Components', 'Research Crystal Harness: 100 Components'];
   expect(offers(before)).toEqual([[channel, false], [waste, false], [basalt, false], [crystal, false]]);
   expect(lines(before)).toEqual(['Research opens once a Research Studio stands. It uses up Components from a corridor, and needs power.']);
-  expect(describePanel(before, open).view!.actions[0]!.detail).toBe('Corridors can be upgraded to Belt, then to Trunk. Build a Research Studio first');
+  expect(describePanel(before, open).view!.actions[0]!.detail).toBe('Unlocks the Junction, which joins and splits corridors. Corridors can be upgraded to Belt, then to Trunk. Build a Research Studio first');
 
   const state: SimState = {
     ...before, nextId: 5,
@@ -1041,4 +1042,21 @@ test('research has a panel of its own, needs a Studio, and shows how far it is (
   expect(lines(done)[1]).toMatch(/^Researched: Waste Relief\./);
   expect(lines(state, at(0, 0))).toContain('Needs 1.5 Waste, 0.5 Power per s.');
   expect(lines(done, at(0, 0))).toContain('Needs 3 Waste, 0.5 Power per s.');
+});
+
+test('a piece offers a Junction, which then says what goes through it and gives only that on (D63)', () => {
+  const start = factory([['yard', -2, 0], ['yard', 2, 0], ['hub', 0, -2]], []);
+  const state = settle(order({
+    ...start, techs: ['power-network', 'logistic-channel'],
+    structures: start.structures.map((s) => (s.id === 2 ? { ...s, stock: { ...s.stock, scrap: 100_000_000 }, stores: 'scrap' as const }
+      : s.id === 4 ? { ...s, stock: { ...s.stock, metal: 9_000_000 } } : s)),
+  }, { type: 'line', from: 2, hexes: [{ q: -1, r: 0 }, { q: 0, r: 0 }, { q: 1, r: 0 }], end: { q: 2, r: 0 }, channel: 'solids' }));
+  expect(describePanel({ ...state, techs: [] }, at(0, 0)).view!.actions.find((a) => a.label === 'Junction here'))
+    .toMatchObject({ enabled: false, detail: 'Research Logistic Channel first' });
+  const built = wait(settle(press(state, at(0, 0), 'Junction here')), 50);
+  const { title, lines, actions } = describePanel(built, at(0, 0)).view!;
+  expect(title).toBe('Junction');
+  expect(lines).toContain('Carries: Solids. In: 1 corridor, 1.5 per s. Out: 1 corridor, 1.5 per s.');
+  expect(lines.join()).not.toContain('stores only');
+  expect(actions.filter((a) => a.label.startsWith('Link ')).map((a) => a.label)).toEqual(['Link to…']);
 });

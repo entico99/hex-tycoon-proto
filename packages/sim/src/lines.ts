@@ -43,11 +43,13 @@ export function nextShape(bend: Bend): Bend {
 export const hexBefore = (piece: Pick<Piece, 'hex' | 'in'>): Axial => add(piece.hex, DIRECTIONS[piece.in]!);
 export const hexAfter = (piece: Pick<Piece, 'hex' | 'out'>): Axial => add(piece.hex, DIRECTIONS[piece.out]!);
 
-/** The pieces that lie, and those that are ordered or planned in these jobs. */
+/** The pieces that lie, and those that are ordered or planned in these jobs. One under a planned Junction is gone (D63). */
 export const piecesOf = (state: SimState, others: readonly Job[]): readonly Piece[] => {
   const laid = others.flatMap((j): Piece[] =>
     (j.type === 'lay' ? [{ id: j.id, hex: j.hex, in: j.in, out: j.out, channel: j.channel, tier: 0 }] : []));
-  return laid.length > 0 ? [...state.pieces, ...laid] : state.pieces;
+  const under = others.filter((j) => j.type === 'build');
+  const left = under.length === 0 ? state.pieces : state.pieces.filter((p) => !under.some((j) => equals(j.hex, p.hex)));
+  return laid.length > 0 ? [...left, ...laid] : left;
 };
 
 export const pieceAt = (state: SimState, hex: Axial): Piece | undefined =>

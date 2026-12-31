@@ -97,6 +97,7 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] One Basic Waste Processor for 3 Grinders, and one side for each neighbour (D60)
 - [x] Turning a building drops the corridors that do not fit and joins those that do, shown first (D61)
 - [x] Port-free hulls, port collars on the walls, one OUT for the Extractor, and a shared set of status marks (D62)
+- [x] Junctions join and split corridors, from the Logistic Channel research (D63)
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
 - [ ] Marcin has played it for 30 to 60 minutes and approved it
 
@@ -127,7 +128,6 @@ Still open, waiting for Marcin: how the game is packaged for Steam (after the sl
 - Basalt as a good of its own
 - More research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
-- Corridor pieces with more connectors, from research: 2 IN and 1 OUT, 1 IN and 2 OUT, 3 IN and 1 OUT (D42)
 - Balance pass: the exact expansion curves, factors and caps (D15), deposit shares and limits (D16), job ticks and tool tiers (D18), and all other placeholder numbers
 - Phase 3: unlocking technologies, the late-game technology and item tables, and manufactured products with their EU values (D15)
 - Long-horizon production and delivery goals for outer land (D15). Never wall-clock timers.

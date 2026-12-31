@@ -42,7 +42,7 @@ export const ART: ArtManifest = {
       }],
     },
     yard: null, hub: null, processor: null, depot: null, focus: null, clamp: null, pylon: null,
-    pump: null, recycler: null, wetland: null, studio: null, basalt: null,
+    pump: null, recycler: null, wetland: null, studio: null, basalt: null, junction: null,
   },
   channels: [NO_CHANNEL, NO_CHANNEL, NO_CHANNEL], // Haul, Belt, Trunk
   robots: [null, null, null], // for 1, 2 and 3 hexes. The game has only the first so far.

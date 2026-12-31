@@ -8,7 +8,7 @@ import {
   blockedByReserve, blockedByWaste, cancelJob, cargoBetween, checkLine, checkSides, corridorName, cutByTurn, isCovered, joinUp, linesOf, mendSources, moveToFront, openJobs, orderedJobs, payForJob,
   priceReason, pruneJobs, quoteJob, siteById, sumQuotes, turnTo, type Quote,
 } from './jobs.ts';
-import { hasBothEnds, hexAfter, oppositeSide, sideToward } from './lines.ts';
+import { hasBothEnds, hexAfter, oppositeSide, pieceAt, sideToward } from './lines.ts';
 import { addJob, checkAll, type JobOrder } from './orders.ts';
 import { canRotate, isStorage } from './ports.ts';
 import { sumAmounts, type ResourceId } from './resources.ts';
@@ -206,7 +206,8 @@ const HANDLERS: Handlers = {
     const cargo = piece && hasBothEnds(line) ? cargoBetween(result.state, line, jobs) : line.channel;
     const reason = checkLine(result.state, { ...line, channel: cargo }, jobs, end !== null);
     if (reason) return refuse(reason);
-    return end && line.to === null && equals(hexAfter(last), end) ? refuse('Nothing there takes these goods in on that side') : result;
+    if (!end || line.to !== null || !equals(hexAfter(last), end)) return result;
+    return refuse(pieceAt(state, end) ? 'That corridor takes nothing in on that side. Build a Junction on it to join them' : 'Nothing there takes these goods in on that side');
   },
 
   reshape(state, { piece: id, in: takes, out, channel }) {
