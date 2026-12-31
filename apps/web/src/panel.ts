@@ -561,7 +561,7 @@ function ventHint(state: SimState): string {
   const name = `${vent.label} at (${vent.hex.q},${vent.hex.r})`;
   if (!own) return `The robot found a ${name}. Claim the land up to it, then build a ${clamp.label} on it for the first power.`;
   if (canPay(state, clamp.cost)) return `There is enough for a ${clamp.label}. Build it on the ${name}: it gives the first power.`;
-  return `Gather ${price(clamp.cost)} by hand on a Scrap Field, then build a ${clamp.label} on the ${name}.`;
+  return `Gather ${price(clamp.cost)} by hand on a Scrap Field, then build a ${clamp.label} on the ${name}: it gives the first power.`;
 }
 
 /** What comes after the first tap: power for a Scrap Field. */

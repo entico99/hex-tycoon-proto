@@ -6,7 +6,7 @@ import { lit, play, run, via, opened } from './helpers.ts';
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 4246684236;
+const GOLDEN = 4149639667;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {
@@ -38,7 +38,7 @@ function scenario(seed: number): SimState {
     { type: 'scout', hex: { q: -2, r: -1 } },
     { type: 'claim', hex: { q: 1, r: 1 } },
     { type: 'claim', hex: { q: 2, r: 0 } },
-    { type: 'claim', hex: { q: 2, r: -1 } },
+    { type: 'claim', hex: { q: 3, r: -1 } },
     via(id(-1, 1), [{ q: 0, r: 1 }, { q: 1, r: 1 }, { q: 2, r: 0 }, { q: 2, r: -1 }], depot),
     { type: 'relocate', structure: yard, hex: { q: 1, r: -2 } },
     { type: 'retool' },

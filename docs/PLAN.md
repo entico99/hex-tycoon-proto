@@ -93,7 +93,7 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] Research Studio (D53, D54): a building with power that uses up Components for one of three technologies: Logistic Channel, Waste Relief, Basalt Extractor
 - [x] First concept art (D56): pictures of the Salvage Extractor and the Grinder on the map and on buttons, and a manifest with a place for all others
 - [x] Load and Unload at any building that has or takes the good (D55)
-- [ ] Trial (D58): power from heat vents and crystal seams that are scouted and tapped, 300 EU at the start. Waits for Marcin to play it and to tune the numbers
+- [ ] Trial (D58): power from heat vents and crystal seams that are tapped, and a first land of 15 hexes with a Fumarole on it (D59). Merged, waits for Marcin to play it and to tune the numbers
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
 - [ ] Marcin has played it for 30 to 60 minutes and approved it
 

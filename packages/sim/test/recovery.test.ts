@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  buildingAt, createInitialState, distance, equals, funds, haulReach, hexesOf, isClaimed, neighbors, ORIGIN, sourceAt, SOURCES, terrainAt, UNIT,
+  buildingAt, createInitialState, distance, funds, haulReach, hexesOf, isClaimed, ORIGIN, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
 import { banked, base, networked, play, reasonFor, run, settle, units } from './helpers.ts';
@@ -26,46 +26,29 @@ test('every region starts with three Scrap Fields that the robot reaches over it
   }
 });
 
-/** The first vent and the free land in between, the way a player would find them. */
-const wayToVent = (s: SimState): [Axial, Axial] => {
-  const vent = hexesOf(s.map).find((h) => distance(ORIGIN, h) === SOURCES.starter.ring && sourceAt(s.map, h))!;
-  const step = neighbors(vent).filter((h) => distance(ORIGIN, h) === 2 && !terrainAt(s.map, h)!.noBuilding)
-    .sort((a, b) => Number(isClaimed(s.map, b)) - Number(isClaimed(s.map, a)))[0]!;
-  return [step, vent];
-};
-
-test('from nothing to a running Grinder and a Waste Processor, in any region', () => {
+test('from nothing to a running Grinder and a Waste Processor on the first land, in any region (D59)', () => {
+  const [VENT, YARD, FIELD, GRINDER, WASTE] = [{ q: 0, r: -1 }, HOME, FIELDS[0]!, FIELDS[1]!, { q: -1, r: 1 }];
   for (let seed = 0; seed < 20; seed++) {
     let s = createInitialState(seed);
-    const [step, vent] = wayToVent(s);
-    s = settle(play(s, { type: 'scout', hex: vent }), seed);
-    // The EU of the start pay for the land up to the first vent (D58).
-    for (const hex of [step, vent]) if (!isClaimed(s.map, hex)) s = settle(play(s, { type: 'claim', hex }), seed);
-    // The robot gathers what the first tap costs, and needs no storage for it.
-    for (let i = 0; i < 2; i++) s = settle(play(s, gather(FIELDS[0]!)), seed);
-    s = settle(play(s, build('clamp', vent)), seed);
-    // One pylon brings its power to all of the first land.
-    const land = hexesOf(s.map).filter((h) => isClaimed(s.map, h) && distance(ORIGIN, h) <= 2 && !equals(h, step));
-    const spot = land.find((h) => distance(h, vent) <= 4 && FIELDS.every((f) => distance(f, h) <= 2) && distance(ORIGIN, h) <= 2 &&
-      ![ORIGIN, YARD, FIELDS[0]!, FIELDS[2]!, { q: -1, r: 0 }].some((x) => equals(x, h)) && !terrainAt(s.map, h)!.noBuilding) ?? FIELDS[1]!;
-    s = settle(play(s, gather(FIELDS[0]!)), seed);
-    s = settle(play(s, grind(HOME)), seed);
-    s = settle(play(s, build('pylon', spot)), seed);
-    for (const kind of ['yard', 'extractor'] as const) {
-      s = settle(play(s, gather(FIELDS[0]!)), seed);
-      s = settle(play(s, build(kind, kind === 'yard' ? YARD : FIELDS[2]!)), seed);
+    // The robot gathers what the first tap costs, and needs no storage, no claim and no pylon for it.
+    for (let i = 0; i < 2; i++) s = settle(play(s, gather(FIELD)), seed);
+    s = settle(play(s, build('clamp', VENT)), seed);
+    for (const [kind, hex] of [['yard', YARD], ['extractor', FIELD]] as const) {
+      s = settle(play(s, gather(FIELD)), seed);
+      s = settle(play(s, build(kind, hex)), seed);
     }
-    s = run(play(s, { type: 'link', from: idAt(s, FIELDS[2]!), to: idAt(s, YARD) }), 400, seed);
-    s = settle(play(s, build('smelter', HOME)), seed);
-    s = run(settle(play(s, { type: 'link', from: idAt(s, YARD), to: idAt(s, HOME) }), seed), 200, seed);
+    s = run(play(s, { type: 'link', from: idAt(s, FIELD), to: idAt(s, YARD) }), 400, seed);
+    s = settle(play(s, build('smelter', GRINDER)), seed);
+    s = run(settle(play(s, { type: 'link', from: idAt(s, YARD), to: idAt(s, GRINDER) }), seed), 200, seed);
     // Its first Components come straight from the Grinder.
-    s = settle(play(s, build('processor', { q: -1, r: 0 })), seed);
-    expect(buildingAt(s, { q: -1, r: 0 })?.kind, `seed ${seed}`).toBe('processor');
+    s = settle(play(s, build('processor', WASTE)), seed);
+    expect(buildingAt(s, WASTE)?.kind, `seed ${seed}`).toBe('processor');
+    expect(s.expansion.claims).toBe(0);
   }
 });
 
-test('whoever spends the first EU elsewhere earns more by hand (D58)', () => {
-  let s = banked(createInitialState(1), 0);
+test('the first EU can be earned by hand, without any power (D59)', () => {
+  let s = createInitialState(1);
   s = settle(play(s, gather(FIELDS[0]!)), 1);
   s = settle(play(s, build('depot', HOME)), 1);
   s = settle(play(s, gather(FIELDS[0]!)), 1);

@@ -5,7 +5,7 @@ import {
   totalOf, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, PickupMode, SimState, StructureKind } from '../src/index.ts';
-import { base, island, link, ownAll, play, reasonFor, run, SEED, settle, units, withSource } from './helpers.ts';
+import { base, island, link, ownAll, play, reasonFor, run, SEED, settle, units, withSource, plain } from './helpers.ts';
 
 // Where construction gets its goods, and what the robot does with them (D45)
 
@@ -282,7 +282,7 @@ test('the robot gathers Scrap by hand on a claimed Scrap Field and keeps it', ()
 });
 
 test('from nothing at all, not even a yard: gather, build the first yard from the backpack, and start the loop', () => {
-  const start = createInitialState(1);
+  const start = plain(createInitialState(1));
   expect([start.structures, funds(start)]).toEqual([[], {}]);
   let s: SimState = start;
   expect(reasonFor(s, build('yard', YARD))).toBe('Costs 20 Scrap. Missing: 20 Scrap');

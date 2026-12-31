@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   createInitialState, depositAt, DEPOSITS, depositDef, distance, hexesOf, inMap, isClaimed, makesOf, neighbors, ORIGIN, powerReports,
-  scoutRange, SOURCES, sourceAt, structureById, survey, terrainAt, type Axial, type DepositId, type GameMap,
+  SOURCES, sourceAt, structureById, survey, terrainAt, type Axial, type DepositId, type GameMap,
 } from '../src/index.ts';
 import { banked, base, networked, ownAll, play, reasonFor, run, seamed, settle, withSource } from './helpers.ts';
 
@@ -21,7 +21,7 @@ test('every region gets the same sources, in places with room between them', () 
     const { map } = createInitialState(seed);
     const all = sources(map);
     const [vents, seams] = [all.filter((x) => x.tap === 'vent'), all.filter((x) => x.tap === 'seam')];
-    expect([vents.length, seams.length], `seed ${seed}`).toEqual([1 + SOURCES.near.count + SOURCES.far.count, 3 * SOURCES.seams.length]);
+    expect([vents.length, seams.length], `seed ${seed}`).toEqual([2 + SOURCES.near.count + SOURCES.far.count, 3 * SOURCES.seams.length]);
     vents.forEach((a, i) => vents.slice(i + 1).forEach((b) => expect(distance(a.hex, b.hex)).toBeGreaterThanOrEqual(SOURCES.ventGap)));
     // A seam is three hexes that all touch.
     for (const { hex } of seams) expect(seams.filter((x) => distance(x.hex, hex) <= 1)).toHaveLength(3);
@@ -37,20 +37,20 @@ test('every region gets the same sources, in places with room between them', () 
   }
 });
 
-test('the first vent hides in the fog, in reach of the first scouts, with dry land up to it', () => {
+test('the first vent lies on the first land, and a second one just out of sight, with dry land up to it (D59)', () => {
   for (let seed = 0; seed < 300; seed++) {
     const state = createInitialState(seed);
-    const first = sources(state.map).filter((x) => x.ring <= SOURCES.starter.ring);
-    expect(first.map((x) => x.id), `seed ${seed}`).toEqual([SOURCES.starter.id]);
-    const { hex } = first[0]!;
-    expect(survey(state.map, hex)).toEqual({ kind: 'fog' });
-    expect(hexesOf(state.map).some((h) => isClaimed(state.map, h) && distance(h, hex) <= scoutRange(state))).toBe(true);
-    const way = neighbors(hex).filter((h) => distance(ORIGIN, h) === 2 && !terrainAt(state.map, h)!.noBuilding);
-    expect(way.length, `seed ${seed}`).toBeGreaterThan(0);
-    // The EU of the start cover the way and the vent.
-    const step = way.find((h) => isClaimed(state.map, h)) ?? way[0]!;
-    let s = settle(play(state, { type: 'scout', hex }), seed);
-    for (const h of [step, hex]) if (!isClaimed(s.map, h)) s = play(s, { type: 'claim', hex: h });
+    const early = sources(state.map).filter((x) => x.ring <= SOURCES.next.ring).sort((a, b) => a.ring - b.ring);
+    expect(early.map((x) => x.id), `seed ${seed}`).toEqual([SOURCES.starter.id, SOURCES.next.id]);
+    const [first, next] = early.map((x) => x.hex) as [Axial, Axial];
+    expect(isClaimed(state.map, first) && survey(state.map, first).kind).toBe('known');
+    // The robot stands beside it, not on it.
+    expect(distance(first, state.bots[0]!.hex)).toBe(1);
+    expect(survey(state.map, next)).toEqual({ kind: 'fog' });
+    const step = neighbors(next).find((h) => distance(ORIGIN, h) === 2 && !terrainAt(state.map, h)!.noBuilding)!;
+    // The way and the vent cost little, so the first depot soon pays for them.
+    let s = settle(play(banked(state, 300), { type: 'scout', hex: next }), seed);
+    for (const h of [step, next]) s = play(s, { type: 'claim', hex: h });
     expect(s.expansion.bankedEu).toBeGreaterThanOrEqual(0);
   }
 }, 30_000);

@@ -165,9 +165,9 @@ test('claims that only lean on each other are dropped together', () => {
   // The second and third claims touch each other, and own land only through the first.
   const s = play(
     rich(),
-    { type: 'claim', hex: { q: 2, r: 0 } },
-    { type: 'claim', hex: { q: 3, r: 0 } },
-    { type: 'claim', hex: { q: 3, r: -1 } },
+    { type: 'claim', hex: { q: 0, r: 2 } },
+    { type: 'claim', hex: { q: 0, r: 3 } },
+    { type: 'claim', hex: { q: -1, r: 3 } },
   );
   expect(play(s, { type: 'cancel', job: s.jobs[0]!.id }).jobs).toEqual([]);
 });

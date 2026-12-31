@@ -34,21 +34,26 @@ interface Opening {
 
 /** The same opening on every seed, so every region can be played. */
 const START = {
-  claimRadius: 1,
   sight: 2,
-  /** Room for storage beside the ring in the middle, so that power users and a first Focus fit inside. */
-  storageLand: [{ q: -1, r: -1 }, { q: 1, r: -2 }],
+  /** A vent on the player's own land, one hex from the robot, so that nothing covers it (D59). */
+  vent: { q: 0, r: -1 },
+  /** Everything within 2 hexes of the vent and close to the robot. So a first loop fits, all in reach of one clamp. */
+  land: [
+    { q: 0, r: 0 }, { q: 1, r: 0 }, { q: 1, r: -1 }, { q: 0, r: -1 }, { q: -1, r: 0 }, { q: -1, r: 1 }, { q: 0, r: 1 },
+    { q: 0, r: -2 }, { q: 1, r: -2 }, { q: 2, r: -2 }, { q: 2, r: -1 }, { q: -1, r: -1 }, { q: -2, r: 0 },
+    { q: 1, r: -3 }, { q: -1, r: -2 },
+  ],
   scrapFields: [{ q: 1, r: 0 }, { q: 0, r: 1 }, { q: 1, r: -1 }],
   /** Within sight, and beside the first land, so that a first pump has a place. */
   water: [{ q: -2, r: 1 }, { q: -2, r: 2 }],
   /** Nothing: the robot gathers its first Scrap by hand (D45), and there is no power before the first tap (D58). */
   structures: [],
-  /** EU in the bank, enough to claim the way to the first vent and the vent itself (D58). */
-  eu: 300,
+  /** EU in the bank. None: the first vent lies on the first land, and a depot earns what the next one costs (D59). */
+  eu: 0,
 } as const satisfies {
-  claimRadius: number;
   sight: number;
-  storageLand: readonly Axial[];
+  vent: Axial;
+  land: readonly Axial[];
   scrapFields: readonly Axial[];
   water: readonly Axial[];
   structures: readonly Opening[];
@@ -56,10 +61,8 @@ const START = {
 };
 
 export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP): SimState {
-  let map = generateMap(seed, config.chunkSize, chunksOf(config));
-  map = setWithin(map, ORIGIN, START.claimRadius, (m, h) => setAt(m, h, 'claimed', '1'));
-  map = reveal(map, ORIGIN, START.sight, []);
-  map = START.storageLand.reduce((m, hex) => claimHex(m, hex, []), map);
+  const blank = generateMap(seed, config.chunkSize, chunksOf(config));
+  const map = START.land.reduce((m, hex) => claimHex(m, hex, []), reveal(blank, ORIGIN, START.sight, []));
   const opening: readonly Opening[] = START.structures;
   const structures = opening.map(({ kind, hex, units }, i) =>
     newStructure(i + 1, kind, hex, units),
@@ -121,19 +124,19 @@ function chunksOf({ chunkRadius }: MapConfig): ChunkCoord[] {
 
 const isStartWater = (hex: Axial) => START.water.some((w) => equals(w, hex));
 
-/** The hexes that could lead from the first land to a vent. */
+/** The hexes that could lead from the first land to the second vent. */
 const waysTo = (vent: Axial): Axial[] =>
-  neighbors(vent).filter((n) => distance(ORIGIN, n) === SOURCES.starter.ring - 1 && !isStartWater(n));
+  neighbors(vent).filter((n) => distance(ORIGIN, n) === SOURCES.next.ring - 1 && !isStartWater(n));
 
-/** Whether the first vent may lie here: out of sight when the game begins, off the water, with a way there. */
-const canStartVent = (hex: Axial): boolean =>
-  distance(ORIGIN, hex) > START.sight && START.storageLand.every((h) => distance(h, hex) > CLAIM_SIGHT) &&
+/** Whether the second vent may lie here: just out of sight when the game begins, off the water, with a way there. */
+const canLieNext = (hex: Axial): boolean =>
+  distance(ORIGIN, hex) > START.sight && START.land.every((h) => distance(h, hex) > CLAIM_SIGHT) &&
   !neighbors(hex).some(isStartWater) && waysTo(hex).length > 0;
 
 /** A region as it is before anyone has seen it. It follows from the seed alone. */
 export function generateMap(seed: number, chunkSize: number, coords: readonly ChunkCoord[]): GameMap {
   assertChunkSize(chunkSize);
-  const deposits = generateDeposits(seed, { chunkSize, chunks: coords }, ORIGIN, canStartVent);
+  const deposits = generateDeposits(seed, { chunkSize, chunks: coords }, ORIGIN, { vent: START.vent, canLieNext });
   const terrain = generateTerrain(seed, chunkSize, coords, deposits);
   const blank = '0'.repeat(chunkSize * chunkSize);
   let map: GameMap = {
@@ -146,11 +149,11 @@ export function generateMap(seed: number, chunkSize: number, coords: readonly Ch
     const { ground } = depositAt(map, hex) ?? {};
     if (ground) map = setAt(map, hex, 'terrain', terrainDef(ground).code);
   }
-  // The first land is all ground to build on, and so is a way to the first vent.
+  // The first land is all ground to build on, and so is a way to the second vent.
   const dry = (m: GameMap, h: Axial) =>
     terrainAt(m, h)?.noBuilding ? setAt(m, h, 'terrain', terrainDef('rock').code) : m;
-  map = START.storageLand.reduce(dry, setWithin(map, ORIGIN, START.claimRadius, dry));
-  const vent = hexesOf(map).find((h) => distance(ORIGIN, h) === SOURCES.starter.ring && sourceAt(map, h));
+  map = START.land.reduce(dry, map);
+  const vent = hexesOf(map).find((h) => distance(ORIGIN, h) === SOURCES.next.ring && sourceAt(map, h));
   const ways = vent ? waysTo(vent) : [];
   if (ways.every((h) => terrainAt(map, h)!.noBuilding)) map = ways.slice(0, 1).reduce(dry, map);
   for (const hex of START.scrapFields) map = setAt(map, hex, 'terrain', terrainDef('scrap').code);
@@ -264,13 +267,6 @@ function hexesWithin(center: Axial, radius: number): Axial[] {
   }
   return hexes;
 }
-
-const setWithin = (
-  map: GameMap,
-  center: Axial,
-  radius: number,
-  change: (map: GameMap, hex: Axial) => GameMap,
-): GameMap => hexesWithin(center, radius).reduce(change, map);
 
 const FOG = '0';
 const SEEN = '1';

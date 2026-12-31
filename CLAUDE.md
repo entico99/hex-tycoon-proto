@@ -1,6 +1,6 @@
 # Hex Tycoon (working codename)
 
-Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), corridor pieces and the ring of the Focus (D42, D43), build sourcing without free buildings (D45, D46), slots, grinding by hand and power from nothing (D48), cargo that stays on the robot (D50), the pace (D51), the Research Studio (D53, D54), and Load and Unload at any building (D55). Heat vents and crystal seams (D58) are a trial: its numbers and five of its rules are still open. The next piece of work starts when Marcin says so.
+Post-apocalyptic hex-grid tycoon and logistics game. Phase 2 and its follow-ups, PR 1 to PR 5 in `docs/PLAN.md`, are complete, and so are the Supply Depot (D32) and rotation, forced sides and auto-connect (D33, D35 to D37), free links (D41), corridor pieces and the ring of the Focus (D42, D43), build sourcing without free buildings (D45, D46), slots, grinding by hand and power from nothing (D48), cargo that stays on the robot (D50), the pace (D51), the Research Studio (D53, D54), and Load and Unload at any building (D55). Heat vents and crystal seams (D58) are a trial: its numbers and four of its rules are still open. The next piece of work starts when Marcin says so.
 
 Read `docs/GUARDRAILS.md` before writing code. `docs/PLAN.md` holds phases and the Parking Lot. `docs/SPEC_V1.md` holds the design and its open decisions (TBD).
 
@@ -54,7 +54,7 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - Whatever moves with the mouse (hover, ghosts) is drawn on the overlay, never on the map. The renderer asks its port cache (`render/src/ports.ts`) for sides, not `portsOf`.
 - Hover is looked up at most once per frame. Never read sizes from the page on a move of the mouse. `npm run dev`, or `?perf` on a build, shows frame and step times (F3 hides them).
 - What holds a building up comes only from `blockersOf`, and totals from `goodsTotals`, both in `diagnostics.ts` (D49).
-- Power comes only from sources on the map (D58): `sourceAt` says what lies on a hex, `taps` which building fits, `makesOf` what it gives. Never read `power.makes` of a building, and never put a generator that stands anywhere. Vents, seams and their power are in `DEPOSITS`, their places in `SOURCES`.
+- Power comes only from sources on the map (D58): `sourceAt` says what lies on a hex, `taps` which building fits, `makesOf` what it gives. Never read `power.makes` of a building, and never put a generator that stands anywhere. Vents, seams and their power are in `DEPOSITS`, their places in `SOURCES`, except the first one: `START` in `world.ts` holds the first land and its vent (D59).
 - Only `loadGame` loads a game to play on. `deserialize` also reads games too old for that, for tests.
 - Keys are in `keys.ts`, lenses and their legends in `lenses.ts`, tooltips in `hover.ts`, dragging corridors in `route.ts`, all in `apps/web/src`.
 - Design for mouse, keyboard and a desktop screen. The next work is the PC vertical slice in `docs/PLAN.md`, one step per pull request.

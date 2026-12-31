@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import {
-  applyCommand, buildingAt, claimFrontier, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, isClaimed, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState, type StructureKind,
+  applyCommand, buildingAt, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState, type StructureKind,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { lit, opened, seamed, withSource } from '../../../packages/sim/test/helpers.ts';
@@ -106,16 +106,16 @@ test('the job list shows work, tools and the plan', () => {
 test('waiting jobs can be moved up or cancelled, with a refund', () => {
   const start = opened(SEED);
   let state: SimState = { ...start, expansion: { claims: 0, bankedEu: 200 * UNIT } };
-  for (const [q, r] of [[2, 0], [2, -1]] as const) state = press(state, at(q, r), 'Claim');
+  for (const [q, r] of [[2, 0], [1, 1]] as const) state = press(state, at(q, r), 'Claim');
   const jobs = { ...NO_FOCUS, jobs: true };
   expect(describePanel(state, jobs).view!.lines).toEqual([
     'Tools: Salvaged tools', 'The bot has nothing it can start.', 'Waiting: 2. Planned: 0.',
-    '1. Claim (2,0): ready, waiting for the bot', '2. Claim (2,-1): ready, waiting for the bot',
+    '1. Claim (2,0): ready, waiting for the bot', '2. Claim (1,1): ready, waiting for the bot',
   ]);
   expect(describePanel(state, at(2, 0)).view!.lines).toContain('Paid: 75 EU. Remaining: 0 EU.');
-  const moved = press(state, jobs, 'First: Claim (2,-1)');
+  const moved = press(state, jobs, 'First: Claim (1,1)');
   expect(moved.jobs.map((j) => j.id)).toEqual([...state.jobs.map((j) => j.id)].reverse());
-  const label = 'Cancel: Claim (2,-1)';
+  const label = 'Cancel: Claim (1,1)';
   expect(describePanel(moved, jobs).view!.actions.find((a) => a.label === label)!.detail).toBe('Full refund');
   const left = press(moved, jobs, label);
   expect(left.jobs).toHaveLength(1);
@@ -519,8 +519,8 @@ test('claim mode offers the frontier, and a tap there claims', () => {
   const start = opened(SEED);
   const state: SimState = { ...start, expansion: { claims: 0, bankedEu: 100 * UNIT } };
   const mode = { type: 'claim' } as const;
-  expect(modeTargets(state, mode)).toHaveLength(14);
-  expect(modeTargets(start, mode)).toHaveLength(14); // the price in red says why a tap does nothing
+  expect(modeTargets(state, mode)).toHaveLength(18);
+  expect(modeTargets(start, mode)).toHaveLength(18); // the price in red says why a tap does nothing
   expect(describePanel(state, { ...NO_FOCUS, mode }).view!.title).toBe('Claim land');
   expect(applyCommand(state, tapCommand(state, mode, { q: 2, r: 0 })!).ok).toBe(true);
   expect(applyCommand(state, tapCommand(state, mode, { q: 5, r: 0 })!).ok).toBe(false);
@@ -906,21 +906,13 @@ test('a new game leads to the first power, then to storage, one step at a time',
     return s;
   };
   const jobs = { ...NO_FOCUS, jobs: true };
-  expect(stockItems(state)).toContainEqual({ label: 'EU', value: '300' });
-  expect(openingHint(state)).toMatch(/^Nothing runs without power, and power comes from heat vents\. One lies close/);
-  expect(describePanel(state, at(1, 0)).view!.lines).toContain(openingHint(state));
-  // The first vent of this region, and a hex on the way to it.
-  const vent = hexesOf(state.map).filter((h) => depositAt(state.map, h)?.source?.tap === 'vent')
-    .sort((a, b) => distance({ q: 0, r: 0 }, a) - distance({ q: 0, r: 0 }, b))[0]!;
+  expect(stockItems(state)).toContainEqual({ label: 'EU', value: '0' });
+  // The first vent lies on the player's own land (D59).
+  const vent = { q: 0, r: -1 };
   const spot = at(vent.q, vent.r);
-  const name = `Fumarole at (${vent.q},${vent.r})`;
-  state = settle(press(state, spot, 'Send bot here'));
-  expect(openingHint(state)).toBe(`The robot found a ${name}. Claim the land up to it, then build a Vent Clamp on it for the first power.`);
-  for (let i = 0; i < 3 && !isClaimed(state.map, vent); i++) {
-    const next = claimFrontier(state).map((f) => f.hex).sort((a, b) => distance(a, vent) - distance(b, vent))[0]!;
-    state = settle(press(state, at(next.q, next.r), 'Claim'));
-  }
-  expect(openingHint(state)).toBe(`Gather 40 Scrap by hand on a Scrap Field, then build a Vent Clamp on the ${name}.`);
+  const name = 'Fumarole at (0,-1)';
+  expect(openingHint(state)).toBe(`Gather 40 Scrap by hand on a Scrap Field, then build a Vent Clamp on the ${name}: it gives the first power.`);
+  expect(describePanel(state, spot).view!.lines).toContain(openingHint(state));
   for (let i = 0; i < 2; i++) state = wait(press(state, at(1, 0), 'Gather 20 Scrap by hand'), 300);
   expect(describePanel(state, jobs).view!.lines).toContain(
     'The robot holds 40 Scrap, in 1 of 4 slots. Orders can use it. See Cargo.');
@@ -929,11 +921,18 @@ test('a new game leads to the first power, then to storage, one step at a time',
   expect(discoveryNote(state, tapped)).toBe('Discovered: Power Network. You can now build: Power Pylon.');
   expect(describePanel(tapped, spot).view!.lines).toEqual(expect.arrayContaining(['Makes 2 Power per s.']));
   state = tapped;
-  // Its ring reaches a Scrap Field here, so storage is next.
+  // Its ring reaches all of the first land, so storage is next.
   expect(openingHint(state)).toBe('No storage yet. Gather 20 Scrap by hand on a Scrap Field, then build a Storage Yard.');
   state = wait(press(state, at(1, 0), 'Gather 20 Scrap by hand'), 300);
-  state = press(state, at(0, -1), 'Storage Yard');
+  state = press(state, at(0, 0), 'Storage Yard');
   expect(openingHint(state)).toBeUndefined();
+});
+
+test('without a vent on the land, the hint leads to the next one', () => {
+  const start = opened(SEED);
+  expect(openingHint(start)).toMatch(/^Nothing runs without power, and power comes from heat vents/);
+  const seen = withSource(start, { q: 2, r: 0 }, 'seep');
+  expect(openingHint(seen)).toBe('The robot found a Hot Seep at (2,0). Claim the land up to it, then build a Vent Clamp on it for the first power.');
 });
 
 test('a tap that reaches no Scrap Field leads to a pylon first', () => {

@@ -67,11 +67,13 @@ export const isGated = (deposit: DepositDef | undefined): boolean => deposit?.te
  * the seed decides on the places. A source that finds no place is left out, which only happens on tiny maps.
  */
 export const SOURCES = {
-  /** The first vent: in the fog when the game begins, but in reach of the first scouts. */
-  starter: { ring: 3, id: 'fumarole' },
+  /** The first vent, on the player's own land. Where it lies is part of the opening (`START` in world.ts, D59). */
+  starter: { id: 'fumarole' },
+  /** The second one: just out of sight when the game begins, so that it is the first thing to scout for. */
+  next: { ring: 3, id: 'fumarole' },
   /** What other vents can be. Each is as likely. */
   vents: ['fumarole', 'seep', 'shelf'],
-  near: { count: 2, from: 4, to: 5 },
+  near: { count: 1, from: 4, to: 5 },
   far: { count: 9, from: 6, to: Infinity },
   /** Between any two vents, and between vents and seams. */
   ventGap: 4,
@@ -80,7 +82,8 @@ export const SOURCES = {
   seams: [{ from: 6, to: 7 }, { from: 8, to: Infinity }, { from: 8, to: Infinity }],
   betweenSeams: 6,
 } as const satisfies {
-  starter: { ring: number; id: DepositId };
+  starter: { id: DepositId };
+  next: { ring: number; id: DepositId };
   vents: readonly DepositId[];
   [other: string]: unknown;
 };
@@ -93,8 +96,14 @@ interface Cell {
   readonly order: number;
 }
 
-/** Picks the places for all sources from cells in their random order. `canStart` tells where the first vent may lie. */
-function placeSources(queue: readonly Cell[], canStart: (hex: Axial) => boolean): Map<Cell, DepositId> {
+/** What the opening says about vents: where the first one lies, and where the second one may. */
+export interface VentStart {
+  readonly vent: Axial;
+  readonly canLieNext: (hex: Axial) => boolean;
+}
+
+/** Picks the places for all sources from cells in their random order. */
+function placeSources(queue: readonly Cell[], { vent, canLieNext }: VentStart): Map<Cell, DepositId> {
   const placed = new Map<Cell, DepositId>();
   const cellAt = new Map(queue.map((cell) => [hexKey(cell.hex), cell]));
   const vents: Axial[] = [];
@@ -115,7 +124,8 @@ function placeSources(queue: readonly Cell[], canStart: (hex: Axial) => boolean)
     }
   };
 
-  addVent(queue.find((x) => x.ring === SOURCES.starter.ring && canStart(x.hex)), SOURCES.starter.id);
+  addVent(cellAt.get(hexKey(vent)), SOURCES.starter.id);
+  addVent(queue.find((x) => x.ring === SOURCES.next.ring && isApart(x.hex, vents, SOURCES.ventGap) && canLieNext(x.hex)), SOURCES.next.id);
   addVents(SOURCES.near);
   for (const where of SOURCES.seams) {
     const middle = queue.find((x) => isIn(x, where) && isApart(x.hex, vents, SOURCES.seamGap) &&
@@ -139,7 +149,7 @@ export function generateDeposits(
   seed: number,
   { chunkSize, chunks }: Pick<GameMap, 'chunkSize'> & { chunks: readonly { cq: number; cr: number }[] },
   origin: Axial,
-  canStart: (hex: Axial) => boolean = () => true,
+  start: VentStart = { vent: origin, canLieNext: () => true },
 ): string[] {
   const cells = chunks.flatMap((chunk, c) =>
     chunkHexes(chunk, chunkSize).map((hex, i) => ({
@@ -161,7 +171,7 @@ export function generateDeposits(
   const queue = cells.sort((a, b) => a.order - b.order || a.c - b.c || a.i - b.i);
   const codes = chunks.map(() => Array<string>(chunkSize * chunkSize).fill(NO_DEPOSIT));
   const placed: Axial[] = [];
-  for (const [{ c, i, hex }, id] of placeSources(queue, canStart)) {
+  for (const [{ c, i, hex }, id] of placeSources(queue, start)) {
     codes[c]![i] = depositDef(id).code;
     placed.push(hex);
   }
