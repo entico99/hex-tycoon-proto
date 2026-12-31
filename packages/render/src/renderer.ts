@@ -302,14 +302,18 @@ interface Cell {
   readonly center: Point;
   /** What the player may see here: a terrain, or why there is none. */
   readonly ground: TerrainId | 'fog' | 'unreadable' | 'readable';
-  /** A source of power that the player can see, also through the fog if it is a landmark (D58). */
+  /** A source of power that the player can see, also through the fog if it is a landmark (D58). None under its tap, which covers it. */
   readonly source: DepositDef['source'];
   /** Edges between claimed and unclaimed land. */
   readonly borders: readonly (readonly [Point, Point])[];
 }
 
+/** The hexes where a tap stands on its source. */
+const tappedHexes = (state: SimState): string[] => state.structures.filter((s) => structureDef(s.kind).taps).map((s) => hexKey(s.hex));
+
 const buildCells = (state: SimState): Cell[] => {
   const { map } = state;
+  const tapped = new Set(tappedHexes(state));
   return map.chunks.flatMap((chunk) =>
     chunkHexes(chunk, map.chunkSize).map((hex) => {
       const known = survey(map, hex);
@@ -321,7 +325,8 @@ const buildCells = (state: SimState): Cell[] => {
           known.kind === 'known' ? known.terrain.id
           : known.kind === 'unreadable' ? (canReadSignal(state, hex) ? 'readable' : 'unreadable')
           : 'fog',
-        source: (known.kind === 'known' ? known.deposit : known.kind === 'fog' ? known.landmark : undefined)?.source,
+        source: tapped.has(hexKey(hex)) ? undefined
+          : (known.kind === 'known' ? known.deposit : known.kind === 'fog' ? known.landmark : undefined)?.source,
         borders: around.flatMap((n, i) => (isClaimed(map, n) ? [] : [EDGES[i]!])),
       };
     }),
@@ -1323,7 +1328,7 @@ export function createRenderer(
     ctx.fillText(`${percent}%`, x, y + 0.5);
   }
 
-  /** Buildings, a picture with its own hex or a shape, and over them the collars of their ports. */
+  /** Buildings, a picture or a shape, and over them the collars of their ports. */
   function drawBodies(current: SimState, detail: boolean) {
     for (const structure of current.structures) {
       const center = hexToWorld(structure.hex);
@@ -1335,7 +1340,7 @@ export function createRenderer(
         drawSprite(picture.sprite, center, picture.look);
         if (!moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, 0);
       }
-      // A picture fills its hex, so the colour of the lens goes over it.
+      // The colour of the lens goes over a picture, and fills the hex around it.
       if (lens === 'blockers' && isOn) {
         tracePolygon(center, HEX_CORNERS, 0.94);
         ctx.globalAlpha = 0.3;
@@ -1971,7 +1976,8 @@ export function createRenderer(
 
   return {
     setState(next) {
-      const mapChanged = next.map !== state?.map || next.techs !== state.techs;
+      const mapChanged = next.map !== state?.map || next.techs !== state.techs ||
+        (next.structures !== state.structures && tappedHexes(next).join('|') !== tappedHexes(state).join('|'));
       frontier = updateFrontier(frontier, next);
       // A loaded save can put the bot anywhere, so it jumps there instead of gliding.
       const jumped = next.bots.some((b, i) => {

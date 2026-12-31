@@ -7,16 +7,16 @@ import type { ResourceId, StructureKind } from '@hex/sim';
  * An SVG needs a width and a height, and no ports or arrows. Others should have about 1024 pixels for
  * each side: at the closest zoom the edge of a hex is 200 pixels long, and twice that on a screen with
  * double density.
- * A vector picture is only the machine, so that the tile of the map shows around it. The older pictures of
- * buildings include the hex they stand on, with a flat top like the hexes of the map (D57).
+ * A vector picture is only the machine, so that the tile of the map shows around it.
  */
 
 const file = (name: string): string => `art/${name}.webp`;
 const vector = (name: string): string => `art/${name}.svg`;
 
-/** With this size the hex on both pictures is 0.97 of a hex on the map. It is exactly regular, so it fits however it is turned. */
-const PICTURE_SIZE = 1.964;
-/** Vector pictures are 250 wide. The tile they are drawn for has a radius of 116, and gets the same 0.97 of a hex on the map. */
+/**
+ * Vector pictures are 250 wide. The tile they are drawn for has a radius of 116, and gets 0.97 of a hex on
+ * the map, where the walls with the ports are.
+ */
 const VECTOR_SIZE = (0.97 * 250) / 116;
 
 /** The hex of a track is exactly a hex of the map, so that rails meet. */
@@ -42,18 +42,27 @@ export const ART: ArtManifest = {
           src: vector('extractor'), size: VECTOR_SIZE,
           motion: { src: vector('extractor-arm'), frames: 8, ticks: 2, box: [90 / 250, 10 / 250, 80 / 250, 105 / 250] },
         },
-        // A state gets a picture of its own like this: states: { no_power: { src: file('extractor-no-power'), size: PICTURE_SIZE } }
+        // A state gets a picture of its own like this: states: { no_power: { src: vector('extractor-no-power'), size: VECTOR_SIZE } }
       }],
     },
     smelter: {
       tiers: [{
         base: {
-          src: file('grinder'), size: PICTURE_SIZE,
-          motion: { src: file('grinder-rollers'), frames: 6, ticks: 1, box: [403 / 1024, 346 / 1024, 219 / 1024, 157 / 1024] },
+          src: vector('grinder'), size: VECTOR_SIZE,
+          motion: { src: vector('grinder-rollers'), frames: 6, ticks: 1, box: [95 / 250, 95 / 250, 60 / 250, 60 / 250] },
         },
       }],
     },
-    yard: null, hub: null, processor: null, depot: null, focus: null, clamp: null, pylon: null,
+    clamp: {
+      tiers: [{
+        base: {
+          src: vector('clamp'), size: VECTOR_SIZE,
+          motion: { src: vector('clamp-core'), frames: 6, ticks: 3, box: [110 / 250, 110 / 250, 30 / 250, 30 / 250] },
+        },
+      }],
+    },
+    depot: { tiers: [{ base: { src: vector('depot'), size: VECTOR_SIZE } }] },
+    yard: null, hub: null, processor: null, focus: null, pylon: null,
     pump: null, recycler: null, wetland: null, studio: null, basalt: null, junction: null,
   },
   channels: [TRACK, TRACK, TRACK], // Haul, Belt, Trunk
@@ -67,7 +76,10 @@ export const THUMBS: {
   readonly goods: Readonly<Partial<Record<ResourceId, string>>>;
   readonly robot: string | null;
 } = {
-  buildings: { extractor: vector('extractor-thumb'), smelter: file('grinder-thumb') },
+  buildings: {
+    extractor: vector('extractor-thumb'), smelter: vector('grinder-thumb'),
+    clamp: vector('clamp-thumb'), depot: vector('depot-thumb'),
+  },
   goods: { scrap: file('scrap-thumb'), metal: file('metal-thumb'), slag: file('slag-thumb') },
   robot: null,
 };

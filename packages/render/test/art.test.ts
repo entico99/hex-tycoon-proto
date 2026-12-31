@@ -32,6 +32,7 @@ test('the state of a picture names the worst problem', () => {
   expect(artState(building({ status: 'short-power', speed: 500, wants: 1000 }))).toBe('throttled');
   expect(artState(building({ status: 'off-grid', speed: 0, wants: 1000, venting: true }))).toBe('no_power');
   expect(artState(building({ status: 'waste-full', speed: 0, wants: 0 }))).toBe('waste_jammed');
+  expect(artState({ ...building({ status: 'idle', speed: 0, wants: 0 }), kind: 'depot' })).toBe('working');
   expect(artState(building({ status: 'short-input', speed: 0, wants: 0 }))).toBe('paused');
   expect(artState(building({ status: 'packed', speed: 0, wants: 0 }))).toBe('paused');
 });
