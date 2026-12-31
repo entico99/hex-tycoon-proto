@@ -145,7 +145,8 @@ export type Job = {
   /** Work left, set when it starts. Zero while it waits. */
   readonly remainingTicks: number;
 } & (
-  | { readonly type: 'scout' | 'signal' | 'claim' | 'gather' | 'grind'; readonly hex: Axial }
+  /** `walk` only takes the bot there: the player's right click (D65). */
+  | { readonly type: 'scout' | 'signal' | 'claim' | 'gather' | 'grind' | 'walk'; readonly hex: Axial }
   | { readonly type: 'build'; readonly hex: Axial; readonly kind: StructureKind; readonly facing: number }
   | { readonly type: 'lay'; readonly hex: Axial; readonly in: number; readonly out: number; readonly channel: ChannelId }
   | { readonly type: 'relocate'; readonly structure: number; readonly hex: Axial }

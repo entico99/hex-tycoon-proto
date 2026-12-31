@@ -258,7 +258,7 @@ export interface MapEvents {
   /** The hex under the mouse, and where the mouse is on the canvas, at most once per frame. Null once it left or drags the map. */
   onHover(hex: Axial | null, at: Point): void;
   /** Right click. */
-  onCancel(): void;
+  onRightClick(hex: Axial): void;
   /** A drag with the left button of a mouse begins on this hex. True takes it, so that the map stays where it is. */
   onGrab(hex: Axial): boolean;
   /** The hex under the mouse during a drag that was taken. */
@@ -1945,9 +1945,9 @@ export function createRenderer(
       if (point) invalidate();
       else if (last) events.onHover(null, last);
     },
-    onCancel() {
+    onRightClick(point) {
       reportHover();
-      events.onCancel();
+      events.onRightClick(hexUnder(point));
     },
     onGrab(point) {
       reportHover();

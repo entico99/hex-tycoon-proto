@@ -99,6 +99,7 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] Port-free hulls, port collars on the walls, one OUT for the Extractor, and a shared set of status marks (D62)
 - [x] Junctions join and split corridors, from the Logistic Channel research (D63)
 - [x] Cargo Mites walk on tracks and show what corridors move, and a corridor turns by 60 degrees at most on one hex (D64)
+- [x] A right click sends the robot to a hex (D65)
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
 - [ ] Marcin has played it for 30 to 60 minutes and approved it
 

@@ -7,7 +7,7 @@ export interface CameraInput {
   /** Where the mouse is while no button is down, or null once it left or drags. Touch never hovers. */
   onHover(point: Point | null): void;
   /** Right click. */
-  onCancel(): void;
+  onRightClick(point: Point): void;
   /** A drag with the left button of a mouse begins here. True takes it, so that it does not pan. */
   onGrab(point: Point): boolean;
   /** Where the mouse is during a drag that was taken. */
@@ -102,7 +102,7 @@ export function attachCameraInput(element: HTMLElement, input: CameraInput): () 
   element.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     tap = undefined; // Ctrl and click on a Mac is a right click too
-    input.onCancel();
+    input.onRightClick(local(e));
   }, { signal });
   element.addEventListener('pointercancel', release, { signal });
   element.addEventListener('lostpointercapture', release, { signal });
