@@ -70,7 +70,7 @@ export interface ArtManifest {
   readonly buildings: Readonly<Record<StructureKind, BuildingArt | null>>;
   /** One entry for each corridor tier. */
   readonly channels: readonly Readonly<Record<ChannelShape, Sprite | null>>[];
-  /** Who carries a good along corridors. Without one, the corridor has no track, and a light shows its way. */
+  /** Who carries a good along corridors. Without one, a line and a light on its belt show its way. */
   readonly carriers: Readonly<Record<ResourceId, CarrierArt | null>>;
   /** One entry for each robot tier. */
   readonly robots: readonly (RobotArt | null)[];

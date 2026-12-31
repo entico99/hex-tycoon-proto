@@ -18,10 +18,10 @@ const vector = (name: string): string => `art/${name}.svg`;
  */
 const VECTOR_SIZE = (0.97 * 250) / 116;
 
-/** A track fills its hex, from wall to wall, so that rails meet. */
+/** A track goes from wall to wall and a little over them, on to the belts of buildings. */
 const TRACK_SIZE = 250 / 116;
 
-/** Tracks for Cargo Mites (D64). All tiers share them until one has pictures of its own. */
+/** Belts for Cargo Mites (D64), as wide as those that buildings bring, so that both make one line. All tiers share them until one has pictures of its own. */
 const TRACK: Readonly<Record<ChannelShape, Sprite | null>> = {
   straight: { src: vector('track'), size: TRACK_SIZE },
   bend: { src: vector('track-bend'), size: TRACK_SIZE },
