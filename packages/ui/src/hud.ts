@@ -196,6 +196,28 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   tooltip.setAttribute('aria-hidden', 'true');
   tooltip.hidden = true;
   let tipTimer: ReturnType<typeof setTimeout> | undefined;
+  let tipView: TooltipView | null = null;
+  let tipAt = { x: 0, y: 0 };
+  /** Sizes come from observers, so that moving the mouse never makes the browser lay out the page. */
+  let tipSize = { width: 0, height: 0 };
+  let rootSize = { width: 0, height: 0 };
+  /** Beside the mouse, on the side where there is room. */
+  function placeTooltip() {
+    const { width: w, height: h } = tipSize;
+    const x = tipAt.x + TOOLTIP_GAP + w > rootSize.width ? tipAt.x - TOOLTIP_GAP - w : tipAt.x + TOOLTIP_GAP;
+    const y = tipAt.y + TOOLTIP_GAP + h > rootSize.height ? tipAt.y - TOOLTIP_GAP - h : tipAt.y + TOOLTIP_GAP;
+    tooltip.style.transform = `translate(${Math.max(0, x)}px, ${Math.max(0, y)}px)`;
+  }
+  const sizes = new ResizeObserver((entries) => {
+    for (const { target, borderBoxSize: [box] } of entries) {
+      const size = { width: box!.inlineSize, height: box!.blockSize };
+      if (target === tooltip) tipSize = size;
+      else rootSize = size;
+    }
+    placeTooltip();
+  });
+  sizes.observe(tooltip);
+  sizes.observe(root);
 
   root.classList.add('hud');
   root.append(
@@ -289,27 +311,24 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
     },
     setTooltip(view, at) {
       if (!view) {
+        if (!tipView) return;
+        tipView = null;
         clearTimeout(tipTimer);
         tipTimer = undefined;
         tooltip.hidden = true;
         return;
       }
-      setText(tipTitle, view.title);
-      setLines(tipLines, 'p', view.lines);
+      if (view !== tipView) {
+        tipView = view;
+        setText(tipTitle, view.title);
+        setLines(tipLines, 'p', view.lines);
+      }
       if (at) {
-        // Beside the mouse, on the side where there is room. Measured while hidden from view, not from layout.
-        tooltip.style.visibility = tooltip.hidden ? 'hidden' : '';
-        const wasHidden = tooltip.hidden;
-        tooltip.hidden = false;
-        const { offsetWidth: w, offsetHeight: h } = tooltip;
-        tooltip.hidden = wasHidden;
-        const x = at.x + TOOLTIP_GAP + w > root.clientWidth ? at.x - TOOLTIP_GAP - w : at.x + TOOLTIP_GAP;
-        const y = at.y + TOOLTIP_GAP + h > root.clientHeight ? at.y - TOOLTIP_GAP - h : at.y + TOOLTIP_GAP;
-        tooltip.style.transform = `translate(${Math.max(0, x)}px, ${Math.max(0, y)}px)`;
+        tipAt = at;
+        placeTooltip();
       }
       if (!tooltip.hidden) return;
       tipTimer ??= setTimeout(() => {
-        tooltip.style.visibility = '';
         tooltip.hidden = false;
       }, TOOLTIP_MS);
     },

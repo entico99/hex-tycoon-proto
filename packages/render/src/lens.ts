@@ -3,6 +3,7 @@ import {
   RESOURCES, structureDef,
   type Axial, type Blocker, type ChannelId, type CorridorStatus, type PowerNode, type Structure, type StructureKind,
 } from '@hex/sim';
+import { remember } from './remember.ts';
 
 /** The channel to point out, how well everything runs, what is held up (D49), or null for the normal map. */
 export type Lens = ChannelId | 'throughput' | 'blockers' | null;
@@ -44,6 +45,9 @@ export const flowPrefix = (channel: ChannelId): string =>
 /** A rate as the map writes it. Smaller changes are not worth a redraw. */
 export const shownFlow = (milli: number): string => (milli / 1000).toFixed(1);
 
+/** `powerReports`, worked out once for each list of buildings. The map asks for it several times. */
+export const reportsOf = remember(powerReports);
+
 export interface Wire {
   readonly from: Axial;
   readonly to: Axial;
@@ -55,7 +59,7 @@ export interface Wire {
 
 /** Overhead wires: between joined nodes, and from the nearest node to each building it serves. */
 export function powerWires(structures: readonly Structure[]): Wire[] {
-  return powerReports(structures).flatMap((report) => {
+  return reportsOf(structures).flatMap((report) => {
     const { nodes, members } = report.grid;
     const [live, short] = [report.used > 0, isShort(report)];
     return [
@@ -94,7 +98,7 @@ export function powerRing(nodes: readonly PowerNode[], isKnown: (hex: Axial) => 
 
 /** Whole percent of what they could do that the users on short grids get, by structure id (D38). */
 export const shortShares = (structures: readonly Structure[]): ReadonlyMap<number, number> =>
-  new Map(powerReports(structures).filter(isShort).flatMap(({ grid, efficiency }) =>
+  new Map(reportsOf(structures).filter(isShort).flatMap(({ grid, efficiency }) =>
     grid.members.filter(isThrottled).map((s) => [s.id, Math.floor(efficiency / 10)] as const)));
 
 /** Whole points, as shown. The map redraws only when one of these changes. */

@@ -1,10 +1,18 @@
-import { portsOf, type Ports, type SimState } from '@hex/sim';
+import { portsOf, type Piece, type Ports, type SimState, type Structure } from '@hex/sim';
 
 type Layout = Pick<SimState, 'structures' | 'corridors' | 'pieces'>;
 
+/** A ghost of a corridor gives a new list with the same pieces for every move of the mouse. */
+const samePieces = (a: readonly Piece[], b: readonly Piece[]): boolean =>
+  a === b || (a.length === b.length && a.every((p, i) => {
+    const o = b[i]!;
+    return p === o || (p.id === o.id && p.in === o.in && p.out === o.out && p.channel === o.channel
+      && p.hex.q === o.hex.q && p.hex.r === o.hex.r);
+  }));
+
 /** Whether everything that decides the sides of buildings is the same: where they stand and what joins them. */
 export function sameLayout(a: Layout, b: Layout): boolean {
-  if (a.pieces !== b.pieces || a.structures.length !== b.structures.length || a.corridors.length !== b.corridors.length) return false;
+  if (!samePieces(a.pieces, b.pieces) || a.structures.length !== b.structures.length || a.corridors.length !== b.corridors.length) return false;
   if (a.structures !== b.structures && !a.structures.every((s, i) => {
     const t = b.structures[i]!;
     return s.id === t.id && s.kind === t.kind && s.facing === t.facing && s.forced === t.forced
@@ -16,17 +24,33 @@ export function sameLayout(a: Layout, b: Layout): boolean {
   });
 }
 
+export interface PortCache {
+  of(state: SimState, id: number): Ports;
+  /** The building with this id. */
+  site(state: SimState, id: number): Structure;
+}
+
 /** `portsOf`, worked out once for each building until the layout changes. A redraw asks for it many times. */
-export function createPortCache(): (state: SimState, id: number) => Ports {
+export function createPortCache(): PortCache {
   let last: SimState | undefined;
   let known = new Map<number, Ports>();
-  return (state, id) => {
-    if (state !== last) {
-      if (!last || !sameLayout(last, state)) known = new Map();
-      last = state;
-    }
-    let ports = known.get(id);
-    if (!ports) known.set(id, ports = portsOf(state, id));
-    return ports;
+  let sites: ReadonlyMap<number, Structure> = new Map();
+  const look = (state: SimState) => {
+    if (state === last) return;
+    if (!last || !sameLayout(last, state)) known = new Map();
+    if (state.structures !== last?.structures) sites = new Map(state.structures.map((s) => [s.id, s]));
+    last = state;
+  };
+  return {
+    of(state, id) {
+      look(state);
+      let ports = known.get(id);
+      if (!ports) known.set(id, ports = portsOf(state, id));
+      return ports;
+    },
+    site(state, id) {
+      look(state);
+      return sites.get(id)!;
+    },
   };
 }

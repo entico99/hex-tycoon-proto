@@ -1,5 +1,5 @@
 import {
-  applyCommand, buildingAt, canReadSignal, clearances, entries, equals, isClaimed, isStorage, isThrottled, lineProblem, linesOf, openJobs,
+  applyCommand, buildingAt, canReadSignal, clearances, entries, equals, hexKey, isClaimed, isStorage, isThrottled, lineProblem, linesOf, openJobs,
   pieceAt, powerReports, reaches, resourceDef, structureDef, survey, UNIT, UNREADABLE_SIGNAL,
   type Axial, type SimState, type Structure,
 } from '@hex/sim';
@@ -72,6 +72,24 @@ export interface HoverInfo {
   readonly tooltip: TooltipView | null;
   /** A click here would be refused in this mode. */
   readonly refused: boolean;
+}
+
+/**
+ * `describeHover`, worked out once for each hex until something else that it depends on changes. The
+ * state is a new object after every game step, so nothing here is ever older than one step.
+ */
+export function createHoverCache(): typeof describeHover {
+  let last: readonly unknown[] = [];
+  let known = new Map<string, HoverInfo>();
+  return (state, mode, hex, planning = false) => {
+    const from = [state, mode, planning];
+    if (from.some((x, i) => x !== last[i])) known = new Map();
+    last = from;
+    const key = hexKey(hex);
+    let info = known.get(key);
+    if (!info) known.set(key, info = describeHover(state, mode, hex, planning));
+    return info;
+  };
 }
 
 /** What to tell about the hex under the mouse. In a mode, why a click there would do nothing comes first. */
