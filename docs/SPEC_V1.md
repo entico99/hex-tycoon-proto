@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D64 on 2026-12-31. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57, D61 to D64 and D67 on 2026-12-31. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -273,12 +273,12 @@ D58 replaces where power comes from and how the Power Network is found.
 
 Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that set themselves by the first corridor.
 
-- A Grinder and a Recycler have three IN sides next to each other and three OUT sides across from them. Every corridor obeys them, also one that the player links by hand.
+- A Grinder has three IN sides next to each other and three OUT sides across from them. A Recycler has fewer since D67. Every corridor obeys them, also one that the player links by hand.
 - A corridor uses the side that faces the other building. A line that runs right between two sides may use either.
 - Two corridors between the same two buildings, one each way, are the exception: the one back may use the side right next to the first one. So one depot can still serve a Grinder's whole loop (D32). That side must be free (D60).
 - Turning a building is free and happens at once. Since D61 it sorts out the corridors, and since D62 only a laid corridor stops it. A move that would break a corridor is refused, too (D48).
 - "Link to…" marks only what a right side faces. A refusal names the side and says to rotate.
-- Pumps only give, and Waste Processors and Wetlands only take. All their sides are alike, so they do not turn. Neither does storage (D35). A Salvage Extractor turns since D62, because it has one way out.
+- Wetlands only take, on any side, so they do not turn. Neither does storage (D35). A Salvage Extractor turns since D62, a Water Pump and a Waste Processor since D67, because each has a single port.
 - A copied block keeps how its buildings are turned, but not the forced sides of storage.
 - In an older save, each Grinder and Recycler turns to where most of its corridors fit. The rest are cut, and the building says so.
 
@@ -528,7 +528,7 @@ Marcin asked for it on 2026-12-31 and chose the four options below. The numbers 
 - **The Research Studio is a building** for 10 Components. Research opens once one stands, in any order, and each technology works for good. How it is paid is in D54. Moving or removing the Studio keeps everything that is known.
 - **Waste Relief** is Better Processing and Better Venting in one: Basic Waste Processors clear twice as much Waste (four times before D60), and every building loses its Waste 50% faster by itself. High-flow Recycling is parked.
 - **Logistic Channel** unlocks the upgrades to Belt and Trunk. Until then every corridor is a Haul (1.5 per second), less than one Extractor makes. The lock is data on the tier (`CORRIDOR_TIERS`). Laying, turning, unlinking and moving corridors stay as they were, and what was upgraded before keeps its speed.
-- **Basalt Extractor** unlocks a building of that name, on Basalt Rock only. It gives Scrap, so Grinders, yards, corridors, pickup switches and lenses treat it like any other machine.
+- **Basalt Extractor** unlocked a building of that name, on Basalt Rock only. Since D67 it is called Basalt Digging and lets the Salvage Extractor stand there. It gives Scrap, so Grinders, yards, corridors, pickup switches and lenses treat it like any other machine.
 - The Research button at the top, or the key T, opens the panel. The Studio shows the same. The research buttons are gone from Jobs and from other buildings.
 - Older saves: Better Processing or Better Venting becomes Waste Relief, even if only one was known. High-flow Recycling is paid back with 1,200 EU. A save with a faster corridor, or an upgrade ordered or planned, gets the Logistic Channel for free. No save gets a Studio.
 
@@ -549,7 +549,7 @@ Marcin decided this on 2026-12-31, after trying D53. Research no longer takes EU
 
 - **The Studio needs power and Components**: 1 Power per second, and 1 Component per second while it researches. In a shortage it slows like any other user, and without either it stands still.
 - **Components have to be brought to it**, like to an Exploration Depot. It holds 20. A Grinder beside it joins by itself. A Storage Yard or Supply Depot feeds it only if the player links it, so research never draws on storage by itself.
-- **Prices**: Logistic Channel 40 Components, Waste Relief 60, Basalt Extractor 80. That is what the old EU prices were worth.
+- **Prices**: Logistic Channel 40 Components, Waste Relief 60, Basalt Digging 80. That is what the old EU prices were worth.
 - The player picks one technology at a time (Claude). Without one the Studio uses nothing. Pausing, or picking another, keeps what was used so far (Claude).
 - Several Studios work on the same technology, and together never use more than its price (Claude).
 - Components become EU only in an Exploration Depot. Depots and claim prices stay as they were.
@@ -625,8 +625,8 @@ Marcin asked for it on 2026-12-31: players should route several machines into fe
 
 - **A Basic Waste Processor clears 1.5 Waste per second**, what 3 Grinders make, instead of 0.05. It holds 60 instead of 30, which is 40 seconds of 3 Grinders (Claude). Price and power stay.
 - With 4 Grinders on it, each runs at about 89%, and the first jam comes after about 11 minutes. With 6 they run at about 62%, and it comes after 3 to 4 minutes.
-- **Waste Relief doubles that**, instead of four times: 6 Grinders, one for each side (Claude). The faster trickle stays.
-- **It takes Waste on all six sides**, so up to six corridors reach it. Its panel says how many Grinders it keeps up with, and how much comes in.
+- **Waste Relief doubles that**, instead of four times: 6 Grinders (Claude). The faster trickle stays.
+- **It takes Waste on one side only** since D67 (before, on all six), so Junctions have to join the corridors. Its panel says how many Grinders it keeps up with, and how much comes in.
 - With less Waste than it could clear, it counts as running, not as short of input, so the Blockers lens leaves it alone (Claude).
 - Buildings side by side still join by themselves. Nothing forbids a processor beside each Grinder. It is only not worth its Power any more.
 - **A side of a Grinder or Recycler serves one neighbour.** Before, a corridor that leaned on the side next to its own (D33) could end up on the same side as the corridor to another neighbour. Such an order is refused now, and a turn drops the newer of the two (D61). The refusal names the corridor that has the side. Goods and Waste to the same neighbour may share one. What older games have stays.
@@ -649,7 +649,7 @@ Marcin asked for it on 2026-12-31. It replaces the refusal of D33 for turning on
 
 Marcin's prompt of 2026-12-31, with two hulls and a sheet of ports. It goes further than D61. Points marked (Claude) are Claude's readings.
 
-- **Fixed ports.** Unturned, a Salvage Extractor gives out at the bottom only (south). A Grinder takes in at the top and the two walls beside it, and gives out at the bottom and the two beside that. All six are there from the start, dim until a corridor uses them (Marcin, 2026-12-31). Research does not open ports. A Recycler keeps its halves (D33), and a Basalt Extractor gives out on any side until it has a hull of its own (Claude).
+- **Fixed ports.** Unturned, a Salvage Extractor gives out at the bottom only (south). A Grinder takes in at the top and the two walls beside it, and gives out at the bottom and the two beside that. All six are there from the start, dim until a corridor uses them (Marcin, 2026-12-31). Research does not open ports. The Recycler, the Waste Processor and the Water Pump follow in D67.
 - An Extractor is suggested with its way out toward a building that uses the goods, then toward storage, then toward free land (Claude).
 - **R turns clockwise**, as in the prompt. In the code `facing` still counts the other way, like `DIRECTIONS`.
 - **What a turn does shows at each wall:**
@@ -672,7 +672,7 @@ Marcin's prompt of 2026-12-31, with two hulls and a sheet of ports. It goes furt
 
 Marcin, 2026-12-31: corridors that join and split are "a feature that will be enabled by a research". It answers TBD 1. Marcin did not name the research or the rule for splitting, so the points marked (Claude) are Claude's choices.
 
-- The **Junction** takes one hex. Any of its six sides takes in or gives out, as the corridors on it ask, so one building joins, splits, or does both (Claude). Pieces keep one IN and one OUT (D42).
+- The **Junction** takes one hex. Any of its six sides takes in or gives out, as the corridors on it ask, so one building joins or splits, up to 2 corridors since D67. Pieces keep one IN and one OUT (D42).
 - It needs the **Logistic Channel** research, costs 2 Components and needs no power (Claude).
 - **Even shares** (Claude): what comes in is split evenly over the corridors that lead on. What one cannot take goes to the others. Corridors that come in share an exit that is too small evenly, too. That is the rule of D6 for buildings.
 - It has no speed of its own. The tiers of its corridors are the limit. It holds up to 20 of a good on its way, enough for three full Trunks.
@@ -701,13 +701,28 @@ Marcin's prompt of 2026-12-31, with a sheet of tracks and a sheet of mites. It r
 - **Water** has no carrier on the sheet, so its corridors keep the line and the light. **Buildings side by side** have no track between them, so there only the bays light up and move, as always (D62). Mites do not walk back empty (Claude).
 - Saves have version 26, for `moved`. No other result of the sim changes.
 
+### D67. Fewer ports, small Junctions, and no Basalt Extractor
+
+Marcin asked for it on 2026-12-31. Points marked (Claude) are Claude's readings.
+
+- **A Junction joins 2 corridors into 1, or splits 1 into 2**, and never both. A further corridor is refused, and the refusal says what the Junction does already. Orders that are not done yet count. Two in a row join three. Larger ones may come later. The number is `relay.branches` in `structures.ts`.
+- **One research for joining and splitting**: the Logistic Channel, as in D63. Plain corridors and mites need none (Claude).
+- **A Basic Waste Processor takes in on one side** (north, unturned). It still clears what 3 Grinders make, and a plain Haul carries just that much. So until Junctions are known, a processor serves one Grinder. A further Grinder can have a processor of its own, or give its Waste to a Supply Depot that a processor empties.
+- **A Water Pump gives out on one side** (south), to one building. A Junction shares its water.
+- **A Recycler takes in on two sides across from each other** (north and south). Either takes Waste or water. It gives out on one side, south-east (Claude).
+- **All three turn** like an Extractor. A building with a single port is suggested with it toward free land if nothing beside it fits (Claude).
+- **The Basalt Extractor is gone.** The Salvage Extractor stands on Basalt Rock too, once Basalt Digging is researched (80 Components, as before). It costs and uses there what it does on a Scrap Field: 20 Scrap and 1 Power per second, where the old building took 15 Components and 1.5 (Claude).
+- **Research always ends**: a Studio in a power shortage used to stop just before the end, because the last bit of work was rounded down to nothing. With one vent that stopped the first research, and with it Junctions.
+- A scripted new game with one vent, one Extractor and one Grinder knows Junctions after about 4 minutes.
+- **Games from before end** (save version 28), because their corridors end at walls that have no port now. An auto-save is kept as a copy, as in D58. Marcin wants no migrations for now.
+
 ## Rules and numbers
 
 All numbers are placeholders for balancing. They live in `structures.ts`, `ecology.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
 
 | Structure | Cost | Does |
 |---|---|---|
-| Salvage Extractor | 20 Scrap | 2 Scrap per second, on Scrap Fields only |
+| Salvage Extractor | 20 Scrap | 1 Power into 2 Scrap per second, on Scrap Fields, and on Basalt Rock after its research (D67) |
 | Grinder | 30 Scrap | 2 Scrap into 1 Component and 0.5 Waste per second |
 | Storage Yard | 20 Scrap | 4 slots for one good: 200 Scrap or 400 Components (D48); what it holds pays for everything but land |
 | Supply Depot | 25 Components | 6 slots for Scrap, Components and Waste (D32) |
@@ -720,7 +735,6 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Recycler | 20 Components | 0.5 Waste, 1 Water and 1 Power into 0.25 Scrap per second. |
 | Wetland | 10 Components | Uses 1 Water per second |
 | Research Studio | 10 Components | 1 Component and 1 Power per second into research (D54) |
-| Basalt Extractor | 15 Components, and its research | 1.5 Power into 2 Scrap per second, on Basalt Rock only (D53) |
 
 | Ecology | Value |
 |---|---|
@@ -763,7 +777,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 - Terrain sets the walking time and scales the claim price: Ash Flat 100%, Scrap Field 150%, Basalt Rock and Water 80%.
 - EU of one unit: Scrap 1, Components 10.
 - Distance curve, where x is the distance beyond 2: 50 + 86x² EU. That is 50 at distance 2, 136 at 3, 394 at 4, 824 at 5, 1,426 at 6, 2,200 at 7, 3,146 at 8 and 4,264 at 9.
-- Research (D54): Logistic Channel 40 Components, Waste Relief 60 (the trickle removes 0.15 instead of 0.1), Basalt Extractor 80.
+- Research (D54): Logistic Channel 40 Components, Waste Relief 60 (the trickle removes 0.15 instead of 0.1), Basalt Digging 80.
 - Volume factor: +300% x claims / (claims + 200). That is +33% after 25 claims, +100% after 100 and +214% after 500.
 - A Uranium deposit doubles the price of its hex. It covers up to 4% of the region.
 - Every region starts the same way: 9 claimed hexes (D40), no buildings and no goods (D45), at least three Scrap Fields, and two water tiles in sight.
@@ -813,4 +827,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Version 20 adds the order to unload the robot (D50), and changes nothing in older saves. Version 21 turns the first research into the technologies of D53. Version 22 adds what the Studio works on and the Components used so far (D54). Version 23 adds the order to load, and an amount to the order to unload (D55); goods, orders and what they set aside stay as they are. Version 24 adds the source that a building taps (D58); older games are still read by tests, but cannot be played on. Version 25 adds the pairs that the player unlinked (D61), and turns Grinders and Extractors to fit their new sides (D62). Version 26 notes what each corridor moved in the last tick (D64). Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Version 20 adds the order to unload the robot (D50), and changes nothing in older saves. Version 21 turns the first research into the technologies of D53. Version 22 adds what the Studio works on and the Components used so far (D54). Version 23 adds the order to load, and an amount to the order to unload (D55); goods, orders and what they set aside stay as they are. Version 24 adds the source that a building taps (D58); older games are still read by tests, but cannot be played on. Version 25 adds the pairs that the player unlinked (D61), and turns Grinders and Extractors to fit their new sides (D62). Version 26 notes what each corridor moved in the last tick (D64). Version 28 is the first with the ports of D67; older games are still read by tests, but cannot be played on. Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.

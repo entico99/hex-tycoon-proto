@@ -4,7 +4,7 @@ import {
   nextShape, openJobs, PIECE_SHAPES, pieceAt, serialize, shapeOf, survey, tick, turnBend, UNIT, portsOf,
 } from '../src/index.ts';
 import type { Axial, ChannelId, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, ownAll, play, reasonFor, run, SEED, settle, turned, units, researched, aimed, inFrom } from './helpers.ts';
+import { banked, base, facing, ownAll, play, reasonFor, run, SEED, settle, turned, units, researched, aimed, inFrom, takesAt } from './helpers.ts';
 
 // Corridor pieces on the hex grid (D42)
 
@@ -215,7 +215,7 @@ test('a line comes apart when the building at its end is turned away, joins agai
 
 test('12. Components and Waste on two lines from one Grinder never mix', () => {
   const start = field(['smelter', h(0, 0), { metal: 20, slag: 20 }], ['yard', h(-3, 0)], ['processor', h(-3, 3)]);
-  const s = run(settle(play(start,
+  const s = run(settle(play(facing(start, 3, takesAt(1)),
     lay(1, [h(-1, 0), h(-2, 0)], h(-3, 0)), lay(1, [h(-1, 1), h(-2, 2)], h(-3, 3), 'waste'),
   )), 100);
   expect(s.corridors.map((c) => [c.from, c.to, c.channel])).toEqual([[1, 2, 'solids'], [1, 3, 'waste']]);
@@ -336,14 +336,14 @@ test('a line laid for goods carries waste once a processor stands at its end, ho
   const open = settle(play(aimed(field(['smelter', h(0, 0), { slag: 20 }], ['yard', h(-4, 0), { scrap: 200, metal: 200 }]), 1, h(1, 0)), lay(1, row(h(1, 0), 2), null)));
   expect(open.pieces.map((p) => p.channel)).toEqual(['solids', 'solids']);
   // The processor comes later.
-  const built = settle(play(open, { type: 'build', kind: 'processor', hex: h(3, 0) }));
+  const built = settle(play(open, { type: 'build', kind: 'processor', hex: h(3, 0), facing: takesAt(3) }));
   const processor = built.structures.find((s) => s.kind === 'processor')!.id;
   expect(built.corridors).toMatchObject([{ from: 1, to: processor, channel: 'waste', pieces: { length: 2 } }]);
   expect(built.pieces.every((p) => p.channel === 'waste')).toBe(true);
   expect(run(built, 50).corridors[0]!.flow).toBeGreaterThan(0);
 
   // Or the line goes on to one that stands there.
-  const stands = settle(play(open, { type: 'build', kind: 'processor', hex: h(4, 0) }));
+  const stands = settle(play(open, { type: 'build', kind: 'processor', hex: h(4, 0), facing: takesAt(3) }));
   const joined = settle(play(stands, lay(piece(stands, h(2, 0)).id, [h(3, 0)], h(4, 0))));
   expect(joined.corridors).toMatchObject([{ from: 1, channel: 'waste', pieces: { length: 3 } }]);
 });

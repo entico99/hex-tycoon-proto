@@ -77,6 +77,8 @@ export function base(...list: [StructureKind, Axial, Amounts?][]): SimState {
 export const inFrom = (side: number): number => (side + 5) % 6;
 /** How a Salvage Extractor stands that gives out on this side (D62). */
 export const outTo = (side: number): number => (side + 1) % 6;
+/** How a Waste Processor or a Recycler stands that takes in on this side, a Recycler also across from it (D67). */
+export const takesAt = (side: number): number => (side + 4) % 6;
 
 /** An Extractor in `base` gives out toward the first building in the list that stands beside it. */
 function towardFirst(hex: Axial, others: readonly Axial[]): number {
@@ -116,6 +118,9 @@ export const networked = (state: SimState): SimState => ({ ...state, techs: ['po
 
 /** The same game after these technologies were researched, with nothing paid. */
 export const researched = (state: SimState, ...techs: TechId[]): SimState => ({ ...state, techs: [...state.techs, ...techs] });
+
+/** Turns a building without asking. */
+export const facing = (s: SimState, id: number, to: number): SimState => ({ ...s, structures: s.structures.map((x) => (x.id === id ? { ...x, facing: to } : x)) });
 
 /** Turns a Grinder without asking, so that it takes in on this side and the two after it. */
 export const turned = (state: SimState, id: number, side: number): SimState => ({

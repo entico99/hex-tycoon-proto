@@ -37,7 +37,7 @@ export const isStorage = (kind: StructureKind): boolean => structureDef(kind).ba
 export const canRotate = (kind: StructureKind): boolean => structureDef(kind).sides !== undefined;
 
 /** A Junction, where corridors join and split (D63). */
-export const isRelay = (kind: StructureKind): boolean => structureDef(kind).relay === true;
+export const isRelay = (kind: StructureKind): boolean => structureDef(kind).relay !== undefined;
 
 /** Whether it has sides worth showing. */
 export const hasPorts = (kind: StructureKind): boolean => isStorage(kind) || isRelay(kind) || canRotate(kind);

@@ -49,7 +49,7 @@ export const ART: ArtManifest = {
       }],
     },
     yard: null, hub: null, processor: null, depot: null, focus: null, clamp: null, pylon: null,
-    pump: null, recycler: null, wetland: null, studio: null, basalt: null, junction: null,
+    pump: null, recycler: null, wetland: null, studio: null, junction: null,
   },
   channels: [TRACK, TRACK, TRACK], // Haul, Belt, Trunk
   carriers: { scrap: mite('scrap'), metal: mite('metal'), slag: mite('slag'), water: null },

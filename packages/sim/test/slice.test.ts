@@ -1,27 +1,35 @@
 import { expect, test } from 'vitest';
-import { deserialize, ecologyAt, powerGrids, serialize, structureById, UNIT,
+import { chunkOf, deserialize, localIndex, ecologyAt, powerGrids, serialize, structureById, UNIT,
 } from '../src/index.ts';
-import type { SimState, StructureKind } from '../src/index.ts';
+import type { Axial, SimState, StructureKind } from '../src/index.ts';
 import { networked, ownAll, play, reasonFor, run, SEED, settle, via, opened, seamed, inFrom, outTo } from './helpers.ts';
 
 /** Two scrap fields come with every region. */
 const SITES = {
   extractor: { q: 1, r: 0 }, second: { q: 0, r: 1 }, smelter: { q: 0, r: 0 }, depot: { q: -1, r: 0 },
-  focus: { q: 2, r: 0 }, pylon: { q: 0, r: 2 }, pump: { q: -2, r: 3 }, recycler: { q: -1, r: 2 },
-  wetland: { q: -2, r: 4 }, bin: { q: -1, r: 3 },
+  focus: { q: 2, r: 0 }, pylon: { q: 0, r: 3 }, pump: { q: -1, r: 3 }, recycler: { q: -1, r: 2 },
+  well: { q: -2, r: 3 }, wetland: { q: -3, r: 4 }, bin: { q: 0, r: 2 },
 } as const;
 type Site = keyof typeof SITES;
 
+/** The same land with water on one more hex. */
+function watered(state: SimState, hex: Axial): SimState {
+  const { cq, cr } = chunkOf(hex, state.map.chunkSize);
+  const i = localIndex(hex, state.map.chunkSize);
+  const put = (text: string, char: string) => text.slice(0, i) + char + text.slice(i + 1);
+  return { ...state, map: { ...state.map, chunks: state.map.chunks.map((c) => (c.cq === cq && c.cr === cr ? { ...c, terrain: put(c.terrain, 'w'), seen: put(c.seen, '1') } : c)) } };
+}
+
 /** A base with all five channels, built only through commands. */
 function fiveChannels(): { state: SimState; id: (site: Site | 'yard') => number } {
-  const start = networked(seamed(ownAll(opened(SEED)), SITES.focus));
+  const start = watered(networked(seamed(ownAll(opened(SEED)), SITES.focus)), { q: -2, r: 4 });
   const rich = {
     ...start,
-    structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, scrap: 200 * UNIT, metal: 60 * UNIT } })),
+    structures: start.structures.map((s) => ({ ...s, stock: { ...s.stock, scrap: 200 * UNIT, metal: 80 * UNIT } })),
   };
-  const kinds: Partial<Record<Site, StructureKind>> = { second: 'extractor', bin: 'yard' };
-  // The Grinder takes in from the south-east, the Recycler from the north-west.
-  const facings: Partial<Record<Site, number>> = { smelter: inFrom(5), recycler: 2, extractor: outTo(3), second: outTo(2) };
+  const kinds: Partial<Record<Site, StructureKind>> = { second: 'extractor', bin: 'yard', well: 'pump' };
+  // Waste comes to the Recycler from the north, water from the south, and its Scrap goes out to the south-east.
+  const facings: Partial<Record<Site, number>> = { smelter: inFrom(5), pump: outTo(2), well: outTo(4), extractor: outTo(3), second: outTo(2) };
   const sites = Object.keys(SITES) as Site[];
   let state = settle(play(rich, ...sites.map((site) => (
     { type: 'build', kind: kinds[site] ?? (site as StructureKind), hex: SITES[site], facing: facings[site] ?? 0 } as const
@@ -30,7 +38,7 @@ function fiveChannels(): { state: SimState; id: (site: Site | 'yard') => number 
     site === 'yard' ? 1 : state.structures.find((s) => s.hex.q === SITES[site].q && s.hex.r === SITES[site].r)!.id;
   const links: [Site | 'yard', Site | 'yard'][] = [
     ['extractor', 'smelter'], ['second', 'smelter'], ['smelter', 'depot'],
-    ['pump', 'recycler'], ['pump', 'wetland'], ['yard', 'depot'], ['recycler', 'bin'],
+    ['pump', 'recycler'], ['well', 'wetland'], ['yard', 'depot'], ['recycler', 'bin'],
   ];
   state = settle(play(
     state, ...links.map(([from, to]) => ({ type: 'link', from: id(from), to: id(to) } as const)),
@@ -60,7 +68,7 @@ test('all five channels run together, and the loop holds for 10,000 ticks', () =
 test('cutting the power brings the waste back, and nothing is lost for good', () => {
   const { state, id } = fiveChannels();
   // Its Components go to a yard that no depot empties, to pay for the next one.
-  const spare = { ...structureById(state, 1)!, id: state.nextId, hex: { q: 0, r: 3 }, stores: 'metal' as const, stock: { scrap: 0, metal: 5 * UNIT } };
+  const spare = { ...structureById(state, 1)!, id: state.nextId, hex: { q: 1, r: 3 }, stores: 'metal' as const, stock: { scrap: 0, metal: 5 * UNIT } };
   const saved = { ...state, nextId: state.nextId + 1, structures: [...state.structures, spare] };
   const dark = run(play(saved, { type: 'remove', structure: id('pylon') }), 6000);
   const smelter = structureById(dark, id('smelter'))!;

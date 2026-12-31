@@ -50,7 +50,7 @@ export const ROBOT_ICON: string = THUMBS.robot ?? ROBOT;
 const TECH_ICONS: Readonly<Partial<Record<TechId, () => string>>> = {
   'logistic-channel': () => CORRIDOR,
   'waste-relief': () => buildingIcon('processor'),
-  'basalt-extractor': () => buildingIcon('basalt'),
+  'basalt-extractor': () => buildingIcon('extractor'),
   'crystal-harness': () => buildingIcon('focus'),
 };
 

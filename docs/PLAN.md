@@ -82,7 +82,7 @@ Next, once Marcin says so: the research tree.
 
 ## List 1: PC vertical slice (comes before the research tree)
 
-Marcin decided on 2026-12-30: the game is PC first, for desktop and Steam. The next goal is a session of 30 to 60 minutes that plays well with mouse and keyboard. The slice adds no resource, and only the two buildings that Marcin asked for on 2026-12-31: Research Studio and Basalt Extractor.
+Marcin decided on 2026-12-30: the game is PC first, for desktop and Steam. The next goal is a session of 30 to 60 minutes that plays well with mouse and keyboard. The slice adds no resource, and only the building that Marcin asked for on 2026-12-31: the Research Studio. The Basalt Extractor came with it and went again (D67).
 
 One pull request each, in this order. Step 1 starts after the corridor pieces are merged.
 
@@ -99,6 +99,7 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] Port-free hulls, port collars on the walls, one OUT for the Extractor, and a shared set of status marks (D62)
 - [x] Junctions join and split corridors, from the Logistic Channel research (D63)
 - [x] Cargo Mites walk on tracks and show what corridors move, and a corridor turns by 60 degrees at most on one hex (D64)
+- [x] Fewer ports: one way into a Waste Processor, one out of a Water Pump, two opposite ways into a Recycler. A Junction joins 2 or splits into 2. No Basalt Extractor: the Salvage Extractor digs basalt (D67)
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
 - [ ] Marcin has played it for 30 to 60 minutes and approved it
 
@@ -127,6 +128,7 @@ Still open, waiting for Marcin: how the game is packaged for Steam (after the sl
 - Tiers of buildings, and robots that cover 2 or 3 hexes. The art manifest has places for them (D56)
 - Transmission Tunnel: an entrance and an exit piece, up to 3 hexes apart, that pass under buildings and corridors
 - Basalt as a good of its own
+- Larger Junctions: 3 into 1 or 1 into 3, perhaps from research (D67)
 - More research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors
 - Balance pass: the exact expansion curves, factors and caps (D15), deposit shares and limits (D16), job ticks and tool tiers (D18), and all other placeholder numbers
