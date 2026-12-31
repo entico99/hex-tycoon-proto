@@ -15,10 +15,16 @@ import type {
 import { isStructureKind, PICKUP_MODES, structureDef, type StructureKind } from './structures.ts';
 import { isTechId, RESEARCH, techDef, type TechId } from './techs.ts';
 import { terrainByCode } from './terrain.ts';
-import { createInitialState, generateMap, inMap, ORIGIN } from './world.ts';
+import { createInitialState, generateMap, inMap, ORIGIN, sourceAt } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 23;
+export const SAVE_VERSION = 24;
+
+/**
+ * Older regions have no sources of power (D58), so nothing in them could be powered any more. They still
+ * load, for tests and tools, but `loadGame` refuses them. Marcin wants no migration of old games for now.
+ */
+export const OLDEST_PLAYABLE = 24;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -516,6 +522,13 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // A tap notes the source that it stands on (D58). An older region has none.
+  23: (save) => {
+    const { state } = save;
+    if (needsRegion(state)) return save;
+    if (!isObject(state) || !isListOf(state['structures'], isObject)) throw new SaveError(DAMAGED);
+    return { ...save, state: { ...state, structures: state['structures'].map((s) => ({ ...s, source: null })) } };
+  },
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -554,7 +567,12 @@ function paidInVersion3({ from, to, tier }: Json, structures: readonly Json[]): 
 }
 
 export class SaveError extends Error {
-  override readonly name = 'SaveError';
+  override readonly name: string = 'SaveError';
+}
+
+/** The save is fine, but its game cannot go on in this build. */
+export class OutdatedError extends SaveError {
+  override readonly name = 'OutdatedError';
 }
 
 export function serialize(state: SimState, seed: number): string {
@@ -602,6 +620,14 @@ export function deserialize(json: string): SaveFile {
     loaded = credit(loaded, scaleAmounts(structureDef('focus').cost, UNIT));
   }
   return { format, version: SAVE_VERSION, seed: world, state: loaded };
+}
+
+/** Loads a game to play on. Throws SaveError on anything unusable, and on a game from before heat vents. */
+export function loadGame(json: string): SaveFile {
+  const save = deserialize(json);
+  const { version } = JSON.parse(json) as SaveFile;
+  if (version < OLDEST_PLAYABLE) throw new OutdatedError('That game is from before heat vents and cannot go on');
+  return save;
 }
 
 /** The last two arguments exist so tests can exercise migrations before one ships. */
@@ -710,7 +736,7 @@ function isState(state: unknown): state is SimState {
       structureIds.add(s['id']);
       const { stock } = s;
       return (
-        isHex(s['hex']) && isAmounts(stock) && isAmounts(s['paid']) &&
+        isHex(s['hex']) && s['source'] === (structureDef(s['kind']).taps ? sourceAt(map, s['hex']) : null) && isAmounts(stock) && isAmounts(s['paid']) &&
         isListOf(s['refuses'], isResourceId) && isGoodFor(s['kind'], s['stores']) &&
         structureDef(s['kind']).slots.every((slot) => stock[slot.resource] !== undefined) &&
         isKey(STRUCTURE_STATUS, s['status']) && isCount(s['speed']) && isCount(s['wants']) &&

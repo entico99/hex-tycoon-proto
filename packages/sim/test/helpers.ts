@@ -1,15 +1,36 @@
 import { expect } from 'vitest';
 import {
-  applyCommand, claimHex, createInitialState, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal,
+  applyCommand, chunkOf, claimHex, createInitialState, depositDef, DEPOSITS, localIndex, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal,
   tick, UNIT,
 } from '../src/index.ts';
-import type { Amounts, Axial, ChannelId, Command, GameMap, MapConfig, ResourceId, SimState, StructureKind, TechId } from '../src/index.ts';
+import type { Amounts, Axial, ChannelId, Command, DepositId, GameMap, MapConfig, ResourceId, SimState, StructureKind, TechId } from '../src/index.ts';
 
 export const SEED = 7;
 
+const codeOf = (id: DepositId): string => depositDef(id).code;
+const SOURCE_CODES = DEPOSITS.filter((d) => 'source' in d).map((d) => d.code).join('');
+
+/** The same region without any source of power, for tests that are not about them (D58). */
+export const plain = (state: SimState): SimState => ({
+  ...state,
+  map: { ...state.map, chunks: state.map.chunks.map((c) => ({ ...c, deposits: c.deposits.replace(new RegExp(`[${SOURCE_CODES}]`, 'g'), NO_DEPOSIT) })) },
+});
+
+/** Puts a source under a hex. */
+export function withSource(state: SimState, hex: Axial, id: DepositId): SimState {
+  const { cq, cr } = chunkOf(hex, state.map.chunkSize);
+  const i = localIndex(hex, state.map.chunkSize);
+  const put = (text: string) => text.slice(0, i) + codeOf(id) + text.slice(i + 1);
+  return { ...state, map: { ...state.map, chunks: state.map.chunks.map((c) => (c.cq === cq && c.cr === cr ? { ...c, deposits: put(c.deposits) } : c)) } };
+}
+
+/** Seams under these hexes, and what it takes to build a Crystal Focus there. */
+export const seamed = (state: SimState, ...hexes: Axial[]): SimState =>
+  hexes.reduce((s, hex) => withSource(s, hex, 'seam'), researched(state, 'crystal-harness'));
+
 /** A new region after its first steps: a yard with 60 Scrap stands. Until D45 every game began like this. */
 export function opened(seed: number, config?: MapConfig): SimState {
-  const start = createInitialState(seed, config);
+  const start = banked(plain(createInitialState(seed, config)), 0);
   return { ...start, nextId: 2, structures: [newStructure(1, 'yard', { q: 0, r: -1 }, { scrap: 60 })] };
 }
 
@@ -39,7 +60,7 @@ export function reasonFor(state: SimState, command: Command): string {
  * and with enough EU in the bank to claim a few hexes.
  */
 export function base(...list: [StructureKind, Axial, Amounts?][]): SimState {
-  const start = createInitialState(SEED);
+  const start = plain(createInitialState(SEED));
   return {
     ...start,
     expansion: { claims: 0, bankedEu: 1000 * UNIT },
@@ -72,7 +93,7 @@ export const ownAll = (state: SimState): SimState => ({
 });
 
 /** The same game after the Power Network was discovered. */
-export const networked = (state: SimState): SimState => ({ ...state, techs: ['power-network'] });
+export const networked = (state: SimState): SimState => ({ ...state, techs: ['power-network', ...state.techs] });
 
 /** The same game after these technologies were researched, with nothing paid. */
 export const researched = (state: SimState, ...techs: TechId[]): SimState => ({ ...state, techs: [...state.techs, ...techs] });

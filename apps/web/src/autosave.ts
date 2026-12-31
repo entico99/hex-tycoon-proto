@@ -1,9 +1,9 @@
-import { deserialize, type SaveFile } from '@hex/sim';
+import { loadGame, OutdatedError, type SaveFile } from '@hex/sim';
 
 /** What the Save button writes. Auto-save never touches it. */
 export const SAVE_KEY = 'hex-tycoon.save';
 export const AUTO_KEY = 'hex-tycoon.auto';
-/** The last auto-save that could not be read, kept so that nothing is lost for good. */
+/** The last auto-save that could not be read or go on, kept so that nothing is lost for good. */
 export const BROKEN_KEY = 'hex-tycoon.auto-unreadable';
 
 /** Names the tab that saves: the one opened last. */
@@ -33,9 +33,9 @@ export function restore(store: Store): Restored {
     }
     if (json === null) continue;
     try {
-      return { save: deserialize(json), ...(problem ? { problem } : {}) };
-    } catch {
-      problem = 'The last game could not be read';
+      return { save: loadGame(json), ...(problem ? { problem } : {}) };
+    } catch (error) {
+      problem = error instanceof OutdatedError ? `${error.message}. This is a new one` : 'The last game could not be read';
       if (key !== AUTO_KEY) continue;
       try {
         // The next auto-save overwrites it, and a newer build may still be able to read it.

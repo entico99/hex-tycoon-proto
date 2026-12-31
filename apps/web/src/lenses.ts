@@ -1,5 +1,5 @@
 import {
-  BLOCKERS, blockersOf, deliveredFlow, goodsTotals, isShort, powerReports, resourceDef, structureDef,
+  BLOCKERS, blockersOf, deliveredFlow, goodsTotals, isShort, powerReports, resourceDef, structureDef, tapFor,
   type Blocker, type SimState,
 } from '@hex/sim';
 import { BLOCKER_MARKS, shownSpeed, type Lens } from '@hex/render';
@@ -36,8 +36,8 @@ function describeGrids({ structures }: SimState): string[] {
   const cutOff = structures.filter((s) => s.status === 'off-grid').length;
   const sum = (of: 'supply' | 'demand') => rate(grids.reduce((n, r) => n + r[of], 0));
   return [
-    // Before the first Crystal Focus there is no grid at all (D48).
-    ...(grids.length === 0 ? ['Nothing makes power yet. A Crystal Focus does'] : []),
+    // Before the first vent is tapped there is no grid at all (D58).
+    ...(grids.length === 0 ? [`Nothing makes power yet. A ${tapFor('vent').label} on a heat vent does`] : []),
     ...(grids.length > 1 ? [`${grids.length} grids together: ${sum('supply')} made, ${sum('demand')} needed per s`] : []),
     ...grids.slice(0, GRIDS_SHOWN).map((r) => {
       const { nodes, members } = r.grid;

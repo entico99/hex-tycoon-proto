@@ -6,6 +6,7 @@ import { hasNoRoom, isPackFull, packBeside } from './backpack.ts';
 import { credit } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { BACKPACK_SLOTS, BY_HAND, HAND_GRIND, JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
+import type { TapKind } from './deposits.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
 import {
   hasBothEnds, hexAfter, hexBefore, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
@@ -23,13 +24,24 @@ import {
   canCome, canUnload, gives, missingGoods, planSources, putBack, reliefFor, reservedAt, returnsFor, SOURCE_UNAVAILABLE, takeOut, unload, unloadProblem, type LeftOut, type Sourcing,
 } from './sourcing.ts';
 import type { Bot, Corridor, Job, JobType, Piece, SimState, Source, Structure } from './state.ts';
-import { structureDef, type PortWay, type StructureKind } from './structures.ts';
+import { STRUCTURES, structureDef, type PortWay, type StructureKind } from './structures.ts';
 import { terrainDef } from './terrain.ts';
 import { discover, techDef, type TechId } from './techs.ts';
 import {
   allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isKnownLand, isNearClaim, isOffshore, isSeen,
-  newStructure, ORIGIN, readSignal, revealAround, structureById, survey, terrainAt, touchesTerrain,
+  newStructure, ORIGIN, readSignal, revealAround, sourceAt, structureById, survey, terrainAt, touchesTerrain,
 } from './world.ts';
+
+/** What a tap needs, in words. */
+const SOURCE_NAMES: Readonly<Record<TapKind, string>> = { vent: 'heat vent', seam: 'Crystal Seam' };
+
+/** The building that taps a kind of source. */
+export const tapFor = (tap: TapKind) => STRUCTURES.map((s) => structureDef(s.id)).find((s) => s.taps === tap)!;
+
+const tapLabel = (tap: TapKind): string => tapFor(tap).label;
+
+/** The source that a building of this kind draws on here (D58). */
+const tappedAt = ({ map }: SimState, hex: Axial, kind: StructureKind) => (structureDef(kind).taps ? sourceAt(map, hex) : null);
 
 /** All a player is told about a gated deposit: neither what it is, nor what would read it (D16). */
 export const UNREADABLE_SIGNAL = 'Unreadable Signal';
@@ -39,7 +51,7 @@ const OFFSHORE = 'Off the shore: bots explore only next to land they know';
 
 /** Whether the technology for a signal is there, so that scanning it again would read it. */
 export const canReadSignal = ({ map, techs }: SimState, hex: Axial): boolean =>
-  survey(map, hex).kind === 'unreadable' && techs.includes(depositAt(map, hex)!.tech);
+  survey(map, hex).kind === 'unreadable' && techs.includes(depositAt(map, hex)!.tech!);
 
 type JobOf<T extends JobType> = Extract<Job, { type: T }>;
 
@@ -413,7 +425,16 @@ export function checkPiecePlace(state: SimState, hex: Axial, others: readonly Jo
   const known = survey(state.map, hex);
   if (known.kind === 'known' && terrainDef(known.terrain.id).noCorridor) return `Corridors cannot cross ${known.terrain.label}`;
   if (!willBeClaimed(state, hex, others)) return 'Claim this hex first';
-  return takenReason(state, hex, others);
+  return sourceReason(state, hex) ?? takenReason(state, hex, others);
+}
+
+/** Why something does not go on a hex because of a source of power, which takes only its own tap (D58). */
+function sourceReason({ map }: SimState, hex: Axial, taps?: TapKind): string | undefined {
+  const deposit = depositAt(map, hex);
+  const tap = deposit?.source?.tap;
+  if (tap === taps) return undefined;
+  if (tap) return `Only a ${tapLabel(tap)} fits on a ${deposit!.label}`;
+  return `Stands only on a ${SOURCE_NAMES[taps!]}`;
 }
 
 function checkPlacement(state: SimState, hex: Axial, kind: StructureKind, others: readonly Job[]): string | undefined {
@@ -423,7 +444,9 @@ function checkPlacement(state: SimState, hex: Axial, kind: StructureKind, others
   const taken = takenReason(state, hex, others);
   if (taken) return taken;
   if (!allowsTerrain(kind, terrain.id)) return `Cannot stand on ${terrain.label}`;
-  const { beside } = structureDef(kind);
+  const { beside, taps } = structureDef(kind);
+  const source = sourceReason(state, hex, taps);
+  if (source) return source;
   return beside && !touchesTerrain(state.map, hex, beside) ? `Must stand next to ${terrainDef(beside).label}` : undefined;
 }
 
@@ -441,13 +464,11 @@ function checkMove(
 export const lockOf = (state: SimState, kind: StructureKind): string | undefined =>
   missingTech(state, structureDef(kind).tech);
 
-function missingTech({ techs, expansion }: SimState, tech: TechId | undefined): string | undefined {
+function missingTech({ techs }: SimState, tech: TechId | undefined): string | undefined {
   if (!tech || techs.includes(tech)) return undefined;
-  const { label, claims, components } = techDef(tech);
+  const { label, taps, components } = techDef(tech);
   if (components !== undefined) return `Research ${label} first`;
-  if (claims === undefined) return `Needs ${label}`;
-  const left = claims - expansion.claims;
-  return `Needs ${label}: claim ${left} more ${left === 1 ? 'hex' : 'hexes'}`;
+  return taps === undefined ? `Needs ${label}` : `Needs ${label}: tap a heat vent first`;
 }
 
 /**
@@ -534,7 +555,6 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
         ...state,
         map: claimHex(state.map, hex, state.techs),
         expansion: { ...state.expansion, claims },
-        techs: discover(state.techs, claims),
       };
     },
   },
@@ -545,10 +565,11 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     site: (_, { hex }) => hex,
     cost: (_, { kind }) => structureDef(kind).cost,
     ticks: (_, { kind }) => structureDef(kind).buildTicks,
-    finish: (state, { id, hex, kind, paid, facing }) => ({
-      ...state,
-      structures: byId([...state.structures, newStructure(id, kind, hex, {}, paid, facing)]),
-    }),
+    finish(state, { id, hex, kind, paid, facing }) {
+      const built = { ...newStructure(id, kind, hex, {}, paid, facing), source: tappedAt(state, hex, kind) };
+      const structures = byId([...state.structures, built]);
+      return { ...state, structures, techs: discover(state.techs, structures.filter((s) => s.source).length) };
+    },
   },
 
   relocate: {
@@ -561,7 +582,7 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     ticks: (state, job) => structureDef(structureById(state, job.structure)!.kind).buildTicks,
     // An order that would break a corridor is refused (Q2-B). One that came later is left behind here.
     finish(state, { structure: id, hex }) {
-      const structures = state.structures.map((s) => (s.id === id ? { ...s, hex } : s));
+      const structures = state.structures.map((s) => (s.id === id ? { ...s, hex, source: tappedAt(state, hex, s.kind) } : s));
       const siteOf = (n: number) => structures.find((s) => s.id === n)!;
       const isApart = ({ from, to }: Ends) => distance(siteOf(from).hex, siteOf(to).hex) !== 1;
       let { corridors } = state;

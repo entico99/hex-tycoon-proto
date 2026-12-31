@@ -4,7 +4,7 @@ import {
   slotsTaken, stacksOf, structureDef, UNIT, waitOf, YARD_SLOTS,
 } from '../src/index.ts';
 import type { Amounts, Axial, SimState, StructureKind } from '../src/index.ts';
-import { base, opened, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { base, opened, play, reasonFor, run, SEED, settle, units, seamed } from './helpers.ts';
 
 // Slots of the backpack and the yard, and grinding by hand (D48)
 
@@ -57,7 +57,7 @@ test('goods set aside in the backpack keep their slots, so a cancel never overfi
 
 test('goods for a job share the slots with what the robot holds, at every moment', () => {
   // The only yard is full, so the robot cannot put its Scrap down.
-  const s = holding(base(['yard', YARD, { scrap: 200 }], ['hub', { q: -1, r: 1 }, { metal: 600 }]), { scrap: 160 });
+  const s = holding(seamed(base(['yard', YARD, { scrap: 200 }], ['hub', { q: -1, r: 1 }, { metal: 600 }]), HOME), { scrap: 160 });
   const order = play(s, build('focus', HOME));
   // Four stacks of Scrap leave no slot for Components.
   expect(waitOf(order, order.jobs[0]!)).toEqual({ type: 'blocked', reason: FULL });
@@ -74,7 +74,7 @@ test('goods for a job share the slots with what the robot holds, at every moment
 });
 
 test('a refund that fills the backpack on the way sends the job back to the queue, and never hangs the game', () => {
-  const s = holding(base(['yard', YARD, { scrap: 200 }], ['hub', { q: -1, r: 1 }, { metal: 600 }]), { scrap: 150 });
+  const s = holding(seamed(base(['yard', YARD, { scrap: 200 }], ['hub', { q: -1, r: 1 }, { metal: 600 }]), HOME), { scrap: 150 });
   const going = run(play(s, build('focus', HOME)), 1);
   expect(going.bots[0]!.job).not.toBeNull();
   const full = { ...going, bots: [{ ...going.bots[0]!, cargo: { scrap: 220 * UNIT } }] };

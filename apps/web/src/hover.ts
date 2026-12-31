@@ -5,7 +5,7 @@ import {
 } from '@hex/sim';
 import type { TooltipView } from '@hex/ui';
 import {
-  asPlanned, cargoLabel, describeFlow, describeWork, isJoined, jobLabel, jobStatus, structureName, tapMode, type Mode,
+  asPlanned, cargoLabel, describeFlow, describeSource, describeWork, isJoined, jobLabel, jobStatus, structureName, tapMode, type Mode,
 } from './panel.ts';
 
 /** A tooltip stays short. The panel tells the rest. */
@@ -43,7 +43,7 @@ function describeHex(state: SimState, hex: Axial, planning: boolean): TooltipVie
   const jobs = openJobs(state).filter((j) => 'hex' in j && equals(j.hex, hex)).map((j) => `${jobLabel(state, j)}: ${jobStatus(state, j)}`);
   if (known.kind === 'fog') {
     const scout = applyCommand(state, asPlanned({ type: 'scout', hex }, planning));
-    return { title: 'Unexplored', lines: [...jobs, ...(jobs.length > 0 ? [] : [scout.ok ? 'The bot can go and look' : scout.reason])] };
+    return { title: known.landmark ? `${known.landmark.label}, unexplored` : 'Unexplored', lines: [...describeSource(state, known.landmark), ...jobs, ...(jobs.length > 0 ? [] : [scout.ok ? 'The bot can go and look' : scout.reason])] };
   }
   if (known.kind === 'unreadable') {
     return { title: UNREADABLE_SIGNAL, lines: [canReadSignal(state, hex) ? 'Your sensors can read this now' : 'It cannot be read yet', ...jobs] };
@@ -62,10 +62,11 @@ function describeHex(state: SimState, hex: Axial, planning: boolean): TooltipVie
     };
   }
   const title = [known.terrain, known.deposit].flatMap((d) => (d ? [d.label] : [])).join(', ');
-  if (isClaimed(state.map, hex) || jobs.length > 0) return { title, lines: jobs.length > 0 ? jobs : ['Your land'] };
+  const gives = describeSource(state, known.deposit);
+  if (isClaimed(state.map, hex) || jobs.length > 0) return { title, lines: [...gives, ...(jobs.length > 0 ? jobs : ['Your land'])] };
   const claim = applyCommand(state, asPlanned({ type: 'claim', hex }, planning));
   const spent = claim.ok ? Math.round((state.expansion.bankedEu - claim.state.expansion.bankedEu) / UNIT) : 0;
-  return { title, lines: [claim.ok ? (spent > 0 ? `Can be claimed for ${spent} EU` : 'Can be claimed') : claim.reason] };
+  return { title, lines: [...gives, claim.ok ? (spent > 0 ? `Can be claimed for ${spent} EU` : 'Can be claimed') : claim.reason] };
 }
 
 export interface HoverInfo {

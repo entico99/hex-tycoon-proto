@@ -202,7 +202,7 @@ test('a base with nothing at all recovers: Scrap by hand, an extractor and a fre
   const [grinder, second] = [buildingAt(next, HOME)!.id, buildingAt(next, WEST)!.id];
   next = run(settle(play(run(next, 200), { type: 'link', from: 1, to: grinder }, { type: 'link', from: grinder, to: second })), 200);
   expect(funds(next).metal).toBeGreaterThan(5 * UNIT);
-  expect(applyCommand(next, build('pylon', NEAR))).toMatchObject({ ok: false, reason: 'Needs Power Network: claim 5 more hexes' });
+  expect(applyCommand(next, build('pylon', NEAR))).toMatchObject({ ok: false, reason: 'Needs Power Network: tap a heat vent first' });
   expect(applyCommand(networked(next), build('pylon', NEAR)).ok).toBe(true);
 });
 
@@ -219,9 +219,9 @@ test('it recovers even if an extractor feeds something else and the only yard ke
 
 // The Scrap ceiling
 
-test('nothing beyond the Grinder costs Scrap', () => {
+test('nothing beyond the Grinder costs Scrap, and neither does the first power need Components (D58)', () => {
   const costsScrap = STRUCTURES.filter((s) => 'scrap' in s.cost).map((s) => s.label);
-  expect(costsScrap).toEqual(['Salvage Extractor', 'Grinder', 'Storage Yard', 'Exploration Depot']);
+  expect(costsScrap).toEqual(['Salvage Extractor', 'Grinder', 'Storage Yard', 'Exploration Depot', 'Vent Clamp']);
 });
 
 test('no building is free', () => {

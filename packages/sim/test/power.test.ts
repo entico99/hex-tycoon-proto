@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  EU_VALUES, isShort, isThrottled, isWired, powerGrids, powerReports, reportPower, RESOURCES, sharedResources, STRUCTURES, structureById,
-  structureDef, TECHS, UNIT,
+  buildingAt, EU_VALUES, isShort, isThrottled, isWired, powerGrids, powerReports, reportPower, RESOURCES, sharedResources, STRUCTURES, structureById,
+  structureDef, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
-import { banked, base, link, lit, networked, ownAll, play, reasonFor, run, settle, units } from './helpers.ts';
+import { banked, base, link, lit, networked, ownAll, play, reasonFor, run, settle, units, seamed, withSource } from './helpers.ts';
 
 /** Away from the start. */
 const HOME = { q: 8, r: 2 };
@@ -216,41 +216,41 @@ test('a Crystal Focus runs anywhere and powers 2 hexes around it, and joins ring
   const supplies = (q: number) => grids(base(['focus', START], ['focus', { q, r: 0 }])).map((g) => reportPower(g).supply);
   expect([supplies(4), supplies(5)]).toEqual([[4000], [2000, 2000]]);
   // While it moves, it gives nothing.
-  const moving = run(play(ownAll(base(['focus', HOME], ['pump', EAST])), { type: 'relocate', structure: 1, hex: near(0, 1) }), 1);
+  const moving = run(play(seamed(ownAll(base(['focus', HOME], ['pump', EAST])), near(0, 1)), { type: 'relocate', structure: 1, hex: near(0, 1) }), 1);
   expect(at(moving, 2)).toMatchObject({ status: 'off-grid', speed: 0 });
 });
 
-test('building never needs power: everything can be ordered where none reaches, and stands idle until it does (D43)', () => {
+test('building never needs power: everything but a tap can be ordered where none reaches, and stands idle until it does (D43)', () => {
   const s = networked(ownAll(base(['yard', { q: 0, r: -1 }, { scrap: 500, metal: 500 }])));
   const chunks = s.map.chunks.map((c) => ({ ...c, terrain: 's'.repeat(64), deposits: '.'.repeat(64), seen: '1'.repeat(64) }));
   const dry = { ...s, map: { ...s.map, chunks } };
   for (const { id } of STRUCTURES) {
-    if (id === 'pump' || id === 'basalt') continue; // those need Water beside them, or Basalt Rock
+    if (id === 'pump' || id === 'basalt' || structureDef(id).taps) continue; // those need Water beside them, Basalt Rock, or a source
     play(dry, { type: 'build', kind: id, hex: HOME });
   }
   const dark = settle(play(dry, { type: 'build', kind: 'extractor', hex: HOME }));
   expect(at(dark, 2)).toMatchObject({ status: 'off-grid', speed: 0 });
-  const running = run(settle(play(dark, { type: 'build', kind: 'focus', hex: near(0, 2) })), 1);
+  const running = run(settle(play(withSource(dark, near(0, 2), 'fumarole'), { type: 'build', kind: 'clamp', hex: near(0, 2) })), 1);
   expect(at(running, 2)).toMatchObject({ status: 'running', speed: 1000 });
 });
 
 // The discovery
 
-test('the Power Network is found with the fifth claim, and only then pylons can be built. A Focus never waits for it', () => {
-  const { claims } = TECHS.find((t) => t.id === 'power-network')! as { claims: number };
-  let s = banked(base(['yard', { q: 0, r: -1 }, { metal: 200 }]), 5000);
+test('the Power Network is found with the first tap, and only then pylons can be built (D58)', () => {
+  const vent = { q: 0, r: 1 };
+  let s = withSource(banked(base(['yard', { q: 0, r: -1 }, { scrap: 100, metal: 100 }]), 5000), vent, 'seep');
   const order = { type: 'build', kind: 'pylon', hex: START } as const;
-  play(s, { ...order, kind: 'focus' });
-  for (const [i, hex] of [{ q: 2, r: 0 }, { q: 2, r: -1 }, { q: 1, r: 1 }, { q: 0, r: 2 }, { q: -1, r: 2 }].entries()) {
-    const left = claims - i;
-    expect(reasonFor(s, order)).toBe(`Needs Power Network: claim ${left} more ${left === 1 ? 'hex' : 'hexes'}`);
-    expect(reasonFor(s, { ...order, staged: true })).toMatch(/^Needs Power Network/);
-    expect(s.techs).toEqual([]);
+  for (const hex of [{ q: 2, r: 0 }, { q: 2, r: -1 }, { q: 1, r: 1 }, { q: 0, r: 2 }, { q: -1, r: 2 }]) {
     s = settle(play(s, { type: 'claim', hex }));
   }
+  expect(reasonFor(s, order)).toBe('Needs Power Network: tap a heat vent first');
+  expect(reasonFor(s, { ...order, staged: true })).toMatch(/^Needs Power Network/);
+  s = settle(play(s, { type: 'build', kind: 'clamp', hex: vent }));
   expect(s.techs).toEqual(['power-network']);
   play(s, order);
-  for (const kind of ['focus', 'pump', 'recycler', 'wetland'] as const) expect(structureDef(kind).tech).toBeUndefined();
+  // It stays known without the tap.
+  expect(play(s, { type: 'remove', structure: buildingAt(s, vent)!.id }).techs).toEqual(['power-network']);
+  for (const kind of ['clamp', 'pump', 'recycler', 'wetland'] as const) expect(structureDef(kind).tech).toBeUndefined();
 });
 
 const plant = (power = true): SimState => {
@@ -310,7 +310,7 @@ test('any two buildings share at most one channel, except at a hub, where the li
 
 test('a pylon being moved gives no power until it stands again', () => {
   const s = ownAll(base(['pylon', HOME], ['focus', EAST], ['pump', near(-2, 0)]));
-  const moving = run(play(s, { type: 'relocate', structure: 1, hex: near(0, -1) }), 2);
+  const moving = run(play(s, { type: 'relocate', structure: 1, hex: near(-1, 1) }), 2);
   expect(at(moving, 1).status).toBe('packed');
   expect(at(moving, 3)).toMatchObject({ status: 'off-grid', speed: 0 });
   const done = settle(moving);
@@ -318,7 +318,7 @@ test('a pylon being moved gives no power until it stands again', () => {
 });
 
 test('building a grid and taking it down again costs nothing', () => {
-  const s = networked(base(['yard', { q: 0, r: -1 }, { metal: 25 }]));
+  const s = networked(seamed(base(['yard', { q: 0, r: -1 }, { metal: 25 }]), { q: 0, r: 1 }));
   const built = settle(play(s, { type: 'build', kind: 'focus', hex: { q: 0, r: 1 } }, { type: 'build', kind: 'pylon', hex: { q: -1, r: 0 } }));
   expect(units(built, 1, 'metal')).toBe(5);
   expect(units(play(built, { type: 'remove', structure: 2 }, { type: 'remove', structure: 3 }), 1, 'metal')).toBe(25);

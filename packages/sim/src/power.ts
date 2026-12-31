@@ -1,8 +1,9 @@
+import { depositDef } from './deposits.ts';
 import { distance, type Axial } from './hex.ts';
 import type { Structure } from './state.ts';
 import { structureDef } from './structures.ts';
 
-/** What hands on power to every hex within its range: a pylon or a Crystal Focus. */
+/** What hands on power to every hex within its range: a pylon or a tap. */
 export interface PowerNode {
   readonly hex: Axial;
   readonly range: number;
@@ -15,8 +16,12 @@ export interface PowerGrid {
   readonly members: readonly Structure[];
 }
 
-/** How far a structure hands on power, in hexes. Zero for everything but a pylon and a Crystal Focus. */
+/** How far a structure hands on power, in hexes. Zero for everything but pylons and taps. */
 export const powerRange = ({ kind }: Pick<Structure, 'kind'>): number => structureDef(kind).power?.range ?? 0;
+
+/** Milli-units per second that a building makes at full speed. A tap makes what its source gives (D58). */
+export const makesOf = ({ kind, source }: Pick<Structure, 'kind' | 'source'>): number =>
+  (source ? depositDef(source).source?.makes : undefined) ?? structureDef(kind).power?.makes ?? 0;
 
 /** Nodes join by overhead wire if their rings can meet, so no hex ever lies in two grids. */
 export const isWired = (a: PowerNode, b: PowerNode): boolean =>
@@ -29,10 +34,7 @@ export const reaches = (nodes: readonly PowerNode[], hex: Axial): boolean =>
 /** The grids follow from what stands where, so nothing about them has to be saved. */
 export function powerGrids(structures: readonly Structure[]): PowerGrid[] {
   let open: PowerNode[] = structures.filter((s) => powerRange(s) > 0).map((s) => ({ hex: s.hex, range: powerRange(s) }));
-  const users = structures.filter(({ kind }) => {
-    const { makes = 0, uses = 0 } = structureDef(kind).power ?? {};
-    return makes + uses > 0;
-  });
+  const users = structures.filter((s) => makesOf(s) + (structureDef(s.kind).power?.uses ?? 0) > 0);
   const grids: PowerGrid[] = [];
   while (open.length > 0) {
     const nodes = [open[0]!];
@@ -61,10 +63,11 @@ export interface PowerReport {
 
 export function reportPower({ members }: PowerGrid): PowerReport {
   let [used, supply, demand, canUse] = [0, 0, 0, 0];
-  for (const { kind, speed, wants } of members) {
-    const { makes = 0, uses = 0 } = structureDef(kind).power!;
+  for (const member of members) {
+    const { kind, speed, wants } = member;
+    const { uses = 0 } = structureDef(kind).power!;
     used += Math.floor((uses * speed) / 1000);
-    supply += makes;
+    supply += makesOf(member);
     demand += Math.floor((uses * wants) / 1000);
     canUse += uses;
   }
@@ -100,14 +103,15 @@ export function sharePower(
   const shared = new Map<number, number>();
   for (const { members } of powerGrids(structures)) {
     let [supply, demand] = [0, 0];
-    for (const { id, kind } of members) {
-      const { makes = 0, uses = 0 } = structureDef(kind).power!;
-      supply += makes * work.get(id)!;
-      demand += uses * work.get(id)!;
+    for (const member of members) {
+      const ms = work.get(member.id)!;
+      supply += makesOf(member) * ms;
+      demand += (structureDef(member.kind).power!.uses ?? 0) * ms;
     }
-    for (const { id, kind } of members) {
+    for (const member of members) {
+      const { id } = member;
       const ms = work.get(id)!;
-      if (structureDef(kind).power!.makes) shared.set(id, demand >= supply ? ms : Math.ceil((ms * demand) / supply));
+      if (makesOf(member) > 0) shared.set(id, demand >= supply ? ms : Math.ceil((ms * demand) / supply));
       else shared.set(id, supply >= demand ? ms : Math.floor((ms * supply) / demand));
     }
   }

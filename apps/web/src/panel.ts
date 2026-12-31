@@ -4,6 +4,7 @@ import {
   amountOf, gives, homeFor, loadAmount, reservedAt, lacksRoom, leftOutNote, nextJob, packSlots, reliefFor, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
   isShort, isThrottled, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   canResearch, RESEARCH, researchProgress, workDef, type TechId,
+  makesOf, sourceAt, tapFor, terrainAt, type DepositDef,
   stacksOf, stageOf, sumAmounts, type Stack, survey, techDef, terrainDef, ticksLeft, tripsFor, TOOL_TIERS, UNIT, UNREADABLE_SIGNAL, waitOf,
   type Amounts, type PortWay, type Sides, type Axial, type Blueprint, type ChannelId, type Command, type Corridor, type CorridorStatus,
   type GridReport, type Job, type JobOrder, type ResourceId, type SimState, type Structure,
@@ -121,7 +122,7 @@ function powerItem(state: SimState): StockItem[] {
   const members = reports.filter((r) => r.grid.members.length > 0);
   const offGrid = state.structures.filter((s) => s.status === 'off-grid').length;
   if (members.length + offGrid === 0) return [];
-  // Before the first Crystal Focus there is no grid at all (D48).
+  // Before the first vent is tapped there is no grid at all (D58).
   if (reports.length === 0) return [{ label: '⚠ Power', value: `none, ${offGrid} out of reach`, warns: true, wide: true }];
   const inUse = members.length > 0 ? members : reports;
   const spare = (r: GridReport) => r.supply - r.demand;
@@ -544,16 +545,44 @@ function describeLost(job: Job): string {
 const canPay = (state: SimState, cost: Amounts): boolean =>
   entries(cost).every(([id, n]) => (funds(state)[id] ?? 0) >= n * UNIT);
 
-/** The next step of a game without any power, or else without storage. Undefined once there are both (D45, D48). */
+/** Vents that the player has found, the nearest to the start first. */
+const knownVents = ({ map }: SimState) => hexesOf(map).flatMap((hex) => {
+  const known = survey(map, hex);
+  return known.kind === 'known' && known.deposit?.source?.tap === 'vent' ? [{ hex, label: known.deposit.label }] : [];
+}).sort((a, b) => distance(ORIGIN, a.hex) - distance(ORIGIN, b.hex));
+
+/** The way to the first power: find a vent, claim the land up to it, and clamp it (D58). */
+function ventHint(state: SimState): string {
+  const clamp = tapFor('vent');
+  const vents = knownVents(state);
+  const own = vents.find(({ hex }) => isClaimed(state.map, hex) || openJobs(state).some((j) => j.type === 'claim' && equals(j.hex, hex)));
+  const vent = own ?? vents[0];
+  if (!vent) return 'Nothing runs without power, and power comes from heat vents. One lies close to your land: click the fog around it and send the robot to look.';
+  const name = `${vent.label} at (${vent.hex.q},${vent.hex.r})`;
+  if (!own) return `The robot found a ${name}. Claim the land up to it, then build a ${clamp.label} on it for the first power.`;
+  if (canPay(state, clamp.cost)) return `There is enough for a ${clamp.label}. Build it on the ${name}: it gives the first power.`;
+  return `Gather ${price(clamp.cost)} by hand on a Scrap Field, then build a ${clamp.label} on the ${name}.`;
+}
+
+/** What comes after the first tap: power for a Scrap Field. */
+function pylonHint(state: SimState): string | undefined {
+  // Whoever has built something that uses power knows by now.
+  if (state.structures.some((s) => structureDef(s.kind).power?.uses)) return undefined;
+  const pylon = structureDef('pylon');
+  const fields = hexesOf(state.map).filter((hex) => isClaimed(state.map, hex) && terrainAt(state.map, hex)?.byHand);
+  if (lockOf(state, pylon.id) || fields.length === 0 || fields.some((hex) => isPowered(state, hex))) return undefined;
+  const so = `No power reaches your Scrap Fields yet. A ${pylon.label} carries it on`;
+  return canPay(state, pylon.cost) ? `${so}, and there is enough to build one.` : `${so}. Grind ${price(pylon.cost)} from Scrap by hand for one.`;
+}
+
+/** The next step of a game without any power, or else without storage. Undefined once there are both (D45, D58). */
 export function openingHint(state: SimState): string | undefined {
   const has = (is: (def: ReturnType<typeof structureDef>) => boolean) => state.structures.some((s) => is(structureDef(s.kind))) ||
     openJobs(state).some((j) => j.type === 'build' && !j.staged && is(structureDef(j.kind)));
-  const [focus, yard] = [structureDef('focus'), structureDef('yard')];
-  if (!has((d) => d.power?.makes !== undefined)) {
-    if (canPay(state, focus.cost)) return `There are enough goods for a ${focus.label}. Build one: it makes the first power.`;
-    if (canPay(state, HAND_GRIND.takes)) return `Nothing runs without power. Grind Scrap by hand until you have ${price(focus.cost)}, then build a ${focus.label}.`;
-    return `Nothing runs without power. Gather Scrap on a Scrap Field, grind ${price(focus.cost)} from it by hand, and build a ${focus.label}.`;
-  }
+  const yard = structureDef('yard');
+  if (!has((d) => d.taps !== undefined)) return ventHint(state);
+  const next = pylonHint(state);
+  if (next) return next;
   if (has((d) => d.bank === true)) return undefined;
   return canPay(state, yard.cost) ? `The robot carries enough for a ${yard.label}. Build one to keep more goods.`
     : `No storage yet. Gather ${price(yard.cost)} by hand on a Scrap Field, then build a ${yard.label}.`;
@@ -720,10 +749,19 @@ function describeMaker({ status, speed }: Structure, makes: number): string {
   return `Gives ${rate((makes * speed) / 1000)} of ${rate(makes)} Power per s, as much as its grid needs.`;
 }
 
+/** What taps a source of power, and what that gives (D58). */
+export function describeSource(state: SimState, deposit: DepositDef | undefined): string[] {
+  if (!deposit?.source) return [];
+  const { tap, makes } = deposit.source;
+  const { id, label } = tapFor(tap);
+  const lock = lockOf(state, id);
+  return [`A ${label} here gives up to ${rate(makes)} Power per s.${lock ? ` ${lock}.` : ''}`];
+}
+
 /** Everything a building takes and gives at full speed, power included. */
-function describeRecipe({ techs }: SimState, kind: StructureKind): string[] {
-  const { recipe, power } = workDef(kind, techs);
-  const watts = { consumes: power?.uses, produces: power?.makes };
+function describeRecipe({ techs }: SimState, structure: Structure): string[] {
+  const { recipe, power } = workDef(structure.kind, techs);
+  const watts = { consumes: power?.uses, produces: makesOf(structure) };
   return RECIPE_VERBS.flatMap(([side, verb]) => {
     const parts = entries(recipe?.[side] ?? {}).map(([id, n]) => `${n / 1000} ${resourceDef(id).label}`);
     if (watts[side]) parts.push(`${watts[side] / 1000} Power`);
@@ -731,7 +769,7 @@ function describeRecipe({ techs }: SimState, kind: StructureKind): string[] {
   });
 }
 
-const NO_POWER_HERE = `A ${structureDef('focus').label} makes power for ${structureDef('focus').power!.range} hexes around it. A ${structureDef('pylon').label} carries it on.`;
+const NO_POWER_HERE = `A ${tapFor('vent').label} on a heat vent gives power to ${tapFor('vent').power!.range} hexes around it. A ${structureDef('pylon').label} carries it on.`;
 
 /** The grid of a pylon, or of a building that makes or uses power. */
 function describePower(state: SimState, structure: Structure): string[] {
@@ -796,9 +834,9 @@ function describeEcology(state: SimState, hex: Axial): string {
 /** What a building does right now, or undefined if it only stores or hands on. */
 export function describeWork(structure: Structure): string | undefined {
   const { kind, status, speed } = structure;
-  const { recipe, power } = structureDef(kind);
+  const { recipe, taps } = structureDef(kind);
   if (!recipe) return undefined;
-  if (power?.makes) return describeMaker(structure, power.makes);
+  if (taps) return describeMaker(structure, makesOf(structure));
   if (structureDef(kind).opensResearch && status === 'idle') return 'Waits for a technology to research (0% speed)';
   const now = status === 'short-power' && speed === 0 ? 'Stopped: no power on its grid'
     : status === 'short-input' ? missingInput(structure) : STRUCTURE_STATUS[status];
@@ -811,7 +849,7 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   const lines: string[] = [];
   if (def.recipe) {
     lines.push(describeWork(structure)!,
-      ...(status !== 'off-grid' && status !== 'packed' && isThrottled(structure) ? describeThrottle(state, structure) : describeRecipe(state, kind)));
+      ...(status !== 'off-grid' && status !== 'packed' && isThrottled(structure) ? describeThrottle(state, structure) : describeRecipe(state, structure)));
   }
   lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');
@@ -1024,7 +1062,7 @@ export function moveGhost<T extends PlaceMode | PieceMode>(state: SimState, mode
 }
 
 /** The kinds of buildings with their keys, for the bar below the map. */
-const BUILD_KEYS = '1234567890-=[';
+const BUILD_KEYS = '1234567890-=[]';
 
 export const buildItems = (state: SimState, mode: Mode | null): BuildItem[] =>
   STRUCTURES.map(({ id, label }, i) => {
@@ -1125,7 +1163,8 @@ function describePowerHere(state: SimState, mode: PlaceMode): string[] {
       : ['No power reaches this hex yet. You can build here anyway: it stands idle until power reaches it.'];
   }
   const coming = openJobs(state).flatMap((j) =>
-    (j.type === 'build' && reaches(report.grid.nodes, j.hex) ? [structureDef(j.kind).power ?? {}] : []));
+    (j.type === 'build' && reaches(report.grid.nodes, j.hex)
+      ? [{ uses: structureDef(j.kind).power?.uses, makes: makesOf({ kind: j.kind, source: sourceAt(state.map, j.hex) }) }] : []));
   const sum = (key: 'uses' | 'makes') => coming.reduce((n, p) => n + (p[key] ?? 0), 0);
   const needed = report.canUse + sum('uses') + uses;
   const supply = report.supply + sum('makes');
@@ -1245,7 +1284,9 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     if (known.kind === 'known' && terrainDef(known.terrain.id).noBuilding) return;
     const powered = isPowered(state, hex);
     // Building never needs power, only running does. What makes power needs none at all (D43).
-    for (const { id, label } of STRUCTURES) {
+    // On a source of power only its tap is worth a button: everything else would be refused.
+    const tap = known.kind === 'known' ? known.deposit?.source?.tap : undefined;
+    for (const { id, label } of tap ? [tapFor(tap)] as { id: StructureKind; label: string }[] : STRUCTURES) {
       const { power } = structureDef(id);
       const alone = power?.uses && !powered ? ', stands idle until power reaches it' : '';
       // Whatever takes corridors shows as a ghost first (D36).
@@ -1254,6 +1295,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
       const isOpen = hasGoods && applyCommand(state, asPlanned(build, planning)).ok;
       actions.order(label, build, alone, isOpen ? { type: 'mode', mode: placeMode(state, id, hex, planning) } : build);
     }
+    if (tap) return;
     const piece = pieceMode(state, hex, planning);
     actions.order('Corridor piece', { type: 'lay', hex, in: piece.in, out: piece.out, channel: piece.channel }, '', { type: 'mode', mode: piece });
   };
@@ -1267,7 +1309,9 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   if (known.kind === 'fog') {
     const lines = cancel();
     scout();
-    return panel(`Unexplored ${at}`, ['Send the bot to see what is here.', ...lines]);
+    const { landmark } = known;
+    return landmark ? panel(`${landmark.label}, unexplored ${at}`, ['Its glow shows through the fog.', ...describeSource(state, landmark), ...lines])
+      : panel(`Unexplored ${at}`, ['Send the bot to see what is here.', ...lines]);
   }
   // Never says what the deposit is, or what would read it (D16).
   if (known.kind === 'unreadable') {
@@ -1279,7 +1323,10 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   }
   const ground = [known.terrain, known.deposit].flatMap((d) => (d ? [d.label] : [])).join(', ');
   const where = `${ground} ${at}`;
-  const note = terrainDef(known.terrain.id).noBuilding ? ['Nothing can stand here. A Water Pump goes on land next to it.'] : [];
+  const note = [
+    ...(terrainDef(known.terrain.id).noBuilding ? ['Nothing can stand here. A Water Pump goes on land next to it.'] : []),
+    ...describeSource(state, known.deposit),
+  ];
   if (isClaimed(state.map, hex)) {
     const building = buildingAt(state, hex);
     const piece = pieceAt(state, hex);
@@ -1318,7 +1365,7 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
     const budget = paid > 0
       ? [`Paid: ${paid} EU. Remaining: 0 EU.`]
       : describeBudget(state, hex);
-    return panel(where, [...lines, ...budget]);
+    return panel(where, [...note, ...lines, ...budget]);
   }
   actions.order('Claim', { type: 'claim', hex });
   const lines = cancel();

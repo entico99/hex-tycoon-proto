@@ -1,5 +1,6 @@
 import type { ChannelId } from './channels.ts';
 import type { ChunkCoord } from './chunk.ts';
+import type { DepositId } from './deposits.ts';
 import type { EcologyField } from './ecology.ts';
 import type { Axial } from './hex.ts';
 import type { Sides } from './ports.ts';
@@ -38,6 +39,8 @@ export interface Structure {
   readonly id: number;
   readonly kind: StructureKind;
   readonly hex: Axial;
+  /** What a tap draws power from (D58): the source on its hex. Null for every other building. */
+  readonly source: DepositId | null;
   /** Micro-units held, one entry per slot. */
   readonly stock: Amounts;
   /** Micro-units it was bought for. Returned when it is removed, whatever the price is by then. */

@@ -137,11 +137,11 @@ test('moving or removing the Studio keeps what is known and what was used', () =
   expect(run(gone, 100).research).toEqual(work);
 });
 
-test('every unlock stands alone, and claims never bring one', () => {
-  expect(RESEARCH.map((t) => techDef(t).components)).toEqual([40, 60, 80]);
+test('every unlock stands alone, and taps never bring one', () => {
+  expect(RESEARCH.map((t) => techDef(t).components)).toEqual([40, 60, 80, 100]);
   for (const tech of RESEARCH) {
     expect(run(play(lab(), research(tech)), 2 * MINUTE).techs).toEqual([tech]);
-    expect(techDef(tech).claims).toBeUndefined();
+    expect(techDef(tech).taps).toBeUndefined();
     const opens = [...STRUCTURES.map((s) => structureDef(s.id)), ...CORRIDOR_TIERS, ...IMPROVEMENTS].some((x) => x.tech === tech);
     expect(opens, tech).toBe(true);
   }

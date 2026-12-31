@@ -88,7 +88,9 @@ test('the build bar has a key for every building, and says what is still locked'
   const items = buildItems(START, null);
   expect(items.every((i) => i.key !== '')).toBe(true);
   expect(items[0]).toMatchObject({ key: '1', label: 'Salvage Extractor', detail: '20 Scrap', enabled: true });
-  expect(items.find((i) => i.id === 'pylon')).toMatchObject({ enabled: false, detail: 'Needs Power Network: claim 5 more hexes' });
+  expect(items.find((i) => i.id === 'pylon')).toMatchObject({ enabled: false, detail: 'Needs Power Network: tap a heat vent first' });
+  expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
+  expect(items.find((i) => i.id === 'clamp')).toMatchObject({ enabled: true, detail: '40 Scrap' });
 });
 
 test('a remembered tooltip is the same as a new one, also after a game step or in another mode', () => {

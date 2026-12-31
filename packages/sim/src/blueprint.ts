@@ -19,7 +19,8 @@ export interface Blueprint {
 
 /** Copies the buildings and pieces around a hex, and the links between them. */
 export function captureBlueprint(state: SimState, center: Axial, radius: number): Blueprint {
-  const inside = state.structures.filter((s) => distance(s.hex, center) <= radius);
+  // A tap stands only on its source, so a copy of it would fit almost nowhere (D58).
+  const inside = state.structures.filter((s) => distance(s.hex, center) <= radius && !structureDef(s.kind).taps);
   const at = new Map(inside.map((s, i) => [s.id, i]));
   // Those that need another one to lean on come last, so that the copy can be ordered in this order.
   const siteOf = (id: number) => inside[at.get(id)!]!;

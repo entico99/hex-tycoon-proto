@@ -1,5 +1,5 @@
 import { assertChunkSize, chunkHexes, chunkOf, localIndex, type ChunkCoord } from './chunk.ts';
-import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
+import { depositByCode, generateDeposits, isGated, NO_DEPOSIT, SOURCES, type DepositId } from './deposits.ts';
 import { neutralEcology } from './ecology.ts';
 import { FLEET } from './fleet.ts';
 import { add, distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
@@ -41,8 +41,10 @@ const START = {
   scrapFields: [{ q: 1, r: 0 }, { q: 0, r: 1 }, { q: 1, r: -1 }],
   /** Within sight, and beside the first land, so that a first pump has a place. */
   water: [{ q: -2, r: 1 }, { q: -2, r: 2 }],
-  /** Nothing: the robot gathers its first Scrap by hand (D45), and there is no power before the first Focus (D48). */
+  /** Nothing: the robot gathers its first Scrap by hand (D45), and there is no power before the first tap (D58). */
   structures: [],
+  /** EU in the bank, enough to claim the way to the first vent and the vent itself (D58). */
+  eu: 300,
 } as const satisfies {
   claimRadius: number;
   sight: number;
@@ -50,6 +52,7 @@ const START = {
   scrapFields: readonly Axial[];
   water: readonly Axial[];
   structures: readonly Opening[];
+  eu: number;
 };
 
 export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP): SimState {
@@ -73,7 +76,7 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
     bots: Array.from({ length: FLEET.startingBots }, () => newBot(ORIGIN)),
     jobs: [],
     tooling: 0,
-    expansion: { claims: 0, bankedEu: 0 },
+    expansion: { claims: 0, bankedEu: START.eu * UNIT },
     pickup: {},
     techs: [],
     research: { active: null, progress: {} },
@@ -99,7 +102,7 @@ export function newStructure(
     ? (entries(stock).find(([, amount]) => amount > 0)?.[0] ?? null)
     : null;
   return {
-    id, kind, hex, stock, paid, refuses: [], stores, cutOff: false,
+    id, kind, hex, source: null, stock, paid, refuses: [], stores, cutOff: false,
     facing, forced: isStorage(kind) ? AUTO_SIDES : [],
     status: 'idle', speed: 0, wants: 0, venting: false,
   };
@@ -116,10 +119,21 @@ function chunksOf({ chunkRadius }: MapConfig): ChunkCoord[] {
   return coords;
 }
 
+const isStartWater = (hex: Axial) => START.water.some((w) => equals(w, hex));
+
+/** The hexes that could lead from the first land to a vent. */
+const waysTo = (vent: Axial): Axial[] =>
+  neighbors(vent).filter((n) => distance(ORIGIN, n) === SOURCES.starter.ring - 1 && !isStartWater(n));
+
+/** Whether the first vent may lie here: out of sight when the game begins, off the water, with a way there. */
+const canStartVent = (hex: Axial): boolean =>
+  distance(ORIGIN, hex) > START.sight && START.storageLand.every((h) => distance(h, hex) > CLAIM_SIGHT) &&
+  !neighbors(hex).some(isStartWater) && waysTo(hex).length > 0;
+
 /** A region as it is before anyone has seen it. It follows from the seed alone. */
 export function generateMap(seed: number, chunkSize: number, coords: readonly ChunkCoord[]): GameMap {
   assertChunkSize(chunkSize);
-  const deposits = generateDeposits(seed, { chunkSize, chunks: coords }, ORIGIN);
+  const deposits = generateDeposits(seed, { chunkSize, chunks: coords }, ORIGIN, canStartVent);
   const terrain = generateTerrain(seed, chunkSize, coords, deposits);
   const blank = '0'.repeat(chunkSize * chunkSize);
   let map: GameMap = {
@@ -128,10 +142,17 @@ export function generateMap(seed: number, chunkSize: number, coords: readonly Ch
       cq, cr, terrain: terrain[c]!, deposits: deposits[c]!, seen: blank, claimed: blank,
     })),
   };
-  // The first land is all ground to build on.
+  for (const hex of hexesOf(map)) {
+    const { ground } = depositAt(map, hex) ?? {};
+    if (ground) map = setAt(map, hex, 'terrain', terrainDef(ground).code);
+  }
+  // The first land is all ground to build on, and so is a way to the first vent.
   const dry = (m: GameMap, h: Axial) =>
     terrainAt(m, h)?.noBuilding ? setAt(m, h, 'terrain', terrainDef('rock').code) : m;
   map = START.storageLand.reduce(dry, setWithin(map, ORIGIN, START.claimRadius, dry));
+  const vent = hexesOf(map).find((h) => distance(ORIGIN, h) === SOURCES.starter.ring && sourceAt(map, h));
+  const ways = vent ? waysTo(vent) : [];
+  if (ways.every((h) => terrainAt(map, h)!.noBuilding)) map = ways.slice(0, 1).reduce(dry, map);
   for (const hex of START.scrapFields) map = setAt(map, hex, 'terrain', terrainDef('scrap').code);
   for (const hex of START.water) map = setAt(map, hex, 'terrain', terrainDef('water').code);
   return joinLand(map);
@@ -147,7 +168,7 @@ function joinLand(map: GameMap): GameMap {
   const land: Axial[] = [];
   for (const hex of hexesOf(map)) {
     const isWater = terrainAt(map, hex)!.shoreOnly === true;
-    ground.set(hexKey(hex), isWater ? 'water' : depositAt(map, hex) ? 'deposit' : 'land');
+    ground.set(hexKey(hex), isWater ? 'water' : isGated(depositAt(map, hex)) ? 'deposit' : 'land');
     if (!isWater) land.push(hex);
   }
   for (;;) {
@@ -283,7 +304,7 @@ function revealHexes(map: GameMap, hexes: readonly Axial[], techs: readonly Tech
   const land = hexes.filter((h) => !isShoreOnly(h)).reduce((m, hex) => {
     if (isSeen(m, hex)) return m;
     const deposit = depositAt(m, hex);
-    if (!deposit || techs.includes(deposit.tech)) return setAt(m, hex, 'seen', SEEN);
+    if (!deposit?.tech || techs.includes(deposit.tech)) return setAt(m, hex, 'seen', SEEN);
     return reconTier(techs) < signalTier ? m : setAt(m, hex, 'seen', UNREADABLE);
   }, map);
   return hexes.filter((h) => isShoreOnly(h) && neighbors(h).some((n) => isKnownLand(land, n)))
@@ -338,10 +359,17 @@ export const terrainAt = (map: GameMap, hex: Axial) =>
 export const depositAt = (map: GameMap, hex: Axial) =>
   depositByCode(layerAt(map, hex, 'deposits') ?? '');
 
+/** The source of power on a hex (D58), or null. */
+export const sourceAt = (map: GameMap, hex: Axial): DepositId | null => {
+  const deposit = depositAt(map, hex);
+  return deposit?.source ? deposit.id : null;
+};
+
 /** What the player knows about a hex. Anything shown to the player must come from here. */
 export type Survey =
   | { readonly kind: 'outside' }
-  | { readonly kind: 'fog' }
+  /** A landmark glows through the fog. Everything else about the hex stays hidden. */
+  | { readonly kind: 'fog'; readonly landmark?: NonNullable<ReturnType<typeof depositAt>> }
   | { readonly kind: 'unreadable' }
   | {
       readonly kind: 'known';
@@ -353,7 +381,10 @@ export function survey(map: GameMap, hex: Axial): Survey {
   const terrain = terrainAt(map, hex);
   if (!terrain) return { kind: 'outside' };
   const seen = layerAt(map, hex, 'seen');
-  if (seen === FOG) return { kind: 'fog' };
+  if (seen === FOG) {
+    const deposit = depositAt(map, hex);
+    return deposit?.landmark ? { kind: 'fog', landmark: deposit } : { kind: 'fog' };
+  }
   if (seen === UNREADABLE) return { kind: 'unreadable' };
   return { kind: 'known', terrain, deposit: depositAt(map, hex) };
 }

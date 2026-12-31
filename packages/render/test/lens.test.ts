@@ -1,6 +1,7 @@
 import { newStructure } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { concerns, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, shortShares, shownFlow } from '../src/lens.ts';
+import { plumesOf } from '../src/renderer.ts';
 
 const at = (id: number, kind: Parameters<typeof newStructure>[1], q: number, r = 0) => newStructure(id, kind, { q, r });
 
@@ -70,4 +71,9 @@ test('a ring covers 19 hexes, and rings that overlap share one outline', () => {
 test('ecology is shown in whole points, tinted both ways from neutral', () => {
   expect(ecologyPoints(37_499)).toBe(37);
   expect([0, 50_000, 100_000].map(ecologyTint)).toEqual([-1, 0, 1]);
+});
+
+test('a vent steams more the more power it gives, also after its numbers change', () => {
+  expect([2000, 1500, 1000].map(plumesOf)).toEqual([3, 2, 1]);
+  expect([100, 9000].map(plumesOf)).toEqual([1, 4]);
 });

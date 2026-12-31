@@ -2,7 +2,7 @@ import {
   botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals, hexKey,
   isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, resourceDef, structureDef, survey,
   canRotate, fixedSides, hasPorts, jobSite, openJobs, siteById, totalOf,
-  type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
+  type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type DepositDef, type Drift, type SimState, type Strain, type StructureKind,
   type Bend, type PortWay, type Sides, type Structure, type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
@@ -34,6 +34,10 @@ export interface Theme {
   readonly readableMark: string;
   readonly terrain: Readonly<Record<TerrainId, string>>;
   readonly waves: string;
+  /** Heat vents: their steam, and the crack that it comes from. */
+  readonly vent: { readonly steam: string; readonly crack: string };
+  /** Crystal seams, which also glow through the fog. */
+  readonly seam: string;
   readonly grid: string;
   readonly border: string;
   readonly label: string;
@@ -69,6 +73,8 @@ export const DEFAULT_THEME: Theme = {
   readableMark: '#ffffff',
   terrain: { ash: '#444b47', scrap: '#6b5138', rock: '#2c3438', water: '#1f4a63' },
   waves: '#5f97b5',
+  vent: { steam: '#e4efec', crack: '#14191a' },
+  seam: '#f08bd0',
   grid: '#1b2122',
   border: '#6fc3b2',
   label: '#e6ebe4',
@@ -109,6 +115,7 @@ export const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, 
   hub: [[0, -0.46], [0.4, -0.23], [0.4, 0.23], [0, 0.46], [-0.4, 0.23], [-0.4, -0.23]],
   yard: [[-0.4, -0.34], [0.4, -0.34], [0.4, 0.34], [-0.4, 0.34]],
   depot: [[0, -0.46], [0.44, -0.1], [0.27, 0.4], [-0.27, 0.4], [-0.44, -0.1]],
+  clamp: [[-0.24, -0.38], [0.24, -0.38], [0.24, -0.08], [0.48, 0.08], [0.48, 0.4], [0.24, 0.4], [0.24, 0.2], [-0.24, 0.2], [-0.24, 0.4], [-0.48, 0.4], [-0.48, 0.08], [-0.24, -0.08]],
   focus: [[0, -0.5], [0.24, -0.14], [0.14, 0.24], [0.34, 0.42], [-0.34, 0.42], [-0.14, 0.24], [-0.24, -0.14]],
   pylon: [[-0.06, -0.5], [0.06, -0.5], [0.12, -0.22], [0.34, -0.22], [0.34, -0.12], [0.14, -0.12], [0.28, 0.42], [0.14, 0.42], [0, 0.06], [-0.14, 0.42], [-0.28, 0.42], [-0.14, -0.12], [-0.34, -0.12], [-0.34, -0.22], [-0.12, -0.22]],
   pump: [[0, -0.5], [0.26, -0.04], [0.3, 0.18], [0.16, 0.38], [-0.16, 0.38], [-0.3, 0.18], [-0.26, -0.04]],
@@ -124,6 +131,16 @@ const edgeMiddle = (i: number): Point => {
   const [a, b] = EDGES[i]!;
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 };
+
+/** The crystals of a seam, around the centre of its hex. */
+const CRYSTALS: readonly (readonly Point[])[] = [
+  [[-0.5, 0.34], [-0.44, -0.04], [-0.3, -0.18], [-0.18, 0], [-0.16, 0.38]],
+  [[0.16, 0.38], [0.2, 0.08], [0.34, -0.08], [0.46, 0.08], [0.5, 0.34]],
+  [[-0.2, 0.44], [-0.18, -0.34], [0, -0.58], [0.18, -0.34], [0.2, 0.44]],
+].map((points) => points.map(([x, y]) => ({ x: x! * HEX_SIZE, y: y! * HEX_SIZE })));
+
+/** Plumes of steam over a vent: 1 to 4, by the power it gives. */
+export const plumesOf = (makes: number): number => Math.min(4, Math.max(1, Math.round(makes / 700)));
 
 const ALL_SIDES: ReadonlySet<number> = new Set([0, 1, 2, 3, 4, 5]);
 
@@ -235,6 +252,8 @@ interface Cell {
   readonly center: Point;
   /** What the player may see here: a terrain, or why there is none. */
   readonly ground: TerrainId | 'fog' | 'unreadable' | 'readable';
+  /** A source of power that the player can see, also through the fog if it is a landmark (D58). */
+  readonly source: DepositDef['source'];
   /** Edges between claimed and unclaimed land. */
   readonly borders: readonly (readonly [Point, Point])[];
 }
@@ -252,6 +271,7 @@ const buildCells = (state: SimState): Cell[] => {
           known.kind === 'known' ? known.terrain.id
           : known.kind === 'unreadable' ? (canReadSignal(state, hex) ? 'readable' : 'unreadable')
           : 'fog',
+        source: (known.kind === 'known' ? known.deposit : known.kind === 'fog' ? known.landmark : undefined)?.source,
         borders: around.flatMap((n, i) => (isClaimed(map, n) ? [] : [EDGES[i]!])),
       };
     }),
@@ -434,6 +454,7 @@ export function createRenderer(
       ctx.stroke();
     }
     if (detail) drawWaves(visible);
+    drawSources(visible, detail);
     drawSignals(visible, 'unreadable', detail, theme.unreadableMark);
     drawSignals(visible, 'readable', detail, theme.readableMark);
 
@@ -465,6 +486,45 @@ export function createRenderer(
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
     ctx.stroke();
+  }
+
+  /** Steam over a crack for a heat vent, with more plumes the more power it gives, and crystals for a seam. */
+  function drawSources(visible: readonly Cell[], detail: boolean) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const { center: { x, y }, source, ground } of visible) {
+      if (!source) continue;
+      if (source.tap === 'seam') {
+        // Under the fog only the glow and the crystals show, never the terrain.
+        tracePolygon({ x, y }, HEX_CORNERS, 0.92);
+        ctx.fillStyle = theme.seam;
+        ctx.globalAlpha = ground === 'fog' ? 0.2 : 0.28;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = theme.background;
+        ctx.lineWidth = 1.5;
+        for (const crystal of CRYSTALS) {
+          tracePolygon({ x, y }, crystal);
+          ctx.fill();
+          ctx.stroke();
+        }
+        continue;
+      }
+      ctx.beginPath();
+      ctx.ellipse(x, y + HEX_SIZE * 0.42, HEX_SIZE * 0.46, HEX_SIZE * 0.14, 0, 0, 2 * Math.PI);
+      ctx.fillStyle = theme.vent.crack;
+      ctx.fill();
+      const plumes = plumesOf(source.makes);
+      ctx.beginPath();
+      for (let i = 0; i < plumes; i++) {
+        const [px, top] = [x + (i - (plumes - 1) / 2) * 11, y - 14];
+        ctx.moveTo(px, y + 12);
+        ctx.bezierCurveTo(px + 8, y + 3, px - 8, y - 5, px, top);
+      }
+      ctx.strokeStyle = theme.vent.steam;
+      ctx.lineWidth = detail ? 3.5 : 5;
+      ctx.stroke();
+    }
   }
 
   /** Broken waves: something is there, but it has not been read. */
@@ -1245,8 +1305,8 @@ export function createRenderer(
     return { rest: rest.join('|'), parts: byId };
   };
 
-  const looksOfLand = (): Looks => looksOf([], cells.map(({ hex, center, ground, borders }) =>
-    [hexKey(hex), center, `${ground} ${borders.map((b) => EDGES.indexOf(b)).join()}`] as const));
+  const looksOfLand = (): Looks => looksOf([], cells.map(({ hex, center, ground, source, borders }) =>
+    [hexKey(hex), center, `${ground} ${source ? `${source.tap} ${source.makes}` : ''} ${borders.map((b) => EDGES.indexOf(b)).join()}`] as const));
 
   function looksOfFlows(current: SimState): Looks {
     const parts: [string, Point, string][] = [];

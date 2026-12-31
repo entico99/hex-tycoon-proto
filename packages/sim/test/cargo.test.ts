@@ -3,7 +3,7 @@ import {
   applyCommand, BACKPACK_SLOTS, buildingAt, claimHex, deserialize, funds, openJobs, packSlots, serialize, slotsTaken, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Amounts, Axial, ResourceId, SimState, StructureKind } from '../src/index.ts';
-import { base, play, reasonFor, run, SEED, settle, units } from './helpers.ts';
+import { base, play, reasonFor, run, SEED, settle, units, seamed } from './helpers.ts';
 
 // Goods stay on the robot until they are used, unloaded or in the way (D50)
 
@@ -22,7 +22,7 @@ const holding = (s: SimState, goods: Amounts): SimState => ({
 });
 
 test('ground Components stay on the robot, also beside a yard that would take them', () => {
-  const start = base(['yard', YARD, { scrap: 100 }], ['yard', WEST], ['hub', NEAR]);
+  const start = seamed(base(['yard', YARD, { scrap: 100 }], ['yard', WEST], ['hub', NEAR]), HOME);
   let s = start;
   for (let i = 1; i <= 3; i++) {
     s = settle(play(s, grind));
@@ -63,7 +63,7 @@ test('goods set aside for an order are not unloaded, and an unload order without
   const done = settle(part);
   expect(buildingAt(done, WEST)?.kind).toBe('processor');
   expect([units(done, 2, 'metal'), cargo(done)]).toEqual([10, {}]);
-  expect(openJobs(play(s, unload(2, 'metal'), build('focus', WEST))).map((j) => j.type)).toEqual(['build']);
+  expect(openJobs(play(holding(s, { metal: 20 }), unload(2, 'metal'), build('recycler', WEST))).map((j) => j.type)).toEqual(['build']);
   // The first of two takes all there is.
   expect(openJobs(settle(play(s, unload(2, 'metal'), unload(1, 'metal'))))).toEqual([]);
 });
