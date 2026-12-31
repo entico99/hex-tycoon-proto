@@ -18,6 +18,7 @@ export const JOB_PERCENT = {
   retool: 100,
   gather: 100,
   grind: 100,
+  load: 100,
   unload: 100,
   claim: 150,
   signal: 200,
@@ -40,6 +41,7 @@ export const JOB_TRAVEL = {
   retool: 'haul',
   gather: 'haul',
   grind: 'haul',
+  load: 'haul',
   unload: 'haul',
 } as const satisfies Record<keyof typeof JOB_PERCENT, 'explore' | 'claim' | 'haul'>;
 
@@ -53,7 +55,8 @@ export const JOB_BASE_TICKS = {
   gather: 200,
   /** Half as fast as a Grinder, from twice the Scrap (D48). */
   grind: 100,
-  /** Putting goods down takes hardly any time, the walk does (D50). */
+  /** Taking goods or putting them down takes hardly any time, the walk does (D50, D55). */
+  load: 1,
   unload: 1,
   /** Per piece of a corridor, for laying and upgrading. Bays side by side count as one. */
   corridorPerHex: 4,

@@ -5,7 +5,7 @@ import { CORRIDOR_TIERS, sharedResources } from './corridors.ts';
 import { hasNoRoom, isPackFull, packBeside } from './backpack.ts';
 import { credit } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
-import { BY_HAND, HAND_GRIND, JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
+import { BACKPACK_SLOTS, BY_HAND, HAND_GRIND, JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
 import { distance, equals, neighbors, type Axial } from './hex.ts';
 import {
   hasBothEnds, hexAfter, hexBefore, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
@@ -15,11 +15,12 @@ import {
   AUTO_SIDES, canRotate, fitsFacing, isStorage, sidesFacing, wrongEnd, type Ends, type Sited,
 } from './ports.ts';
 import {
-  entries, resourceDef, scaleAmounts, sumAmounts, UNIT, type Amounts, type ResourceId,
+  entries, lessAmounts, resourceDef, scaleAmounts, sumAmounts, UNIT, type Amounts, type ResourceId,
 } from './resources.ts';
 import { scoutRange } from './recon.ts';
+import { roomInSlots } from './stacks.ts';
 import {
-  canUnload, missingGoods, planSources, putBack, reliefFor, reservedAt, SOURCE_UNAVAILABLE, takeOut, unload, unloadProblem, type LeftOut, type Sourcing,
+  canCome, canUnload, gives, missingGoods, planSources, putBack, reliefFor, reservedAt, returnsFor, SOURCE_UNAVAILABLE, takeOut, unload, unloadProblem, type LeftOut, type Sourcing,
 } from './sourcing.ts';
 import type { Bot, Corridor, Job, JobType, Piece, SimState, Source, Structure } from './state.ts';
 import { structureDef, type PortWay, type StructureKind } from './structures.ts';
@@ -314,8 +315,28 @@ export function lacksRoom(state: SimState, job: Job, bot: Bot): boolean {
 }
 
 /** Unloads a bot, and drops orders to unload what is gone by now. */
-export const putDown = (state: SimState, bot: Bot, structure: number, resource: ResourceId): SimState =>
-  pruneJobs(unload(state, bot, structure, resource));
+export const putDown = (state: SimState, bot: Bot, structure: number, resource: ResourceId, most?: number): SimState =>
+  pruneJobs(unload(state, bot, structure, resource, most));
+
+/**
+ * Micro-units of a good that an order to load would take from a building: what lies there free, as
+ * far as it fits into the robot once these orders are done (D55).
+ */
+export function loadAmount(state: SimState, structure: number, resource: ResourceId, others: readonly Job[] = orderedJobs(state)): number {
+  const coming = others.map((j) => (j.type === 'load' ? j.paid : handYield(state, j)));
+  const going = others.flatMap((j) => (j.type === 'unload' ? [{ [j.resource]: j.amount ?? Infinity }] : []));
+  const held = lessAmounts(sumAmounts(packBeside(state, state.bots[0]!), ...coming), ...going);
+  return Math.min(structureById(state, structure)?.stock[resource] ?? 0, roomInSlots(BACKPACK_SLOTS, held, resource));
+}
+
+/** Why an order to load is refused. Once it is given, its goods are set aside and nothing here stops it. */
+function checkLoad(state: SimState, { structure: id, resource }: JobOf<'load'>, others: readonly Job[]): string | undefined {
+  const { hex, stock } = structureById(state, id)!;
+  const { label } = resourceDef(resource);
+  if (!canCome(state, hex)) return NO_CLAIMED_PATH;
+  if (!stock[resource]) return reservedAt(orderedJobs(state), id)[resource] ? `All ${label} here is set aside for orders` : `No ${label} here`;
+  return loadAmount(state, id, resource, others) > 0 ? undefined : `The robot has no room for ${label}`;
+}
 
 /** No bot has room, and none can put something away to get it. */
 const checkPack = (state: SimState, job: Job): string | undefined =>
@@ -331,7 +352,8 @@ const checkUnload = (state: SimState, job: Job): string | undefined => {
 /** Everything that keeps a job from starting, apart from the order of the queue. */
 const checkStart = (state: SimState, job: Job, others: readonly Job[]): string | undefined =>
   checkJob(state, job, others) ?? checkSources(state, job, others) ?? checkPath(state, job, others) ??
-  checkUnload(state, job) ?? checkPack(state, job);
+  checkUnload(state, job) ?? (job.type === 'load' && !canCome(state, jobSite(state, job, others)) ? NO_CLAIMED_PATH : undefined) ??
+  checkPack(state, job);
 
 /** Micro-units that a bot gathers or makes by hand in one job. They go into its backpack. */
 export const handYield = ({ map }: SimState, job: Job): Amounts =>
@@ -345,6 +367,7 @@ export function checkOrder(state: SimState, job: Job, others: readonly Job[]): s
   const path = checkPath(state, job, others);
   if (path) return path;
   if (job.type === 'unload') return checkUnload(state, job);
+  if (job.type === 'load') return checkLoad(state, job, others);
   if (job.type === 'relocate') return brokenByMove(state, job, others);
   if (job.type !== 'link') return undefined;
   const [from, to] = [siteById(state, job.from, others)!, siteById(state, job.to, others)!];
@@ -635,7 +658,23 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     finish: (state) => state,
   },
 
-  // It takes all there is of the good by then. What does not fit stays in the backpack.
+  // Its goods are set aside where they lie, and what the bot picked up is its own by now (D55).
+  load: {
+    check(state, { structure: id, resource }) {
+      const structure = structureById(state, id);
+      if (!structure) return 'That structure is gone';
+      const [{ label, channel }, { label: name }] = [resourceDef(resource), structureDef(structure.kind)];
+      if (channel !== 'solids') return `The robot carries no ${label}`;
+      return gives(structure.kind, resource) ? undefined : `${name} has no ${label} to give`;
+    },
+    site: (state, { structure }) => structureById(state, structure)!.hex,
+    cost: () => FREE,
+    ticks: () => JOB_BASE_TICKS.load,
+    // What did not fit after all stays there.
+    finish: (state, { sources }) => putBack(state, sources),
+  },
+
+  // It takes all there is of the good by then, or its amount. What does not fit stays in the backpack.
   unload: {
     check(state, { structure, resource }) {
       if (!structureById(state, structure)) return 'That structure is gone';
@@ -644,10 +683,10 @@ const RULES: { readonly [T in JobType]: JobRule<JobOf<T>> } = {
     site: (state, { structure }) => structureById(state, structure)!.hex,
     cost: () => FREE,
     ticks: () => JOB_BASE_TICKS.unload,
-    finish(state, { structure, resource }) {
+    finish(state, { structure, resource, amount }) {
       const { hex } = structureById(state, structure)!;
       const bot = state.bots.find((b) => equals(b.hex, hex) && (b.cargo[resource] ?? 0) > 0);
-      return bot ? putDown(state, bot, structure, resource) : state;
+      return bot ? putDown(state, bot, structure, resource, amount ?? undefined) : state;
     },
   },
 
@@ -718,6 +757,11 @@ const claimsIn = (jobs: readonly Job[]): number => jobs.filter((j) => j.type ===
 export function quoteJob(
   state: SimState, job: Job, others: readonly Job[] = orderedJobs(state).filter((j) => j.id !== job.id),
 ): Quote {
+  if (job.type === 'load') {
+    const { structure: from, resource } = job;
+    const amount = loadAmount(state, from, resource, others);
+    return { eu: null, fromBank: 0, pays: FREE, sources: [{ from, resource, amount }], leftOut: [], short: FREE, shortEu: 0 };
+  }
   const cost = ruleFor(job).cost(state, job, others);
   if (typeof cost !== 'number') {
     return { eu: null, fromBank: 0, pays: cost, ...sourcesFor(state, job, cost, others), shortEu: 0 };
@@ -789,8 +833,8 @@ export function sumQuotes(quotes: readonly Quote[]): Quote {
 }
 
 /** Sets the goods for one job aside at their sources, takes its EU from the bank, and notes both on the job. */
-export function payForJob(state: SimState, { id }: Job, { pays, fromBank, sources }: Quote): SimState {
-  const [paid, paidEu] = [scaleAmounts(pays, UNIT), fromBank * UNIT];
+export function payForJob(state: SimState, { id }: Job, { fromBank, sources }: Quote): SimState {
+  const [paid, paidEu] = [sumAmounts(...sources.map((s) => ({ [s.resource]: s.amount }))), fromBank * UNIT];
   const { expansion } = state;
   return {
     ...takeOut(state, sources),
@@ -991,7 +1035,8 @@ export function moveToFront(state: SimState, job: Job): Job[] {
 
 /**
  * Takes jobs out and gives back what was paid for them (D45). Goods that nobody picked up yet stay
- * at their source, those at the site go to storage, and a bot brings back what it carries. A move
+ * at their source, those at the site go to storage, and a bot is sent to bring back what it carries,
+ * as far as storage in reach has room (D55). A move
  * that goes takes the orders along that were checked for the new place.
  */
 function withdraw(state: SimState, jobs: readonly Job[]): SimState {
@@ -1003,6 +1048,8 @@ function withdraw(state: SimState, jobs: readonly Job[]): SimState {
     if (ordered.slice(0, i).some(counted)) gone.add(job);
   });
   const eu = [...gone].reduce((sum, j) => sum + j.paidEu, 0);
+  const at = state.bots.findIndex((b) => b.job && gone.has(b.job));
+  const returned = state.bots[at]?.job?.carried ?? FREE;
   state = {
     ...state,
     jobs: state.jobs.filter((j) => !gone.has(j)),
@@ -1010,7 +1057,9 @@ function withdraw(state: SimState, jobs: readonly Job[]): SimState {
     expansion: eu > 0 ? { ...state.expansion, bankedEu: state.expansion.bankedEu + eu } : state.expansion,
   };
   for (const { sources, delivered } of gone) state = credit(putBack(state, sources), delivered);
-  return state;
+  if (entries(returned).length === 0) return state;
+  const back = returnsFor(state, state.bots[at]!, returned).map((job, i): Job => ({ ...UNPAID, id: state.nextId + i, type: 'unload', staged: false, ...job }));
+  return { ...state, nextId: state.nextId + back.length, jobs: [...back, ...state.jobs] };
 }
 
 export const cancelJob = (state: SimState, job: Job): SimState => pruneJobs(withdraw(state, [job]));

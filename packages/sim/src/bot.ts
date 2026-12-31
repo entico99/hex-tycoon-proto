@@ -121,7 +121,9 @@ function runBot(state: SimState, index: number, dt: number, rng: Rng): SimState 
       return update(state, { job: { ...job, remainingTicks: job.remainingTicks - ticks } });
     }
     ticks -= job.remainingTicks;
-    state = finishJob(update(state, { job: null, cargo: sumAmounts(bot.cargo, handYield(state, job)) }), job);
+    // What it gathered, ground or loaded stays with it.
+    const own = job.type === 'load' ? job.carried : handYield(state, job);
+    state = finishJob(update(state, { job: null, cargo: sumAmounts(bot.cargo, own) }), job);
   }
   return state;
 }

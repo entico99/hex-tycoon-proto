@@ -15,7 +15,11 @@ export type JobOrder = (
   /** For two buildings side by side. Without a channel, the first one that both ends share. */
   | { readonly type: 'link'; readonly from: number; readonly to: number; readonly channel?: ChannelId }
   | { readonly type: 'upgrade'; readonly corridor: number }
-  /** Brings what the bot holds of one good to storage. Nothing else does, unless a job needs the room (D50). */
+  /**
+   * `unload` brings what the bot holds of one good to a building that takes it. `load` takes as much
+   * of one good from a building as fits into the bot, set aside when it is ordered (D50, D55).
+   */
+  | { readonly type: 'load'; readonly structure: number; readonly resource: ResourceId }
   | { readonly type: 'unload'; readonly structure: number; readonly resource: ResourceId }
   | { readonly type: 'retool' }
 ) & { readonly staged?: boolean };
@@ -38,6 +42,8 @@ export function addJob(state: SimState, { staged = false, ...request }: JobOrder
     job = { ...base, ...request, channel: request.channel ?? (shared ? resourceDef(shared).channel : 'solids') };
   } else if (request.type === 'build') {
     job = { ...base, ...request, facing: request.facing ?? 0 };
+  } else if (request.type === 'unload') {
+    job = { ...base, ...request, amount: null };
   } else {
     job = { ...base, ...request };
   }

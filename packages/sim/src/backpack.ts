@@ -85,9 +85,13 @@ export function loadOf(job: Job, beside: Amounts = {}): Load | undefined {
 
 export type Stage = 'fetching' | 'bringing' | 'working';
 
-/** A bot goes on from source to source until its backpack is full or nothing is left to fetch. */
+/**
+ * A bot goes on from source to source until its backpack is full or nothing is left to fetch. An
+ * order to load ends there: its goods are for the bot itself (D55).
+ */
 export const stageOf = (job: Job, beside: Amounts = {}): Stage =>
-  job.sources.length > 0 && !isFull(job, beside) ? 'fetching' : entries(job.carried).length > 0 ? 'bringing' : 'working';
+  job.sources.length > 0 && !isFull(job, beside) ? 'fetching'
+    : job.type !== 'load' && entries(job.carried).length > 0 ? 'bringing' : 'working';
 
 /** Where the bot has to be for the next thing it does. */
 export const goalOf = (state: SimState, job: Job, beside: Amounts = {}): Axial =>
