@@ -60,9 +60,9 @@ test('the power lens lists grids, the shortest first, and what is out of reach',
   const state = base([['focus', ...FAR], ['pump', ...BESIDE], ['pump', 9, 0], ['pump', 7, 1], ['focus', 0, 0], ['extractor', 1, 0], ['pump', -9, 0]]);
   expect(lines(state, 'power')).toEqual([
     '2 grids together: 4.0 made, 4.0 needed per s',
-    '⚡ Grid at (8,0): 2.0 made, 3.0 needed, 66% speed, 3 users',
+    '⚠ Grid at (8,0): 2.0 made, 3.0 needed, 66% speed, 3 users',
     'Grid at (0,0): 2.0 made, 1.0 needed, 1 user',
-    'P Out of reach: 1 building',
+    '⚡ Out of reach: 1 building',
   ]);
 });
 
@@ -82,7 +82,7 @@ test('the throughput lens adds up what is made, used and brought to depots', () 
 test('before the first tapped vent the power lens says so, and counts what waits for one', () => {
   const NONE = 'Nothing makes power yet. A Vent Clamp on a heat vent does';
   expect(lines(createInitialState(SEED), 'power')).toEqual([NONE]);
-  expect(lines(base([['extractor', 1, 0]]), 'power')).toEqual([NONE, 'P Out of reach: 1 building']);
+  expect(lines(base([['extractor', 1, 0]]), 'power')).toEqual([NONE, '⚡ Out of reach: 1 building']);
 });
 
 test('every lens works on every older save, from the first moment on', () => {

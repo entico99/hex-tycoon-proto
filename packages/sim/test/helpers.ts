@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
 import {
-  applyCommand, chunkOf, claimHex, createInitialState, depositDef, DEPOSITS, localIndex, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal,
+  applyCommand, chunkOf, claimHex, createInitialState, depositDef, DEPOSITS, localIndex, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal, sideToward,
   tick, UNIT,
 } from '../src/index.ts';
 import type { Amounts, Axial, ChannelId, Command, DepositId, GameMap, MapConfig, ResourceId, SimState, StructureKind, TechId } from '../src/index.ts';
@@ -66,9 +66,28 @@ export function base(...list: [StructureKind, Axial, Amounts?][]): SimState {
     expansion: { claims: 0, bankedEu: 1000 * UNIT },
     map: reveal(start.map, ORIGIN, 3, []),
     nextId: list.length + 1,
-    structures: list.map(([kind, hex, units], i) => newStructure(i + 1, kind, hex, units)),
+    structures: list.map(([kind, hex, units], i) => ({
+      ...newStructure(i + 1, kind, hex, units),
+      facing: kind === 'smelter' ? inFrom(0) : kind === 'extractor' ? towardFirst(hex, list.map((x) => x[1])) : 0,
+    })),
   };
 }
+
+/** How a Grinder stands that takes in on this side and the two after it, and gives out on the others (D62). */
+export const inFrom = (side: number): number => (side + 5) % 6;
+/** How a Salvage Extractor stands that gives out on this side (D62). */
+export const outTo = (side: number): number => (side + 1) % 6;
+
+/** An Extractor in `base` gives out toward the first building in the list that stands beside it. */
+function towardFirst(hex: Axial, others: readonly Axial[]): number {
+  const next = others.find((o) => distance(o, hex) === 1);
+  return next ? outTo(sideToward(hex, next)) : 0;
+}
+
+/** Turns an Extractor toward a hex without asking. */
+export const aimed = (state: SimState, id: number, to: Axial): SimState => ({
+  ...state, structures: state.structures.map((s) => (s.id === id ? { ...s, facing: outTo(sideToward(s.hex, to)) } : s)),
+});
 
 /**
  * Power for everything around the start, for tests that are not about power. Its Crystal Focus stands
@@ -98,9 +117,9 @@ export const networked = (state: SimState): SimState => ({ ...state, techs: ['po
 /** The same game after these technologies were researched, with nothing paid. */
 export const researched = (state: SimState, ...techs: TechId[]): SimState => ({ ...state, techs: [...state.techs, ...techs] });
 
-/** Turns a building without asking, 0 to 5. */
-export const turned = (state: SimState, id: number, facing: number): SimState => ({
-  ...state, structures: state.structures.map((s) => (s.id === id ? { ...s, facing } : s)),
+/** Turns a Grinder without asking, so that it takes in on this side and the two after it. */
+export const turned = (state: SimState, id: number, side: number): SimState => ({
+  ...state, structures: state.structures.map((s) => (s.id === id ? { ...s, facing: inFrom(side) } : s)),
 });
 
 export const units = (state: SimState, id: number, resource: ResourceId): number =>
@@ -112,8 +131,10 @@ export const via = (from: number, hexes: readonly Axial[], end: Axial | null, ch
 
 /** Links without any check, so that logistics tests can start from any state. */
 export function link(state: SimState, from: number, to: number, tier = 0): SimState {
+  const [a, b] = [from, to].map((id) => state.structures.find((s) => s.id === id)!);
+  const isAimed = a!.kind === 'extractor' && distance(a!.hex, b!.hex) === 1;
   return {
-    ...state,
+    ...(isAimed ? aimed(state, from, b!.hex) : state),
     nextId: state.nextId + 1,
     corridors: [
       ...state.corridors,

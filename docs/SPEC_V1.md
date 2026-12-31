@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 on 2026-12-31. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57, D61 and D62 on 2026-12-31. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -276,9 +276,9 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 - A Grinder and a Recycler have three IN sides next to each other and three OUT sides across from them. Every corridor obeys them, also one that the player links by hand.
 - A corridor uses the side that faces the other building. A line that runs right between two sides may use either.
 - Two corridors between the same two buildings, one each way, are the exception: the one back may use the side right next to the first one. So one depot can still serve a Grinder's whole loop (D32). That side must be free (D60).
-- Turning a building is free and happens at once. Since D61 it is never refused because of a corridor. A move that would break a corridor is refused, too (D48).
+- Turning a building is free and happens at once. Since D61 it sorts out the corridors, and since D62 only a laid corridor stops it. A move that would break a corridor is refused, too (D48).
 - "Link to…" marks only what a right side faces. A refusal names the side and says to rotate.
-- Extractors and Pumps only give, and Waste Processors and Wetlands only take. All their sides are alike, so they do not turn. Neither does storage (D35).
+- Pumps only give, and Waste Processors and Wetlands only take. All their sides are alike, so they do not turn. Neither does storage (D35). A Salvage Extractor turns since D62, because it has one way out.
 - A copied block keeps how its buildings are turned, but not the forced sides of storage.
 - In an older save, each Grinder and Recycler turns to where most of its corridors fit. The rest are cut, and the building says so.
 
@@ -331,7 +331,7 @@ Marcin decided this on 2026-12-30. It locks in and sharpens what D25 says.
 - Speed goes in whole percent and rounds down, so a grid never uses more than it makes. Without any supply it is 0%.
 - A slower user takes in less and gives out less, at the same ratio. No goods are lost, and no slot goes below zero or over its limit.
 - The stock bar shows supply and demand of the tightest grid, once anything makes or uses power. In a shortage it warns, with the percentage and how many grids are short.
-- On the map a short grid has dashed orange wires, and an orange ring on the power lens. Each user it slows has a bolt, with the percentage close up. The panel shows each full rate beside the rate now.
+- On the map a short grid has dashed orange wires, and an orange ring on the power lens. Each user it slows has a triangle, with the percentage close up (D62). The panel shows each full rate beside the rate now.
 - A waste jam stays a state of its own, with its own badge. Since D40 a Grinder can have both troubles at once, and shows both. A slowed Recycler or Waste Processor clears less waste, which can still fill a Grinder later.
 - D40 gives the numbers.
 
@@ -473,7 +473,7 @@ Step 3 of the PC vertical slice (Marcin, 2026-12-30). It changes no game rule. T
 - Every lens has a button of its own at the top. Pressing it again goes back to the normal map. A legend below the bar gives totals over the whole base.
 - **Power** (Z): what each grid makes and needs, the shortest first, its share in a shortage, and how many buildings no grid reaches. The map shows rings and wires as before.
 - **Throughput** (X): each building shows its share of full speed, each corridor its flow against its capacity. The legend adds up what is made and used of each good per second, what reaches Exploration Depots, and how many corridors are at their limit or blocked.
-- **Blockers** (V): only what is held up stays bright. Each cause has a mark of its own: `P` no power reaches it, a bolt for a shortage, `…` missing input, `■` output full, `!` waste full. The legend explains and counts them. A building can have several, such as a waste jam in a shortage.
+- **Blockers** (V): only what is held up stays bright. Each cause has a mark of its own: a bolt where no power reaches it, a triangle for a shortage, `…` missing input, `■` output full, `W` waste full (D62). The legend explains and counts them. A building can have several, such as a waste jam in a shortage.
 - The lenses for solids, water, waste and ecology stay. Claim prices are hidden on Ecology, Throughput and Blockers, except in claim mode.
 - `diagnostics.ts` in the sim works out blockers and totals, for the map and the legend.
 
@@ -637,14 +637,31 @@ Marcin asked for it on 2026-12-31: players should route several machines into fe
 
 Marcin asked for it on 2026-12-31. It replaces the refusal of D33 for turning only. Moving a building and forcing a side of storage are still refused (D48, D35). Points marked (Claude) are Claude's readings.
 
-- **A turn is never refused because of a corridor.** What still fits stays as it is, with its tier. What does not fit is dropped, also a link that is only ordered. Of two corridors that would share a side, the older one stays (Claude).
+- **A turn is never refused because buildings side by side let go.** What still fits stays as it is, with its tier. What does not fit is dropped, also a link that is only ordered. Of two corridors that would share a side, the older one stays (Claude).
 - **Then each neighbour without a corridor gets one if it fits**, by the rules for a new building (D36). So storage and Exploration Depots keep their limits, and an Extractor still gives to one building. A corridor that comes back is new and starts at the basic tier.
 - **A pair that the player unlinked stays apart** until the player links it again (D41). The game remembers these pairs (`unlinked`, save version 25) (Claude).
-- A line of pieces comes apart when the building at its end is turned away. The pieces stay where they are, and the line joins again when a side fits.
-- **The turn shows first** (Claude): R or the button Rotate shows the building turned, with a cross on each side that loses its corridor and a plus on each that gets one. The panel names them. R goes on, a click on the building does it, Esc or a click elsewhere leaves it. The tooltip says what the next turn would do.
-- **Arrows on the map follow the corridors that are there**, for buildings that turn and for storage: large with a bright rim where goods flow, filled where a corridor has nothing to move, an outline where a corridor could still join, and none where a neighbour or a piece is in the way.
+- A line of pieces comes apart when the building at its end is turned away, once the player agrees to it (D62). The pieces stay where they are, and the line joins again when a side fits.
+- **The turn shows first** (Claude): R or the button Rotate shows the building turned, with a sign at each wall (D62). The panel names them. R goes on, a click on the building does it, Esc or a click elsewhere leaves it. The tooltip says what the next turn would do.
 - **Pictures turn with the building**, moving parts too, and so do shapes. The light and shadows of the picture turn along (Claude).
-- Arrows are on the layer of marks, which is painted again only where a corridor starts or stops to flow. Turned pictures are kept by file, size, rotation and tone, so moving the map only copies them.
+- Turned pictures are kept by file, size, rotation and tone, so moving the map only copies them.
+
+### D62. Hulls without ports, and ports on the walls
+
+Marcin's prompt of 2026-12-31, with two hulls and a sheet of ports. It goes further than D61. Points marked (Claude) are Claude's readings.
+
+- **Fixed ports.** Unturned, a Salvage Extractor gives out at the bottom only (south). A Grinder takes in at the top and the two walls beside it, and gives out at the bottom and the two beside that. All six are there from the start (Claude, TBD 2). A Recycler keeps its halves (D33), and a Basalt Extractor gives out on any side until it has a hull of its own (Claude).
+- An Extractor is suggested with its way out toward a building that uses the goods, then toward storage, then toward free land (Claude).
+- **R turns clockwise**, as in the prompt. In the code `facing` still counts the other way, like `DIRECTIONS`.
+- **What a turn does shows at each wall:**
+  - green: a link stays or joins
+  - dashed and faded, with a cross: a link between buildings side by side detaches
+  - a red wall with a warning sign: a laid corridor is in the way (Q2-B). A click is refused, and the panel offers "Disconnect and turn". The pieces stay, and join again when a side fits.
+- **Layers.** The hull is turned and cached. Over it lie the port collars, flush with the middle of their walls, drawn and not part of any picture. The marks of states are on a layer above.
+- **Collars.** IN is a socket with cyan chevrons toward the middle, OUT a raised collar with amber ones outward. Dim without a corridor, rimmed when linked, and lit where goods flow. A wall without a port is plain. Storage and buildings that take in on any side show collars only where a corridor ends. In the overview a used side is an arrow.
+- From zoom 1 on, a light runs through the ports where goods flow. It has the layer of moving parts, and stops while the map moves and when the player asks for less motion.
+- **Marks of states** stand near the top of the middle and never cover a wall: a green check while it works, an orange triangle with the share of speed in a shortage, a blue bolt without power, an olive square with a W for a waste jam, two bars while it is packed. The sheet has the orange triangle for a jam, too, but a shortage and a jam must be told apart (D38), so the jam has its own (Claude). Missing input and full output keep `…` and `■`.
+- A hull is painted again only when its key changes: the kind, the rotation and the ports that are active. The ids of the flowing corridors stand for the bits of the walls, which follow from them and the layout.
+- An older save turns each Grinder and Extractor so that its corridors keep their sides.
 
 ## Rules and numbers
 
@@ -726,6 +743,13 @@ New ones go here, marked TBD, with two options and a recommendation. The option 
 
 B is what is built.
 
+**TBD 2. When do the extra ports of a Grinder open?** The prompt for D62 has a standard Grinder with 1 IN and 1 OUT, and up to 3 IN and 3 OUT. A Grinder gives out Components and Waste, and each OUT port serves one neighbour (D60).
+
+- A) All six ports are there from the start. A port is dim until a corridor uses it. *(Claude recommends)*
+- B) It starts with 1 IN and 2 OUT, one for Components and one for Waste. Research opens the third OUT and the other two IN.
+
+A is what is built.
+
 ## Parked for v2 and Phase 3
 
 Marcin's direction from 2026-12-29. None of it is built, and none of it changes a Phase 1 rule. Where it differs from D1, D5 or D7, those stay in force until Marcin replaces them.
@@ -763,4 +787,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Version 20 adds the order to unload the robot (D50), and changes nothing in older saves. Version 21 turns the first research into the technologies of D53. Version 22 adds what the Studio works on and the Components used so far (D54). Version 23 adds the order to load, and an amount to the order to unload (D55); goods, orders and what they set aside stay as they are. Version 24 adds the source that a building taps (D58); older games are still read by tests, but cannot be played on. Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Version 20 adds the order to unload the robot (D50), and changes nothing in older saves. Version 21 turns the first research into the technologies of D53. Version 22 adds what the Studio works on and the Components used so far (D54). Version 23 adds the order to load, and an amount to the order to unload (D55); goods, orders and what they set aside stay as they are. Version 24 adds the source that a building taps (D58); older games are still read by tests, but cannot be played on. Version 25 adds the pairs that the player unlinked (D61), and turns Grinders and Extractors to fit their new sides (D62). Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.

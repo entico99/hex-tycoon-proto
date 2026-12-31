@@ -1,7 +1,7 @@
 import { CHANNELS } from './channels.ts';
 import { CORRIDOR_TIERS } from './corridors.ts';
 import { depositByCode, generateDeposits, NO_DEPOSIT } from './deposits.ts';
-import { dropLongOrders, layLongLinks, resolveSides } from './resolve.ts';
+import { dropLongOrders, keepSides, layLongLinks, resolveSides } from './resolve.ts';
 import { isStorage } from './ports.ts';
 import { ECOLOGY, type EcologyField } from './ecology.ts';
 import { FLEET, JOB_TICK_MS, TOOL_TIERS } from './fleet.ts';
@@ -617,6 +617,8 @@ export function deserialize(json: string): SaveFile {
   if (version < 13) loaded = pruneJobs(loaded);
   // Before version 14 buildings had no fixed sides (D33). This runs once: the next save is a new one.
   if (version < 14) loaded = resolveSides(loaded);
+  // Before version 25 Grinders and Extractors had other sides (D62).
+  else if (version < 25) loaded = keepSides(loaded);
   // Links side by side come first, so that they do not hide the warning of one that is cut.
   if (version < 17) loaded = layLongLinks(joinUp(loaded));
   loaded = joinUp(loaded);

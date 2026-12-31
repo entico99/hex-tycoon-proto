@@ -10,12 +10,12 @@ const samePieces = (a: readonly Piece[], b: readonly Piece[]): boolean =>
       && p.hex.q === o.hex.q && p.hex.r === o.hex.r);
   }));
 
-/** Whether everything that decides the sides of buildings is the same: where they stand and what joins them, and for a yard its good. */
+/** Whether everything that decides the sides of buildings is the same: where they stand and what joins them. */
 export function sameLayout(a: Layout, b: Layout): boolean {
   if (!samePieces(a.pieces, b.pieces) || a.structures.length !== b.structures.length || a.corridors.length !== b.corridors.length) return false;
   if (a.structures !== b.structures && !a.structures.every((s, i) => {
     const t = b.structures[i]!;
-    return s.id === t.id && s.kind === t.kind && s.facing === t.facing && s.forced === t.forced && s.stores === t.stores
+    return s.id === t.id && s.kind === t.kind && s.facing === t.facing && s.forced === t.forced
       && s.hex.q === t.hex.q && s.hex.r === t.hex.r;
   })) return false;
   return a.corridors === b.corridors || a.corridors.every((c, i) => {

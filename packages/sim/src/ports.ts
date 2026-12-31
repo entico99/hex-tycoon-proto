@@ -6,6 +6,9 @@ import { structureDef, type PortWay, type StructureKind } from './structures.ts'
 /** Which way each side is set, in DIRECTIONS order. Null is a side that takes either. */
 export type Sides = readonly (PortWay | null)[];
 
+/** The same for a building with sides of its own, where 'none' is a wall without a port (D62). */
+export type FixedSides = readonly (PortWay | 'none' | null)[];
+
 /** A building, or one that is planned, with how it is turned and what the player set on its sides. */
 export interface Sited {
   readonly id: number;
@@ -30,14 +33,14 @@ export const AUTO_SIDES: Sides = DIRECTIONS.map(() => null);
 /** Storage of any tier: all its sides are Auto until the player forces them (D35). */
 export const isStorage = (kind: StructureKind): boolean => structureDef(kind).bank === true;
 
-/** Whether turning a building makes a difference: it has sides that take in and sides that give out. */
+/** Whether turning a building makes a difference: its sides are not all alike. */
 export const canRotate = (kind: StructureKind): boolean => structureDef(kind).sides !== undefined;
 
 /** Whether it has sides worth showing. */
 export const hasPorts = (kind: StructureKind): boolean => isStorage(kind) || canRotate(kind);
 
 /** What the sides of a building are fixed to, by its kind and rotation or by the player. */
-export function fixedSides({ kind, facing, forced }: Pick<Sited, 'kind' | 'facing' | 'forced'>): Sides {
+export function fixedSides({ kind, facing, forced }: Pick<Sited, 'kind' | 'facing' | 'forced'>): FixedSides {
   const { sides } = structureDef(kind);
   if (sides) return DIRECTIONS.map((_, i) => sides[(i - facing + 6) % 6]!);
   return forced.length > 0 ? forced : AUTO_SIDES;
@@ -56,7 +59,7 @@ export function sidesFacing(from: Axial, to: Axial): number[] {
   return facing.flatMap((n, i) => (n === best ? [i] : []));
 }
 
-const allows = (fixed: Sides, side: number, way: PortWay): boolean =>
+const allows = (fixed: FixedSides, side: number, way: PortWay): boolean =>
   fixed[side] === null || fixed[side] === way;
 
 /** Whether a corridor fits a building by the side that faces its other end. */

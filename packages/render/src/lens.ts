@@ -10,7 +10,7 @@ export type Lens = ChannelId | 'throughput' | 'blockers' | null;
 
 /** The mark of each blocker, on the map and in the legend. The shape differs too, not only the colour. */
 export const BLOCKER_MARKS: Readonly<Record<Blocker, string>> = {
-  unpowered: 'P', deficit: '⚡', input: '…', output: '■', waste: '!',
+  unpowered: '⚡', deficit: '⚠', input: '…', output: '■', waste: 'W',
 };
 
 /** Whether the lens points out a building. */

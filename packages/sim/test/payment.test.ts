@@ -4,7 +4,7 @@ import {
   isClaimed, openJobs, orderedJobs, serialize, STRUCTURES, structureById, structureDef, sumAmounts, missingGoods, lessAmounts, slotsTaken, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, lit, networked, play, reasonFor, run, SEED, settle, via, opened, researched } from './helpers.ts';
+import { banked, base, link, lit, networked, play, reasonFor, run, SEED, settle, via, opened, researched, inFrom, outTo } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const YARD = { q: 0, r: -1 };
@@ -49,7 +49,7 @@ test('an order is paid at once, so two of them never spend the same goods', () =
 
 test('a copied block is paid as a whole, or nothing is ordered', () => {
   const blueprint = {
-    structures: [{ kind: 'yard', hex: HOME }, { kind: 'smelter', hex: { q: 1, r: 0 } }], pieces: [], links: [{ from: 1, to: 0 }],
+    structures: [{ kind: 'yard', hex: HOME }, { kind: 'smelter', hex: { q: 1, r: 0 }, facing: inFrom(0) }], pieces: [], links: [{ from: 1, to: 0 }],
   } as const;
   const stamp = { type: 'stamp', blueprint, hex: WEST } as const;
   expect(reasonFor(yard(49), stamp)).toBe('Costs 50 Scrap. Missing: 1 Scrap');
@@ -193,12 +193,12 @@ test('a base with nothing at all recovers: Scrap by hand, an extractor and a fre
   const empty = banked(yard(0), 0);
   expect(reasonFor(empty, build('extractor', SCRAP))).toBe('Costs 20 Scrap. Missing: 20 Scrap');
   const gathered = settle(play(lit(empty), { type: 'gather', hex: SCRAP }));
-  const s = settle(play(gathered, build('extractor', { q: 1, r: -1 }), { type: 'link', from: gathered.nextId, to: 1 }));
+  const s = settle(play(gathered, { ...build('extractor', { q: 1, r: -1 }), facing: outTo(3) }, { type: 'link', from: gathered.nextId, to: 1 }));
   expect(s.corridors).toMatchObject([{ tier: 0 }]);
   const later = run(s, 400);
   expect(funds(later).scrap).toBeGreaterThan(50 * UNIT);
   // From there on it can earn Components, and with them power.
-  let next = settle(play(later, build('smelter', HOME), build('yard', WEST)));
+  let next = settle(play(later, { ...build('smelter', HOME), facing: inFrom(0) }, build('yard', WEST)));
   const [grinder, second] = [buildingAt(next, HOME)!.id, buildingAt(next, WEST)!.id];
   next = run(settle(play(run(next, 200), { type: 'link', from: 1, to: grinder }, { type: 'link', from: grinder, to: second })), 200);
   expect(funds(next).metal).toBeGreaterThan(5 * UNIT);
@@ -229,7 +229,7 @@ test('no building is free', () => {
 });
 
 test('the first buildings of a new region are affordable, and stay so in this order', () => {
-  const s = play(opened(SEED), build('extractor', { q: 1, r: -1 }), { type: 'link', from: 2, to: 1 }, build('smelter', HOME));
+  const s = play(opened(SEED), { ...build('extractor', { q: 1, r: -1 }), facing: outTo(3) }, { type: 'link', from: 2, to: 1 }, build('smelter', HOME));
   expect(funds(s).scrap).toBe(10 * UNIT);
   expect(structureById(settle(s), 1)!.stores).toBe('scrap');
 });

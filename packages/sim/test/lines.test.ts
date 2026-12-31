@@ -4,7 +4,7 @@ import {
   nextShape, openJobs, PIECE_SHAPES, pieceAt, serialize, shapeOf, survey, tick, turnBend, UNIT, portsOf,
 } from '../src/index.ts';
 import type { Axial, ChannelId, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, ownAll, play, reasonFor, run, SEED, settle, turned, units, researched } from './helpers.ts';
+import { banked, base, ownAll, play, reasonFor, run, SEED, settle, turned, units, researched, aimed, inFrom } from './helpers.ts';
 
 // Corridor pieces on the hex grid (D42)
 
@@ -155,7 +155,7 @@ test('an upgrade goes when its line opens', () => {
 });
 
 test('10. an Extractor that gives to a building already gets no second line', () => {
-  const s = play(field(['yard', h(0, -1)], ['extractor', h(0, 0)], ['yard', h(3, 0)]), { type: 'link', from: 2, to: 1 });
+  const s = aimed(play(field(['yard', h(0, -1)], ['extractor', h(0, 0)], ['yard', h(3, 0)]), { type: 'link', from: 2, to: 1 }), 2, h(1, 0));
   expect(reasonFor(s, lay(2, [h(1, 0), h(2, 0)], h(3, 0)))).toMatch(/gives to one building only/);
   expect(reasonFor(s, lay(2, [h(1, 0)], null))).toMatch(/gives to one building only/);
   // Laid piece by piece it stays open.
@@ -180,11 +180,14 @@ test('11. a yard for another good, a forced side and a wrong Grinder side are re
 
 test('a line comes apart when the building at its end is turned away, joins again when it is turned back, and stops a forced side', () => {
   const s = settle(play(turned(field(['yard', h(-3, 0), { scrap: 100 }], ['smelter', h(0, 0)]), 2, 2), lay(1, row(h(-2, 0), 2), h(0, 0))));
-  const away = play(s, { type: 'rotate', structure: 2, facing: 5 });
+  // The player has laid it, so it goes only if the player agrees (Q2-B, D62).
+  const turn = { type: 'rotate', structure: 2, facing: inFrom(5) } as const;
+  expect(reasonFor(s, turn)).toBe('It would break Storage Yard (-3,0) → Grinder (0,0). Unlink it first');
+  const away = play(s, { ...turn, cut: true });
   expect(away.corridors).toEqual([]);
   // The pieces stay where they lie.
   expect(away.pieces).toEqual(s.pieces);
-  expect(ends(play(away, { type: 'rotate', structure: 2, facing: 2 }))).toEqual([[1, 2]]);
+  expect(ends(play(away, { type: 'rotate', structure: 2, facing: inFrom(2) }))).toEqual([[1, 2]]);
   expect(reasonFor(s, { type: 'side', structure: 1, side: 0, way: 'in' })).toMatch(/would not fit its sides/);
   // Both ends use the very side that a piece lies at.
   const id = s.corridors[0]!.id;

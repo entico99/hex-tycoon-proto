@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { deserialize, ecologyAt, powerGrids, serialize, structureById, UNIT,
 } from '../src/index.ts';
 import type { SimState, StructureKind } from '../src/index.ts';
-import { networked, ownAll, play, reasonFor, run, SEED, settle, via, opened, seamed } from './helpers.ts';
+import { networked, ownAll, play, reasonFor, run, SEED, settle, via, opened, seamed, inFrom, outTo } from './helpers.ts';
 
 /** Two scrap fields come with every region. */
 const SITES = {
@@ -21,7 +21,7 @@ function fiveChannels(): { state: SimState; id: (site: Site | 'yard') => number 
   };
   const kinds: Partial<Record<Site, StructureKind>> = { second: 'extractor', bin: 'yard' };
   // The Grinder takes in from the south-east, the Recycler from the north-west.
-  const facings: Partial<Record<Site, number>> = { smelter: 5, recycler: 2 };
+  const facings: Partial<Record<Site, number>> = { smelter: inFrom(5), recycler: 2, extractor: outTo(3), second: outTo(2) };
   const sites = Object.keys(SITES) as Site[];
   let state = settle(play(rich, ...sites.map((site) => (
     { type: 'build', kind: kinds[site] ?? (site as StructureKind), hex: SITES[site], facing: facings[site] ?? 0 } as const

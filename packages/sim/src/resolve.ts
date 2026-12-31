@@ -1,8 +1,9 @@
 import { DIRECTIONS, add, distance, hexKey, type Axial } from './hex.ts';
 import { cancelJob, checkJobSides, openJobs, pruneJobs, siteById } from './jobs.ts';
 import { sideToward } from './lines.ts';
-import { bestFacing, fitsFacing, wrongEnd } from './ports.ts';
+import { bestFacing, fitsFacing, fixedSides, wrongEnd } from './ports.ts';
 import type { Corridor, Job, Piece, SimState, Structure } from './state.ts';
+import { structureDef } from './structures.ts';
 import { terrainDef } from './terrain.ts';
 import { hexesOf, isClaimed, structureById, survey } from './world.ts';
 
@@ -57,6 +58,35 @@ export function resolveSides(state: SimState): SimState {
   return state;
 }
 
+/** How a building with one way out stands that gives out on this side. */
+const outOn = (site: Pick<Structure, 'kind'>, side: number): number =>
+  DIRECTIONS.findIndex((_, facing) => fixedSides({ kind: site.kind, facing, forced: [] })[side] === 'out');
+
+/**
+ * Fits a game from before the sides of D62. A Grinder is turned so that every side goes the way it
+ * went, and an Extractor so that it gives out where its corridor begins. A long corridor of an even
+ * older game turns it when it is laid.
+ */
+export function keepSides(state: SimState): SimState {
+  const jobs = openJobs(state);
+  const facingOf = (site: Pick<Structure, 'id' | 'kind' | 'hex' | 'facing'>): number => {
+    if (site.kind === 'smelter') return (site.facing + 5) % 6;
+    if (!structureDef(site.kind).singleOut || !fixedSides({ ...site, forced: [] }).includes('out')) return site.facing;
+    const link = [...state.corridors, ...jobs.filter((j) => j.type === 'link')].find((l) => l.from === site.id);
+    if (!link) return site.facing;
+    const first = 'pieces' in link ? state.pieces.find((p) => p.id === link.pieces[0]) : undefined;
+    const next = (first ?? siteById(state, link.to, jobs))?.hex;
+    return next && distance(site.hex, next) === 1 ? outOn(site, sideToward(site.hex, next)) : site.facing;
+  };
+  const turn = <T extends Pick<Structure, 'id' | 'kind' | 'hex' | 'facing'>>(x: T): T => ({ ...x, facing: facingOf(x) });
+  return {
+    ...state,
+    structures: state.structures.map(turn),
+    bots: state.bots.map((b) => (b.job?.type === 'build' ? { ...b, job: turn(b.job) } : b)),
+    jobs: state.jobs.map((j) => (j.type === 'build' ? turn(j) : j)),
+  };
+}
+
 /** Drops links that were ordered between buildings apart from each other (D42). They were free, and nothing was built yet. */
 export function dropLongOrders(state: SimState): SimState {
   const jobs = openJobs(state);
@@ -73,10 +103,13 @@ export function dropLongOrders(state: SimState): SimState {
   }, long.flatMap((j) => [j.from, j.to]));
 }
 
-/** The shortest way over free hexes between a side that gives out and one that takes in. The first of several. */
+/**
+ * The shortest way over free hexes between a side that gives out and one that takes in. The first of
+ * several. A building with one way out may start on any side, and is turned to it.
+ */
 function freeWay(from: Structure, to: Structure, isFree: (hex: Axial) => boolean): Axial[] | undefined {
   const around = (hex: Axial) => DIRECTIONS.map((d) => add(hex, d)).filter(isFree);
-  const ways = around(from.hex).filter((hex) => fitsFacing(from, hex, 'out')).map((hex) => [hex]);
+  const ways = around(from.hex).filter((hex) => structureDef(from.kind).singleOut || fitsFacing(from, hex, 'out')).map((hex) => [hex]);
   const seen = new Set(ways.map(([hex]) => hexKey(hex!)));
   for (const way of ways) {
     const last = way.at(-1)!;
@@ -118,8 +151,11 @@ export function layLongLinks(state: SimState): SimState {
     }));
     for (const hex of way) free.delete(hexKey(hex));
     const pieces = laid.map((p) => p.id);
+    const out = sideToward(from.hex, way[0]!);
+    const facing = fitsFacing(from, way[0]!, 'out') ? from.facing : outOn(from, out);
     state = {
-      ...state, nextId: state.nextId + laid.length, pieces: [...state.pieces, ...laid],
+      ...state, structures: state.structures.map((s) => (s === from ? { ...s, facing } : s)),
+      nextId: state.nextId + laid.length, pieces: [...state.pieces, ...laid],
       corridors: state.corridors.map((c) => (c.id === corridor.id ? { ...c, pieces } : c)),
     };
   }

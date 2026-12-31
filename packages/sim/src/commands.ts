@@ -5,7 +5,7 @@ import { credit, isBank } from './economy.ts';
 import type { ChannelId } from './channels.ts';
 import { add, distance, equals, type Axial } from './hex.ts';
 import {
-  blockedByReserve, blockedByWaste, cancelJob, checkLine, checkSides, isCovered, joinUp, linesOf, mendSources, moveToFront, openJobs, orderedJobs, payForJob,
+  blockedByReserve, blockedByWaste, cancelJob, checkLine, checkSides, corridorName, cutByTurn, isCovered, joinUp, linesOf, mendSources, moveToFront, openJobs, orderedJobs, payForJob,
   priceReason, pruneJobs, quoteJob, siteById, sumQuotes, turnTo, type Quote,
 } from './jobs.ts';
 import { hexAfter, oppositeSide, sideToward } from './lines.ts';
@@ -61,7 +61,13 @@ export type Command =
   /** Takes pieces away, at once (D42). */
   | { readonly type: 'lift'; readonly pieces: readonly number[] }
   /** Turns a building, at once and for free. Corridors that do not fit then are dropped, and neighbours that do are linked (D61). */
-  | { readonly type: 'rotate'; readonly structure: number; readonly facing: number }
+  | {
+      readonly type: 'rotate';
+      readonly structure: number;
+      readonly facing: number;
+      /** The player agreed that laid corridors come apart. Without it they stop the turn (Q2-B, D62). */
+      readonly cut?: boolean;
+    }
   /** Forces a side of storage to IN or OUT, or gives it back to Auto with null (D35). */
   | { readonly type: 'side'; readonly structure: number; readonly side: number; readonly way: PortWay | null }
   /** Picks what the Studios work on, or stops them with null. What was used up so far stays counted (D54). */
@@ -215,13 +221,15 @@ const HANDLERS: Handlers = {
     return pieces.length === state.pieces.length ? refuse('Those pieces are gone') : ok({ ...state, pieces });
   },
 
-  rotate(state, { structure: id, facing }) {
+  rotate(state, { structure: id, facing, cut = false }) {
     const structure = structureById(state, id);
     if (!structure) return refuse('That structure is gone');
     if (!canRotate(structure.kind)) return refuse('Turning it makes no difference');
     if (!Number.isInteger(facing) || facing < 0 || facing > 5) return refuse('There is no such rotation');
     if (structure.facing === facing) return refuse('It stands that way already');
     const turned = turnTo(state, id, facing);
+    const [line] = cutByTurn(state, turned, id);
+    if (line && !cut) return refuse(`It would break ${corridorName(state, line)}. Unlink it first`);
     return orderAll(turned, reconnect(turned, id).links.map(({ order: link }) => () => link));
   },
 

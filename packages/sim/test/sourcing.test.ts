@@ -5,7 +5,7 @@ import {
   totalOf, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, PickupMode, SimState, StructureKind } from '../src/index.ts';
-import { base, island, link, ownAll, play, reasonFor, run, SEED, settle, units, withSource, plain } from './helpers.ts';
+import { base, island, link, ownAll, play, reasonFor, run, SEED, settle, units, withSource, plain, outTo } from './helpers.ts';
 
 // Where construction gets its goods, and what the robot does with them (D45)
 
@@ -295,7 +295,7 @@ test('from nothing at all, not even a yard: gather, build the first yard from th
   let lit = withSource(both, HOME, 'fumarole');
   for (let i = 0; i < 2; i++) lit = settle(play(lit, gather(FIELD)), 1);
   lit = settle(play(lit, build('clamp', HOME)), 1);
-  const loop = run(settle(play(lit, build('extractor', { q: 1, r: -1 })), 1), 50, 1);
+  const loop = run(settle(play(lit, { ...build('extractor', { q: 1, r: -1 }), facing: outTo(3) }), 1), 50, 1);
   expect(loop.structures).toHaveLength(3);
   const linked = play(loop, { type: 'link', from: buildingAt(loop, { q: 1, r: -1 })!.id, to: buildingAt(loop, YARD)!.id });
   expect(funds(run(linked, 300, 1)).scrap).toBeGreaterThan(funds(linked).scrap!);

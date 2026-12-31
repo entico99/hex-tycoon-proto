@@ -31,7 +31,7 @@ function describeBuilding(state: SimState, structure: Structure): string[] {
     ...(cutOff ? ['⚠ A corridor was cut here'] : []),
     ...stockLine(structure),
     ...(venting ? clearances(state, structure).slice(0, 1).map(({ resource }) => `${resourceDef(resource).label} must leave before it can be removed`) : []),
-    ...(canRotate(structure.kind) ? [`R rotates it: ${turnSummary(state, { type: 'turn', structure: id, facing: (structure.facing + 1) % 6 })}`] : []),
+    ...(canRotate(structure.kind) ? [`R rotates it: ${turnSummary(state, { type: 'turn', structure: id, facing: (structure.facing + 5) % 6 })}`] : []),
     ...flows.slice(0, FLOWS_SHOWN),
     ...(flows.length > FLOWS_SHOWN ? [`and ${flows.length - FLOWS_SHOWN} more corridors`] : []),
   ];
@@ -103,6 +103,9 @@ export function describeHover(state: SimState, mode: Mode | null, hex: Axial, pl
   const command = tap.type === 'command' ? tap.command : undefined;
   const result = command && applyCommand(state, asPlanned(command, planning));
   const reason = tap.type === 'refused' ? tap.reason : result && !result.ok ? result.reason : undefined;
+  if (reason && mode.type === 'turn') {
+    return { tooltip: { title: 'Blocked by a corridor', lines: [`${reason}, or choose Disconnect and turn in the panel`] }, refused: true };
+  }
   if (reason) return { tooltip: { title: 'Not here', lines: [reason] }, refused: true };
   // Off its way, a mode has nothing to say, so the hex speaks for itself.
   return { tooltip: tap.type === 'none' ? about : null, refused: false };

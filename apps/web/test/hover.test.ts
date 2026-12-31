@@ -1,6 +1,6 @@
 import { applyCommand, tick, UNIT, type Command, type SimState } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { lit, opened } from '../../../packages/sim/test/helpers.ts';
+import { lit, opened, outTo } from '../../../packages/sim/test/helpers.ts';
 import { createHoverCache, describeHover } from '../src/hover.ts';
 import { buildItems, describePanel, moveGhost, NO_FOCUS, placeMode, rotateAt, tapMode, type Mode } from '../src/panel.ts';
 
@@ -29,7 +29,7 @@ test('the tooltip tells what stands on a hex, and what land costs', () => {
 });
 
 test('a running building shows its state and its corridors', () => {
-  const state = run(order(lit(START), { type: 'place', kind: 'extractor', hex: { q: 1, r: -1 }, facing: 0, connect: true }), 100);
+  const state = run(order(lit(START), { type: 'place', kind: 'extractor', hex: { q: 1, r: -1 }, facing: outTo(3), connect: true }), 100);
   expect(lines(state, { q: 1, r: -1 })![0]).toMatch(/^Running.*\(\d+% speed\)$/);
   expect(lines(state, { q: 1, r: -1 })!.some((l) => l.startsWith('→ Storage Yard (0,-1): Haul'))).toBe(true);
 });
@@ -70,7 +70,7 @@ test('once the player turned the ghost, it keeps its rotation on the way', () =>
   const mode = { ...placeMode(START, 'smelter', HOME, false), follows: true as const };
   const turned = rotateAt(START, mode, null, -1);
   if (turned.type !== 'mode' || turned.mode.type !== 'place') return expect.unreachable();
-  expect(turned.mode.facing).toBe((mode.facing + 5) % 6);
+  expect(turned.mode.facing).toBe((mode.facing + 1) % 6);
   expect(moveGhost(START, turned.mode, { q: -1, r: 0 }, false).facing).toBe(turned.mode.facing);
 });
 
@@ -80,9 +80,10 @@ test('the rotate key shows the building under the mouse turned, both ways and on
     const turn = rotateAt(state, null, HOME, way);
     return turn.type === 'mode' && turn.mode.type === 'turn' ? turn.mode : undefined;
   };
-  expect([facing(1), facing(-1)]).toMatchObject([{ facing: 1 }, { facing: 5 }]);
+  // R goes round clockwise, and `facing` counts the other way.
+  expect([facing(1), facing(-1)]).toMatchObject([{ facing: 5 }, { facing: 1 }]);
   // The mouse may be anywhere by then.
-  expect(rotateAt(state, facing(1)!, null, 1)).toMatchObject({ mode: { type: 'turn', facing: 2 } });
+  expect(rotateAt(state, facing(1)!, null, 1)).toMatchObject({ mode: { type: 'turn', facing: 4 } });
   expect(describeHover(state, null, HOME).tooltip!.lines).toContain('R rotates it: 1 joins');
   expect(rotateAt(state, null, { q: -1, r: 0 }, 1)).toEqual({ type: 'none' });
 });

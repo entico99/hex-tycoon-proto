@@ -3,12 +3,13 @@ import { DIRECTIONS, add, equals, type Axial } from './hex.ts';
 import { lineProblem, linesAt, linesOf, openJobs, orderedJobs, siteById, UNPAID } from './jobs.ts';
 import { PIECE_SHAPES, type Bend, type JoinedLine } from './lines.ts';
 import { addJob, type JobOrder } from './orders.ts';
-import { isStorage, type Sited } from './ports.ts';
+import { fixedSides, isStorage, type Sited } from './ports.ts';
 import { resourceDef, type ResourceId } from './resources.ts';
 import type { Job, SimState } from './state.ts';
 import { structureDef } from './structures.ts';
 import { sharedResources } from './corridors.ts';
 import type { ChannelId } from './channels.ts';
+import { isClaimed, terrainAt } from './world.ts';
 
 type BuildOrder = Extract<JobOrder, { type: 'build' }>;
 type LinkOrder = Extract<JobOrder, { type: 'link' }>;
@@ -140,13 +141,22 @@ function joinNeighbors(state: SimState, id: number, staged: boolean): Pick<Conne
   }
 }
 
-/** The rotation in which a new building gets the most corridors by itself. The first one of several. */
+/**
+ * The rotation in which a new building gets the most corridors by itself. Of several, one that gives
+ * to a building that uses the goods comes before one that gives to storage. With a single way out,
+ * one toward land where a corridor can go on comes next. Then the first.
+ */
 export function bestRotation(state: SimState, build: BuildOrder): number {
-  const counts = DIRECTIONS.map((_, facing) => {
+  const worths = DIRECTIONS.map((_, facing) => {
     const { links, lines } = autoConnect(state, { ...build, facing });
-    return links.length + lines.length;
+    const worth = 4 * (links.length + lines.length);
+    if (!structureDef(build.kind).singleOut) return worth;
+    const toUsers = links.some(({ neighbor }) => !isStorage(siteById(state, neighbor, openJobs(state))!.kind));
+    const next = add(build.hex, DIRECTIONS[fixedSides({ kind: build.kind, facing, forced: [] }).indexOf('out')] ?? { q: 0, r: 0 });
+    const isOpen = isClaimed(state.map, next) && !terrainAt(state.map, next)?.noCorridor && !state.structures.some((s) => equals(s.hex, next));
+    return worth + (toUsers ? 2 : 0) + (isOpen ? 1 : 0);
   });
-  return counts.indexOf(Math.max(...counts));
+  return worths.indexOf(Math.max(...worths));
 }
 
 /** How a single piece lies best on a hex: so that it joins two buildings, or else as many ends as it can (D42). */

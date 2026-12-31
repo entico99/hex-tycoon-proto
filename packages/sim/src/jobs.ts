@@ -7,9 +7,9 @@ import { credit } from './economy.ts';
 import { claimEu, purseOf, settle, strainOf, type Strain } from './expansion.ts';
 import { BACKPACK_SLOTS, BY_HAND, HAND_GRIND, JOB_BASE_TICKS, JOB_PERCENT, JOB_TRAVEL, TOOL_TIERS, toolTicks } from './fleet.ts';
 import type { TapKind } from './deposits.ts';
-import { add, DIRECTIONS, distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
+import { distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
 import {
-  hasBothEnds, hexAfter, hexBefore, oppositeSide, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
+  hasBothEnds, hexAfter, hexBefore, pieceAt, piecesOf, traceLines, type JoinedLine, type Line,
 } from './lines.ts';
 import { hasHaulPath, haulReach, NO_CLAIMED_PATH } from './paths.ts';
 import {
@@ -143,6 +143,7 @@ function linksOf(state: SimState, others: readonly Job[]): Link[] {
 /** Why a side of a building does not take a corridor that goes the given way. */
 function wrongSide(site: Sited, other: Axial, way: PortWay): string {
   const [side] = sidesFacing(site.hex, other);
+  if (fixedSides(site)[side!] === 'none') return `${at(site)} has no port on its ${SIDE_NAMES[side!]} side. Rotate it first`;
   const set = WAY_NAMES[way === 'in' ? 'out' : 'in'];
   return canRotate(site.kind)
     ? `The ${SIDE_NAMES[side!]} side of ${at(site)} is ${set}. Rotate it first`
@@ -337,13 +338,22 @@ export function linkChanges(before: SimState, after: SimState, id: number): Read
   return { kept: now.filter(isIn(old)), added: now.filter((l) => !isIn(old)(l)), dropped: old.filter((l) => !isIn(now)(l)) };
 }
 
+/**
+ * The laid corridors that a turn would cut (D62). Bays that touch let go by themselves, but these
+ * the player has drawn, so the player has to agree.
+ */
+export const cutByTurn = (state: SimState, turned: SimState, id: number): Corridor[] =>
+  state.corridors.filter((c) => c.pieces.length > 0 && (c.from === id || c.to === id) && !turned.corridors.some((x) => x.id === c.id));
+
+/** Names a corridor by its two ends. */
+export const corridorName = (state: SimState, { from, to }: Corridor): string =>
+  [from, to].map((id) => at(structureById(state, id)!)).join(' → ');
+
 /** One side of a building that takes in or gives out, as it is used. */
 export interface PortView {
   readonly way: PortWay;
   /** The corridors on it, by id. One that is only ordered has the id of its job, and a line that is not laid yet has none. */
   readonly links: readonly (number | undefined)[];
-  /** Whether a corridor could join here: nothing is in the way, or a neighbour that fits. */
-  readonly isOpen: boolean;
 }
 
 /** Only what matters for the sides of a building: those beside it, and their corridors with both ends. A large base has much more. */
@@ -361,8 +371,8 @@ function near(state: SimState, id: number): SimState {
 }
 
 /**
- * The sides of a building as its corridors use them, once these jobs are done (D61). Null is a side
- * on Auto that nothing uses.
+ * The sides of a building as its corridors use them, once these jobs are done (D61). Null is a wall
+ * without a port, or a side on Auto that nothing uses.
  */
 export function portViews(state: SimState, id: number, others: readonly Job[] = []): readonly (PortView | null)[] {
   if (others.length === 0) state = near(state, id);
@@ -371,28 +381,11 @@ export function portViews(state: SimState, id: number, others: readonly Job[] = 
   const layout = layoutOf(state, others, links);
   const { sides, byCorridor } = portsOf(layout, id);
 
-  const isOpen = (side: number, way: PortWay): boolean => {
-    const hex = add(site.hex, DIRECTIONS[side]!);
-    const piece = layout.pieces.find((p) => equals(p.hex, hex));
-    if (piece) {
-      // With a building at both ends it would have joined if it could.
-      return piece[way === 'in' ? 'out' : 'in'] === oppositeSide(side)
-        && !hasBothEnds(linesOf(state, others).find((l) => l.pieces.some((p) => p.id === piece.id))!);
-    }
-    const found = layout.structures.find((s) => equals(s.hex, hex));
-    if (!found) return true;
-    const other = siteById(state, found.id, others)!;
-    const [from, to] = way === 'in' ? [other, site] : [site, other];
-    const channels = new Set(sharedResources(from.kind, to.kind).map((r) => resourceDef(r).channel));
-    return [...channels].some((channel) =>
-      (pairReason(from, to, channel, links) ?? linkReason(state, { from: from.id, to: to.id, channel }, others)) === undefined);
-  };
-
   return fixedSides(site).map((fixed, side) => {
     const way = fixed ?? sides[side];
-    if (!way) return null;
+    if (!way || way === 'none') return null;
     const own = links.flatMap((l, i) => (byCorridor.get(i) === side ? [(l as { readonly id?: number }).id] : []));
-    return { way, links: own, isOpen: own.length > 0 || isOpen(side, way) };
+    return { way, links: own };
   });
 }
 

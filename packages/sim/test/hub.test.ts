@@ -192,12 +192,12 @@ test('it moves only while it is completely empty', () => {
 
 test('while it is about to move, neither a corridor nor a refund puts anything into it', () => {
   // The yard keeps Components, so a Scrap refund would rather go to the depot.
-  const start = base(['yard', NORTH, { metal: 50 }], ['hub', HOME], ['extractor', EAST], ['processor', WEST]);
+  const start = base(['yard', NORTH, { metal: 50 }], ['hub', HOME], ['smelter', EAST, { metal: 20 }], ['processor', WEST]);
   const paid = { ...start, structures: start.structures.map((x) => (x.id === 4 ? { ...x, paid: { scrap: 5 * UNIT } } : x)) };
   const remove: Command = { type: 'remove', structure: 4 };
   expect(units(play(paid, remove), 2, 'scrap')).toBe(5);
   const moving = play(link(paid, 3, 2), { type: 'relocate', structure: 2, hex: SOUTH });
-  expect(units(run(moving, 5), 2, 'scrap')).toBe(0);
+  expect(units(run(moving, 5), 2, 'metal')).toBe(0);
   const refunded = play(moving, remove);
   expect(units(refunded, 2, 'scrap')).toBe(0);
   expect(units(refunded, 1, 'scrap')).toBe(5);

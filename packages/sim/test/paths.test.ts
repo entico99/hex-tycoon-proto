@@ -4,7 +4,7 @@ import {
   newStructure, NO_CLAIMED_PATH, openJobs, packedStructures, terrainAt, ticksLeft, UNIT, waitOf, goalOf, SOURCE_UNAVAILABLE,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { base, island, link, play, reasonFor, run, settle, opened, researched } from './helpers.ts';
+import { base, island, link, play, reasonFor, run, settle, opened, researched, outTo } from './helpers.ts';
 
 const YARD = { q: 0, r: -1 };
 const build = (kind: StructureKind, hex: Axial, staged = false) => ({ type: 'build', kind, hex, staged }) as const;
@@ -142,7 +142,7 @@ test('a piece or an upgrade needs a claimed path, and buildings side by side nee
   const s = own(across(), { q: 4, r: -1 });
   const far = {
     ...s, nextId: 4,
-    structures: [...s.structures, newStructure(2, 'extractor', BEHIND), newStructure(3, 'yard', { q: 4, r: 0 })],
+    structures: [...s.structures, { ...newStructure(2, 'extractor', BEHIND), facing: outTo(0) }, newStructure(3, 'yard', { q: 4, r: 0 })],
   };
   expect(play(far, { type: 'link', from: 2, to: 3 }).corridors).toHaveLength(1);
   const alone = { ...far, structures: far.structures.filter((x) => x.id !== 3) };
@@ -195,6 +195,6 @@ test('in any region, a bot on its land never leaves it to haul or build', () => 
 
 test('a fresh base still builds and expands from nothing', () => {
   const gathered = settle(play(base(['yard', YARD]), { type: 'gather', hex: { q: 1, r: -1 } }));
-  const s = settle(play(gathered, build('extractor', { q: 1, r: -1 }), { type: 'link', from: gathered.nextId, to: 1 }));
+  const s = settle(play(gathered, { ...build('extractor', { q: 1, r: -1 }), facing: outTo(3) }, { type: 'link', from: gathered.nextId, to: 1 }));
   expect(s.corridors).toHaveLength(1);
 });

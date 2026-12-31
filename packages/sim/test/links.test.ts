@@ -3,7 +3,7 @@ import {
   applyCommand, buildingAt, funds, newBot, openJobs, structureById, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, lit, play, reasonFor, run, settle, turned, units, via, researched } from './helpers.ts';
+import { banked, base, link, lit, play, reasonFor, run, settle, turned, units, via, researched, aimed } from './helpers.ts';
 
 // Free links, and bays that join by themselves (D41)
 
@@ -104,7 +104,8 @@ test('a link that counts on an earlier move waits for it, with one robot or two'
 
 test('free links obey every rule for sides, single OUT and one way', () => {
   const s = turned(base(['yard', YARD], ['extractor', BESIDE], ['smelter', HOME], ['yard', WEST]), 3, 3);
-  expect(reasonFor(s, order(2, 3))).toBe('The North-east side of Grinder (0,0) is OUT. Rotate it first');
+  expect(reasonFor(s, order(2, 3))).toBe('Salvage Extractor (1,-1) has no port on its South-west side. Rotate it first');
+  expect(reasonFor(aimed(s, 2, HOME), order(2, 3))).toBe('The North-east side of Grinder (0,0) is OUT. Rotate it first');
   const linked = play(s, order(2, 1));
   expect(reasonFor(linked, order(2, 3))).toMatch(/gives to one building only/);
   const pair = play(linked, order(1, 4));

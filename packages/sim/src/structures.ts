@@ -60,10 +60,11 @@ export interface StructureDef {
   /** Milli-points per second that it changes the ecology of its hex at full speed (D3). */
   readonly ecology?: number;
   /**
-   * The six sides in DIRECTIONS order, before it is turned (D33). Left out if every side can be used:
-   * storage, and buildings that only take in or only give out.
+   * The six sides in DIRECTIONS order, before it is turned (D33, D62): south-east, north-east, north,
+   * north-west, south-west, south. A side with 'none' is a plain wall. Left out if every side can be
+   * used: storage, and buildings that only take in or only give out.
    */
-  readonly sides?: readonly PortWay[];
+  readonly sides?: readonly (PortWay | 'none')[];
   /** It gives to one building only (D37). */
   readonly singleOut?: boolean;
   /** Ids of the only buildings that auto-connect lets give to this one (D36). Left out if any may. */
@@ -95,6 +96,10 @@ const yardRoom = (good: ResourceId) => YARD_SLOTS * RESOURCES.find((r) => r.id =
 
 /** Goods come in on one half and go out on the other. */
 const HALVES = ['in', 'in', 'in', 'out', 'out', 'out'] as const;
+/** In at the top and the two walls beside it, out at the bottom and the two beside that, as in its picture (D62). */
+const TOP_TO_BOTTOM = ['out', 'in', 'in', 'in', 'out', 'out'] as const;
+/** One way out, at the bottom (D62). */
+const BOTTOM_OUT = ['none', 'none', 'none', 'none', 'none', 'out'] as const;
 
 /**
  * All numbers are placeholders for balancing. Scrap only pays for what leads up to the Grinder.
@@ -110,6 +115,7 @@ export const STRUCTURES = [
     slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { scrap: 2000 } },
     power: { uses: 1000 },
+    sides: BOTTOM_OUT,
     singleOut: true,
     pickup: 'buffer',
   },
@@ -127,7 +133,7 @@ export const STRUCTURES = [
       },
     ],
     recipe: { consumes: { scrap: 2000 }, produces: { metal: 1000, slag: 500 } },
-    sides: HALVES,
+    sides: TOP_TO_BOTTOM,
     power: { uses: 1500 },
     ecology: -600,
     pickup: 'buffer',
