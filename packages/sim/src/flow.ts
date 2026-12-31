@@ -204,7 +204,8 @@ export function runCorridors(
       else if (!waiting.every((l) => l.refused)) status = 'blocked';
       else if (moved === 0) status = 'filtered';
     }
-    return { ...c, flow: Math.floor(moved / dt), status };
+    // Never 0 while something moves, however little: whatever shows that goods move goes by this (D62).
+    return { ...c, flow: moved > 0 ? Math.max(1, Math.floor(moved / dt)) : 0, status };
   });
   return { structures: movedStructures, corridors: movedCorridors };
 }

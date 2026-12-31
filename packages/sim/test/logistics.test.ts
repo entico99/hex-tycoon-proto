@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import {
   blockersOf, CORRIDOR_TIERS, evenSplit, structureDef, UNIT, WASTE_ABSORPTION,
 } from '../src/index.ts';
+import { runCorridors } from '../src/flow.ts';
 import type { SimState } from '../src/index.ts';
 import { base as unlit, litBase as base, link, play, run, settle, units } from './helpers.ts';
 
@@ -150,4 +151,16 @@ test('a corridor stays within its capacity when it carries two resources', () =>
   const [scrap, metal] = [100 - units(s, 1, 'scrap'), 100 - units(s, 1, 'metal')];
   expect(scrap + metal).toBeCloseTo(1.5, 6);
   expect(scrap).toBe(metal);
+});
+
+test('the flow of a corridor is above 0 whenever goods move, however little and whatever holds it up (D62)', () => {
+  // Room for less than a thousandth of a unit per second.
+  const start = link(base(['yard', A, { scrap: 50 }], ['smelter', B, { scrap: 20 }]), 1, 2);
+  const gap = (micro: number): SimState => ({
+    ...start, structures: start.structures.map((s) => (s.id === 2 ? { ...s, stock: { ...s.stock, scrap: 20 * UNIT - micro } } : s)),
+  });
+  const flowOf = (s: SimState) => runCorridors(s.structures, s.corridors, 100).corridors[0]!;
+  expect(flowOf(gap(0))).toMatchObject({ flow: 0, status: 'blocked' });
+  expect(flowOf(gap(1))).toMatchObject({ flow: 1, status: 'blocked' });
+  expect(flowOf(gap(5000))).toMatchObject({ flow: 50, status: 'blocked' });
 });

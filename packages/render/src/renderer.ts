@@ -14,7 +14,7 @@ import { badgeStyle, compactEu, updateFrontier, type BadgeStyle, type Frontier }
 import { attachCameraInput } from './input.ts';
 import { changedAt, createLayer, type Layer, type Part, type Within } from './layers.ts';
 import {
-  BLOCKER_MARKS, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, isShown, reportsOf, shortShares, shownFlow, shownSpeed, showsFlow, type Lens, type RingHex,
+  BLOCKER_MARKS, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, isShown, litCorridors, reportsOf, shortShares, shownFlow, shownSpeed, showsFlow, type Lens, type RingHex,
 } from './lens.ts';
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
@@ -430,6 +430,8 @@ export function createRenderer(
 
   /** The game tick that moving parts show. It stops while the map moves. */
   let motionTick = 0;
+  /** The corridors where goods move, by the last tick in which they did. */
+  let lit: ReadonlyMap<number, number> = new Map();
   let movedAt = -Infinity;
   /** Whether any building has a part that moves now, or a corridor has a light on it. */
   let hasMoving = false;
@@ -1130,14 +1132,14 @@ export function createRenderer(
     ctx.fill();
   }
 
-  const isLive = ({ links }: PortView, live: ReadonlySet<number>): boolean => links.some((id) => id !== undefined && live.has(id));
+  const isLive = ({ links }: PortView, live: ReadonlyMap<number, unknown>): boolean => links.some((id) => id !== undefined && live.has(id));
 
   /**
    * A collar in the middle of every wall with a port, from what its corridors do now (D61, D62). A wall
    * without a port stays plain. A side that the player forced has a bar.
    */
   function drawPorts(
-    views: readonly (PortView | null)[], live: ReadonlySet<number>, forced: Sides, center: Point, detail: boolean,
+    views: readonly (PortView | null)[], live: ReadonlyMap<number, unknown>, forced: Sides, center: Point, detail: boolean,
     cues: readonly (Cue | undefined)[] = [],
   ) {
     const looks: (Collar | undefined)[] = [];
@@ -1315,7 +1317,7 @@ export function createRenderer(
       const center = hexToWorld(structure.hex);
       if (structureDef(structure.kind).slots.length === 0 || !within(center)) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
-      drawPorts(ports.views(current, structure.id), liveCorridors(current.corridors), structure.forced, center, detail);
+      drawPorts(ports.views(current, structure.id), lit, structure.forced, center, detail);
     }
     ctx.globalAlpha = 1;
   }
@@ -1327,18 +1329,21 @@ export function createRenderer(
   const moves = (structure: Structure, at: number): boolean => isMoving(structure) && allowsMotion(at);
 
   /** The step of the light on corridors where goods flow, or null where there is none. */
-  const lightOf = (status: CorridorStatus | undefined, channel: ChannelId, at: number): number | null =>
-    ((status === 'flowing' || status === 'limited') && allowsMotion(at) && showsFlow(channel, status, lens)
+  const lightOf = ({ id, status, channel }: Corridor, at: number): number | null =>
+    (lit.has(id) && allowsMotion(at) && showsFlow(channel, status, lens)
       ? Math.floor(motionTick / LIGHT_TICKS) % LIGHT_AT.length : null);
 
-  /** The step of the light in the ports of a building where goods flow, or null. */
+  /**
+   * The step of the light in the ports of a building where goods move, or null. It runs wherever ports
+   * have collars, on every lens and at any rate, for the player reads from it what is alive (D62).
+   */
   const pulseOf = (structure: Structure, at: number): number | null =>
-    (allowsMotion(at) && (lens === null || lens === 'throughput') && flowingAt(state!.corridors).has(structure.id)
+    (at >= DETAIL_ZOOM && !calm.matches && flowingAt(state!.corridors, lit).has(structure.id)
       ? Math.floor(motionTick / LIGHT_TICKS) % 3 : null);
 
   /** Arms and rollers, and a light that shows the way goods flow. Goods themselves are never drawn. */
   function drawMoving(current: SimState, detail: boolean, px: number) {
-    if (!allowsMotion(zoom)) return;
+    if (!detail || calm.matches) return;
     for (const structure of current.structures) {
       const center = hexToWorld(structure.hex);
       if (!moves(structure, zoom) || !within(center)) continue;
@@ -1348,22 +1353,22 @@ export function createRenderer(
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
       drawMotion(picture.sprite, center, picture.look, frameAt(picture.sprite.motion, motionTick, state));
     }
-    ctx.globalAlpha = 1;
-    const live = liveCorridors(current.corridors);
     for (const structure of current.structures) {
       const center = hexToWorld(structure.hex);
       const pulse = pulseOf(structure, zoom);
       if (pulse === null || !within(center)) continue;
+      ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
       ctx.strokeStyle = theme.selection;
       ports.views(current, structure.id).forEach((view, side) => {
-        if (view && isLive(view, live)) atWall(center, side, () => strokeChevron(view.way, pulse));
+        if (view && isLive(view, lit)) atWall(center, side, () => strokeChevron(view.way, pulse));
       });
     }
+    ctx.globalAlpha = 1;
     const pieceOf = piecesById(current.pieces);
-    for (const { status, channel, pieces } of current.corridors) {
-      const light = lightOf(status, channel, zoom);
+    for (const corridor of current.corridors) {
+      const light = lightOf(corridor, zoom);
       if (light === null) continue;
-      for (const id of pieces) {
+      for (const id of corridor.pieces) {
         const piece = pieceOf.get(id)!;
         if (!within(hexToWorld(piece.hex))) continue;
         const { at, angle } = pieceWay(piece.hex, piece).along(LIGHT_AT[light]!);
@@ -1374,14 +1379,10 @@ export function createRenderer(
 
   const piecesById = remember((pieces: SimState['pieces']) => new Map(pieces.map((p) => [p.id, p])));
 
-  /** The corridors where goods flow now. */
-  const liveCorridors = remember((corridors: SimState['corridors']): ReadonlySet<number> =>
-    new Set(corridors.flatMap((c) => (c.status === 'flowing' || c.status === 'limited' ? [c.id] : []))));
-  const NOTHING_LIVE: ReadonlySet<number> = new Set();
+  const NOTHING_LIVE: ReadonlyMap<number, unknown> = new Map();
 
-  /** Which of them each building has, as text to compare. The walls that they use follow from the layout. */
-  const flowingAt = remember((corridors: SimState['corridors']): ReadonlyMap<number, string> => {
-    const live = liveCorridors(corridors);
+  /** Which lit corridors each building has, as text to compare. The walls that they use follow from the layout. */
+  const flowingAt = remember((corridors: SimState['corridors'], live: ReadonlyMap<number, unknown>): ReadonlyMap<number, string> => {
     const at = new Map<number, string>();
     for (const c of corridors) {
       if (live.has(c.id)) for (const end of [c.from, c.to]) at.set(end, `${at.get(end) ?? ''}.${c.id}`);
@@ -1608,7 +1609,7 @@ export function createRenderer(
   function looksOfFlows(current: SimState): Looks {
     const parts: [string, Point, string][] = [];
     const lineLook = new Map<number, string>();
-    const flowing = flowingAt(current.corridors);
+    const flowing = flowingAt(current.corridors, lit);
     for (const c of current.corridors) {
       if (c.pieces.length === 0) parts.push([`c${c.id}`, corridorAt(current, c), `${c.status} ${c.tier}`]);
       else for (const id of c.pieces) lineLook.set(id, c.status);
@@ -1649,10 +1650,10 @@ export function createRenderer(
       parts.push([`o${s.id}`, at, isOnScreen(at) ? String(pulse) : '']);
     }
     const pieceOf = piecesById(current.pieces);
-    for (const { status, channel, pieces } of current.corridors) {
-      const light = lightOf(status, channel, camera.zoom);
+    for (const corridor of current.corridors) {
+      const light = lightOf(corridor, camera.zoom);
       if (light === null) continue;
-      for (const id of pieces) {
+      for (const id of corridor.pieces) {
         const at = hexToWorld(pieceOf.get(id)!.hex);
         parts.push([`p${id}`, at, isOnScreen(at) ? String(light) : '']);
       }
@@ -1839,6 +1840,7 @@ export function createRenderer(
       if (!state || !sameLayout(state, next)) layout += 1;
       const botsMoved = next.bots !== state?.bots;
       state = next;
+      lit = litCorridors(lit, next.corridors, next.tick);
       if (mapChanged) {
         cells = buildCells(next);
         landLooks = mark(land, landLooks, looksOfLand());
