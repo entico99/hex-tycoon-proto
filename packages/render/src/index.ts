@@ -3,3 +3,4 @@ export * from './layout.ts';
 export * from './renderer.ts';
 export * from './frontier.ts';
 export * from './lens.ts';
+export * from './art.ts';

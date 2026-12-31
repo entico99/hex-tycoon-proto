@@ -93,7 +93,12 @@ export function createLayer(
   parent: HTMLElement,
   /** Draws whatever lies within, in world units. The rest is cut off. */
   paint: (ctx: CanvasRenderingContext2D, zoom: number, within: Within) => void,
-  { background, isEmpty = () => false }: { background?: string; isEmpty?: () => boolean } = {},
+  { background, isEmpty = () => false, reach = REACH }: {
+    background?: string;
+    isEmpty?: () => boolean;
+    /** Less than usual, for a layer where a change concerns little around it. */
+    reach?: Size;
+  } = {},
 ): Layer {
   const canvas = document.createElement('canvas');
   Object.assign(canvas.style, { position: 'absolute', left: '0', top: '0', transformOrigin: '0 0', willChange: 'transform' });
@@ -114,10 +119,10 @@ export function createLayer(
   const boxAround = ({ x, y }: Point, { x: left, y: top, zoom }: Frame): Box => {
     const scale = zoom * ratio;
     return {
-      left: Math.max(0, Math.floor(left + (x - REACH.width) * scale)),
-      top: Math.max(0, Math.floor(top + (y - REACH.height) * scale)),
-      right: Math.min(canvas.width, Math.ceil(left + (x + REACH.width) * scale)),
-      bottom: Math.min(canvas.height, Math.ceil(top + (y + REACH.height) * scale)),
+      left: Math.max(0, Math.floor(left + (x - reach.width) * scale)),
+      top: Math.max(0, Math.floor(top + (y - reach.height) * scale)),
+      right: Math.min(canvas.width, Math.ceil(left + (x + reach.width) * scale)),
+      bottom: Math.min(canvas.height, Math.ceil(top + (y + reach.height) * scale)),
     };
   };
 
@@ -147,8 +152,8 @@ export function createLayer(
     isBlank = isEmpty();
     if (!isBlank) {
       const near = boxes.map((b) => ({
-        left: (b.left - on.x) / scale - REACH.width, right: (b.right - on.x) / scale + REACH.width,
-        top: (b.top - on.y) / scale - REACH.height, bottom: (b.bottom - on.y) / scale + REACH.height,
+        left: (b.left - on.x) / scale - reach.width, right: (b.right - on.x) / scale + reach.width,
+        top: (b.top - on.y) / scale - reach.height, bottom: (b.bottom - on.y) / scale + reach.height,
       }));
       ctx.setTransform(scale, 0, 0, scale, on.x, on.y);
       paint(ctx, on.zoom, ({ x, y }) => near.some((b) => x > b.left && x < b.right && y > b.top && y < b.bottom));

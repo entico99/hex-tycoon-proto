@@ -1,0 +1,107 @@
+import { isThrottled, type Structure, type StructureKind } from '@hex/sim';
+
+/** What a picture of a building can tell. Several statuses of the sim share one. */
+export const ART_STATES = ['working', 'throttled', 'no_power', 'waste_jammed', 'paused'] as const;
+export type ArtState = (typeof ART_STATES)[number];
+
+/** A part of a picture that moves: frames side by side in one file. */
+export interface Motion {
+  readonly src: string;
+  readonly frames: number;
+  /** Game ticks that each frame shows. A throttled building takes longer. */
+  readonly ticks: number;
+  /** Where it goes on the picture: left, top, width and height, as shares of its side. */
+  readonly box: readonly [number, number, number, number];
+}
+
+/** A square picture with a transparent background. */
+export interface Sprite {
+  readonly src: string;
+  /** Its side on the map, in units of HEX_SIZE. A hex is 2 high and 1.73 wide. */
+  readonly size: number;
+  readonly motion?: Motion;
+}
+
+export interface BuildingArt {
+  /** One for each tier of the building. A missing tier looks like the one below it. */
+  readonly tiers: readonly {
+    readonly base: Sprite;
+    /** Pictures for a state of their own. Without one, the base is toned. */
+    readonly states?: Readonly<Partial<Record<ArtState, Sprite>>>;
+  }[];
+}
+
+/**
+ * Every way a channel can cross a hex, by the sides it opens to, before it is turned. Side 0 is east,
+ * and they go on counterclockwise, like DIRECTIONS. A picture shows a channel through the middles of
+ * those sides. Its direction is drawn on top. Only the first three exist in the game so far.
+ */
+export const CHANNEL_SHAPES = {
+  straight: [0, 3],
+  bend: [0, 2],
+  'sharp-bend': [0, 1],
+  'junction-y': [0, 2, 4],
+  'junction-fan': [0, 1, 2],
+  'junction-left': [0, 2, 3],
+  'junction-right': [0, 1, 3],
+  'junction-4-fan': [0, 1, 2, 3],
+  'junction-4-skew': [0, 1, 2, 4],
+  'junction-4-cross': [0, 1, 3, 4],
+} as const satisfies Readonly<Record<string, readonly number[]>>;
+export type ChannelShape = keyof typeof CHANNEL_SHAPES;
+
+export interface RobotArt {
+  /** How many hexes it covers, 1 to 3. */
+  readonly hexes: number;
+  readonly sprite: Sprite;
+}
+
+/** Which picture shows what. Null, or a file that does not load, falls back to the drawn shapes. */
+export interface ArtManifest {
+  readonly buildings: Readonly<Record<StructureKind, BuildingArt | null>>;
+  /** One entry for each corridor tier. */
+  readonly channels: readonly Readonly<Record<ChannelShape, Sprite | null>>[];
+  /** One entry for each robot tier. */
+  readonly robots: readonly (RobotArt | null)[];
+}
+
+/** The shape that opens to these sides, and by how many sides it is turned counterclockwise. */
+export function channelPiece(sides: readonly number[]): { readonly shape: ChannelShape; readonly turns: number } | undefined {
+  const wanted = new Set(sides);
+  for (const shape of Object.keys(CHANNEL_SHAPES) as ChannelShape[]) {
+    const open: readonly number[] = CHANNEL_SHAPES[shape];
+    if (open.length !== wanted.size) continue;
+    for (let turns = 0; turns < 6; turns++) {
+      if (open.every((side) => wanted.has((side + turns) % 6))) return { shape, turns };
+    }
+  }
+  return undefined;
+}
+
+/** The worst thing to tell about a building comes first. */
+export function artState(structure: Structure): ArtState {
+  const { status, speed, venting } = structure;
+  if (status === 'packed') return 'paused';
+  if (status === 'off-grid') return 'no_power';
+  if (status === 'waste-full' || venting) return 'waste_jammed';
+  if (isThrottled(structure)) return 'throttled';
+  return speed > 0 ? 'working' : 'paused';
+}
+
+/** Whether the machine turns. Waste can back up while it still runs. */
+export const isMoving = ({ status, speed }: Structure): boolean => speed > 0 && status !== 'packed' && status !== 'off-grid';
+
+/** The picture of a building, and whether it still has to be toned for its state. */
+export function spriteOf(art: BuildingArt | null, tier: number, state: ArtState): { readonly sprite: Sprite; readonly isOwn: boolean } | undefined {
+  const pictures = art?.tiers[Math.min(tier, art.tiers.length - 1)];
+  if (!pictures) return undefined;
+  const own = pictures.states?.[state];
+  return { sprite: own ?? pictures.base, isOwn: own !== undefined };
+}
+
+/** How much longer each frame shows on a throttled building. */
+const THROTTLED_TICKS = 3;
+
+/** The frame to show at a game tick. The clock of the game drives it, so it stands still when the game does. */
+export const frameAt = ({ frames, ticks }: Motion, tick: number, state: ArtState): number =>
+  Math.floor(tick / (ticks * (state === 'throttled' ? THROTTLED_TICKS : 1))) % frames;

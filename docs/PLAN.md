@@ -91,6 +91,7 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] Step 3, lenses (D49): Power, Throughput and Blockers, with totals. Unpowered, power deficit, missing input, output full and waste full each have a mark of their own
 - [x] Step 4, pace (D51): steeper claims, Components worth 10 EU, and three waste unlocks paid from the EU bank
 - [x] Research Studio (D53, D54): a building with power that uses up Components for one of three technologies: Logistic Channel, Waste Relief, Basalt Extractor
+- [x] First concept art (D56): pictures of the Salvage Extractor and the Grinder on the map and on buttons, and a manifest with a place for all others
 - [ ] Load and Unload at any building that has or takes the good
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
 - [ ] Marcin has played it for 30 to 60 minutes and approved it
@@ -117,6 +118,7 @@ Still open, waiting for Marcin: how the game is packaged for Steam (after the sl
 - Power Pylons on corners between hexes, after the PC vertical slice
 
 - High-flow Recycling: Recyclers work twice as fast on the same Power (D51, taken out by D53)
+- Tiers of buildings, and robots that cover 2 or 3 hexes. The art manifest has places for them (D56)
 - Transmission Tunnel: an entrance and an exit piece, up to 3 hexes apart, that pass under buildings and corridors
 - Basalt as a good of its own
 - More research, including the unlock for ranked splits (D6)

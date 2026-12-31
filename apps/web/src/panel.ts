@@ -11,6 +11,7 @@ import {
 } from '@hex/sim';
 import { LENSES } from './lenses.ts';
 import type { BuildItem, PanelAction, PanelCell, PanelView, StockItem } from '@hex/ui';
+import { buildingIcon, goodsIcon, ROBOT_ICON, techIcon } from './icons.ts';
 
 /** What the next tap on the map does, if not select a hex. */
 export type Mode =
@@ -285,13 +286,13 @@ function describeResearch(state: SimState, actions: Actions): string[] {
     const { label, components, effect = '' } = techDef(tech);
     const { used } = researchProgress(state, tech);
     if (tech === active) {
-      actions.command(`Pause ${label}`, { type: 'research', tech: null }, 'What was used so far stays counted');
+      actions.command(`Pause ${label}`, { type: 'research', tech: null }, 'What was used so far stays counted', techIcon(tech));
       continue;
     }
     const command = { type: 'research', tech } as const;
     const result = applyCommand(state, command);
     const so = used > 0 ? `${number(used)} used so far. ` : '';
-    actions.add(`Research ${label}: ${price({ metal: components! })}`, command, result.ok, `${so}${effect}${result.ok ? '' : `. ${result.reason}`}`);
+    actions.add(`Research ${label}: ${price({ metal: components! })}`, command, result.ok, `${so}${effect}${result.ok ? '' : `. ${result.reason}`}`, techIcon(tech));
   }
   return [
     ...(known.length === RESEARCH.length ? ['Everything is researched.']
@@ -318,9 +319,9 @@ class Actions {
 
   constructor(private readonly state: SimState, private readonly planning: boolean) {}
 
-  command(label: string, command: Command, detail?: string) {
+  command(label: string, command: Command, detail?: string, icon?: string) {
     const result = applyCommand(this.state, command);
-    this.add(label, command, result.ok, result.ok ? detail : result.reason);
+    this.add(label, command, result.ok, result.ok ? detail : result.reason, icon);
   }
 
   /** A job, with its price and its time, or what is missing to pay for it. The button can open a mode instead. */
@@ -342,10 +343,10 @@ class Actions {
     this.add(label, intent, true, `${job.type === 'upgrade' || job.type === 'lay' || job.type === 'gather' ? '' : `${cost}, `}${time}${hauling}${effect}${from}`);
   }
 
-  add(label: string, intent: Intent, enabled = true, detail?: string) {
+  add(label: string, intent: Intent, enabled = true, detail?: string, icon?: string) {
     const id = JSON.stringify(intent);
     this.intents.set(id, intent);
-    this.list.push({ id, label, enabled, ...(detail === undefined ? {} : { detail }) });
+    this.list.push({ id, label, enabled, ...(detail === undefined ? {} : { detail }), ...iconOf(icon) });
   }
 }
 
@@ -458,6 +459,8 @@ function describeHub({ kind, stock }: Structure): string[] {
       ? ['Waste stays until a corridor takes it to a building that clears it.'] : []),
   ];
 }
+
+const iconOf = (icon: string | undefined): { readonly icon?: string } => (icon ? { icon } : {});
 
 const slotCell = ({ resource, amount, size }: Stack): PanelCell =>
   (resource === null
@@ -575,7 +578,7 @@ export const cargoCount = (state: SimState): string =>
 
 /** The slots of the robot, with how much of each is set aside for a job. */
 const cargoCells = (state: SimState): PanelCell[] => packSlots(state, state.bots[0]!).map((slot) => {
-  const cell = slotCell(slot);
+  const cell = { ...slotCell(slot), ...iconOf(slot.resource ? goodsIcon(slot.resource) : undefined) };
   return slot.reserved > 0 ? { ...cell, note: `${amountOf(slot.reserved)} reserved` } : cell;
 });
 
@@ -1011,6 +1014,7 @@ export const buildItems = (state: SimState, mode: Mode | null): BuildItem[] =>
     return {
       id, label, key: BUILD_KEYS[i] ?? '', detail: lock ?? price(structureDef(id).cost), enabled: !lock,
       active: mode?.type === 'place' && mode.follows === true && mode.kind === id,
+      icon: buildingIcon(id),
     };
   });
 
@@ -1198,7 +1202,10 @@ export function describePanel(state: SimState, focus: Focus, planning = false): 
   }
 
   if (focus.research) return panel('Research', describeResearch(state, actions));
-  if (focus.cargo) return panel('Robot', describeRobot(state, actions), cargoCells(state));
+  if (focus.cargo) {
+    const { view, intents } = panel('Robot', describeRobot(state, actions), cargoCells(state));
+    return { view: { ...view!, icon: ROBOT_ICON }, intents };
+  }
 
   const { hex } = focus;
   const known = hex && survey(state.map, hex);

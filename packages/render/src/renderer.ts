@@ -6,6 +6,9 @@ import {
   type Bend, type PortWay, type Sides, type Structure, type StructureStatus,
   type TerrainId,
 } from '@hex/sim';
+import {
+  artState, channelPiece, frameAt, isMoving, spriteOf, type ArtManifest, type ArtState, type Sprite,
+} from './art.ts';
 import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
 import { badgeStyle, compactEu, updateFrontier, type BadgeStyle, type Frontier } from './frontier.ts';
 import { attachCameraInput } from './input.ts';
@@ -18,6 +21,7 @@ import {
 } from './layout.ts';
 import { createPortCache, sameLayout } from './ports.ts';
 import { remember } from './remember.ts';
+import { createSprites, filesOf, type Look } from './sprites.ts';
 
 /** Colours are the hook for cosmetic themes later. Themes never touch the sim. */
 export interface Theme {
@@ -36,6 +40,8 @@ export interface Theme {
   readonly selection: string;
   readonly structure: string;
   readonly structureOutline: string;
+  /** The ground that a picture of a building stands on. */
+  readonly plate: string;
   readonly corridor: Readonly<Record<CorridorStatus, string>>;
   /** Overhead wires and rings of a grid that makes power, of one that does not, and of one that makes too little. */
   readonly power: string;
@@ -70,6 +76,7 @@ export const DEFAULT_THEME: Theme = {
   selection: '#ffffff',
   structure: '#c9d2c8',
   structureOutline: '#171c1e',
+  plate: '#4d5654',
   corridor: { idle: '#87918b', flowing: '#8fd694', limited: '#f2b84b', blocked: '#ef7d6b', filtered: '#a493c9' },
   power: '#f3e27a',
   powerOff: '#87918b',
@@ -97,8 +104,8 @@ const FADED = 0.22;
 /** Chevrons in the overview. The count says the same as the colour. */
 const CHEVRONS: Readonly<Record<Strain, number>> = { easy: 1, heavy: 2, short: 3 };
 
-/** Placeholder shapes in units of HEX_SIZE. An atlas can replace this table later. */
-const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number])[]>> = {
+/** Shapes in units of HEX_SIZE, for buildings without a picture and for the overview. */
+export const GLYPHS: Readonly<Record<StructureKind, readonly (readonly [number, number])[]>> = {
   extractor: [[-0.42, -0.36], [0.42, -0.36], [0, 0.44]],
   smelter: [[-0.22, -0.42], [0.22, -0.42], [0.46, 0.36], [-0.46, 0.36]],
   hub: [[0, -0.46], [0.4, -0.23], [0.4, 0.23], [0, 0.46], [-0.4, 0.23], [-0.4, -0.23]],
@@ -144,6 +151,17 @@ const CUT_BADGE = '×';
 
 /** Below this zoom the map is an overview of flows. Above it, structures and bot get detail. */
 export const DETAIL_ZOOM = 0.7;
+/** Parts of pictures and the light on corridors move only from this zoom on. */
+export const MOTION_ZOOM = 1;
+/** Nothing moves by itself while the map does, nor right after. */
+const MOTION_REST_MS = 150;
+const MOTION_REACH: Size = { width: HEX_SIZE, height: HEX_SIZE };
+/** Where the light on a piece of a corridor shows, step by step, as shares of the way through it. */
+const LIGHT_AT = [0.2, 0.5, 0.8] as const;
+/** Game ticks for each step of the light. */
+const LIGHT_TICKS = 3;
+/** A picture of a building that is only ordered. */
+const GHOST_ALPHA = 0.55;
 const MAX_PIXEL_RATIO = 2;
 /** Space between a corridor's end and the centre of its structure. */
 const END_GAP = HEX_SIZE * 0.45;
@@ -272,7 +290,7 @@ const BOT_REACH = HEX_SIZE * 1.25;
 export function createRenderer(
   canvas: HTMLCanvasElement,
   events: MapEvents,
-  theme: Theme = DEFAULT_THEME,
+  { theme = DEFAULT_THEME, art }: { readonly theme?: Theme; readonly art?: ArtManifest } = {},
 ): Renderer {
   // The canvas of the page takes the input. What is drawn lies above it.
   const stack = document.createElement('div');
@@ -318,12 +336,16 @@ export function createRenderer(
     }, options);
   const land = layer(drawLand, { background: theme.background });
   const flows = layer(drawFlows);
+  // Parts that move are above the pictures of buildings and below the marks. So a mark is never covered,
+  // and what moves repaints neither of them. While nothing moves, the layer costs nothing.
+  const moving = layer(drawMoving, { isEmpty: () => !hasMoving, reach: MOTION_REACH });
+  // Pictures fill their hex, so a robot at a building is above them.
   const botStack = document.createElement('div');
   stack.append(botStack);
   const buildings = layer(drawBuildings);
   // Hover and ghosts change with every move of the mouse, so they have a layer above the map.
   const overlay = layer(drawOverlay, { isEmpty: () => !hover && !ghost });
-  const layers = [land, flows, buildings, overlay];
+  const layers = [land, flows, moving, buildings, overlay];
   /** The layer that gets its turn first, so that none has to wait for long. */
   let turn = 0;
   const arrow = document.createElement('canvas');
@@ -334,6 +356,21 @@ export function createRenderer(
   const invalidate = () => {
     frame ||= requestAnimationFrame(draw);
   };
+  const sprites = createSprites(() => {
+    for (const each of [flows, moving, buildings, overlay]) each.changeAll();
+    for (const picture of botPictures) picture.look = '';
+    invalidate();
+  });
+  /** Whether a sprite can be drawn, with all its parts. */
+  const isReady = (sprite: Sprite): boolean => filesOf(sprite).map((src) => sprites.has(src)).every(Boolean);
+
+  /** The game tick that moving parts show. It stops while the map moves. */
+  let motionTick = 0;
+  let movedAt = -Infinity;
+  /** Whether any building has a part that moves now, or a corridor has a light on it. */
+  let hasMoving = false;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
   const hexUnder = (point: Point) => worldToHex(screenToWorld(camera, view, point));
   let isDragging = false;
   const reportHover = () => {
@@ -348,6 +385,7 @@ export function createRenderer(
       zoomTimer = setTimeout(invalidate, ZOOM_REST_MS);
     }
     camera = next;
+    movedAt = performance.now();
     // The map moved under a mouse that stands still.
     isHoverDue = pointer !== null;
     invalidate();
@@ -656,8 +694,8 @@ export function createRenderer(
   }
 
   /** A path in the look of a corridor: its tier is the width, its channel the dash, its status the colour. */
-  function strokeCorridor(trace: () => void, channel: ChannelId, tier: number, color: string, px: number): number {
-    const width = (2 + 2 * tier) * px;
+  function strokeCorridor(trace: () => void, channel: ChannelId, tier: number, color: string, px: number, share = 1): number {
+    const width = (2 + 2 * tier) * px * share;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const [stroke, extra] of [[theme.background, 3 * px], [color, 0]] as const) {
@@ -697,6 +735,15 @@ export function createRenderer(
       a, b,
       middle: { x: (a.x + b.x + 2 * center.x) / 4, y: (a.y + b.y + 2 * center.y) / 4 },
       angle: Math.atan2(b.y - a.y, b.x - a.x),
+      /** A point on the way, as a share of it, and where it heads there. */
+      along(t: number): { at: Point; angle: number } {
+        const on = (from: number, by: number, to: number) => (1 - t) ** 2 * from + 2 * t * (1 - t) * by + t ** 2 * to;
+        const slope = (from: number, by: number, to: number) => (1 - t) * (by - from) + t * (to - by);
+        return {
+          at: { x: on(a.x, center.x, b.x), y: on(a.y, center.y, b.y) },
+          angle: Math.atan2(slope(a.y, center.y, b.y), slope(a.x, center.x, b.x)),
+        };
+      },
       trace() {
         ctx.moveTo(a.x, a.y);
         ctx.quadraticCurveTo(center.x, center.y, b.x, b.y);
@@ -718,8 +765,11 @@ export function createRenderer(
       const color = theme.corridor[status ?? 'idle'];
       const ways = pieces.map((p) => pieceWay(p.hex, p));
       ways.forEach((way, i) => {
-        if (!within(hexToWorld(pieces[i]!.hex))) return;
-        const width = strokeCorridor(way.trace, channel, pieces[i]!.tier, color, px);
+        const center = hexToWorld(pieces[i]!.hex);
+        if (!within(center)) return;
+        // On a picture of a channel the line is thinner, so that its walls show.
+        const hasPicture = drawChannel(pieces[i]!, pieces[i]!.tier, center);
+        const width = strokeCorridor(way.trace, channel, pieces[i]!.tier, color, px, hasPicture ? 0.6 : 1);
         drawDart(way.middle, way.angle, Math.min(width + 5 * px, HEX_SIZE * 0.3), color, px);
       });
       if (line.isRing || corridorOf.has(pieces[0]!.id) || !isBroken) continue;
@@ -736,6 +786,15 @@ export function createRenderer(
       }
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** The walls of a channel. False if there is no picture of it. */
+  function drawChannel(bend: Bend, tier: number, center: Point): boolean {
+    const piece = channelPiece([bend.in, bend.out]);
+    const sprite = piece && art?.channels[tier]?.[piece.shape];
+    if (!sprite || zoom < DETAIL_ZOOM || !isReady(sprite)) return false;
+    drawSprite(sprite, center, { isUnderLens: lens !== null, turns: piece.turns });
+    return true;
   }
 
   /** Links between buildings side by side. Cargo itself is never drawn. */
@@ -784,9 +843,46 @@ export function createRenderer(
       const back = current.corridors.find((c) => c.from === to && c.to === from && c.pieces.length === 0);
       // A corridor that runs the other way is close by: each label stays on the far side of its own.
       const away = back ? middle.y - middleOf(portEnds(current, back)).y : 0;
-      const labelStep = side.y ? side.y * 2.2 : away > 1 ? 11 : -13;
+      // Between buildings in a row it goes below, because their badges are above.
+      const isLevel = Math.abs(ends.a.y - ends.b.y) < 1;
+      const labelStep = side.y ? side.y * 2.2 : away > 1 || (!back && isLevel) ? 12 : -13;
       text(rate, middle.x + side.x * 2, middle.y + labelStep, 8, theme.corridor[status]);
     }
+  }
+
+  /** Copies a picture onto whole pixels of the layer, so that it stays sharp and fits what was painted before. */
+  function drawSprite({ src, size }: Sprite, center: Point, look: Look) {
+    const { a: scale, e, f } = ctx.getTransform();
+    const side = Math.round(size * HEX_SIZE * scale);
+    if (side === 0) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(sprites.get(src, side, side, look), Math.round(e + center.x * scale - side / 2), Math.round(f + center.y * scale - side / 2));
+    ctx.restore();
+  }
+
+  /** One frame of the part of a picture that moves. */
+  function drawMotion({ size, motion }: Sprite, center: Point, look: Look, frame: number) {
+    if (!motion) return;
+    const { a: scale, e, f } = ctx.getTransform();
+    const side = Math.round(size * HEX_SIZE * scale);
+    const [left, top, width, height] = motion.box.map((share) => Math.round(share * side)) as [number, number, number, number];
+    if (width === 0 || height === 0) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(
+      sprites.get(motion.src, width, height, look, motion.frames), frame * width, 0, width, height,
+      Math.round(e + center.x * scale - side / 2) + left, Math.round(f + center.y * scale - side / 2) + top, width, height,
+    );
+    ctx.restore();
+  }
+
+  /** The picture of a building, how it is toned and its state. Undefined where its shape is drawn: without art, and in the overview. */
+  function pictureOf(kind: StructureKind, state: ArtState, detail: boolean): { sprite: Sprite; look: Look } | undefined {
+    // Buildings have no tiers in the game yet, so it is always the first.
+    const found = detail ? spriteOf(art?.buildings[kind] ?? null, 0, state) : undefined;
+    if (!found || !isReady(found.sprite)) return undefined;
+    return { sprite: found.sprite, look: { state: found.isOwn ? undefined : state, isUnderLens: lens !== null } };
   }
 
   function drawStructure(kind: StructureKind, center: Point, detail: boolean) {
@@ -877,21 +973,86 @@ export function createRenderer(
     ctx.fillText(`${percent}%`, x, y + 0.5);
   }
 
+  /** Buildings without anything on them: a picture on its plate, or a shape. */
+  function drawBodies(current: SimState, detail: boolean) {
+    for (const structure of current.structures) {
+      const { hex, kind } = structure;
+      const center = hexToWorld(hex);
+      if (!within(center)) continue;
+      const isOn = isShown(structure, lens);
+      const picture = pictureOf(kind, artState(structure), detail);
+      ctx.globalAlpha = isOn ? 1 : FADED;
+      if (picture) {
+        tracePolygon(center, HEX_CORNERS, 0.92);
+        ctx.fillStyle = theme.plate;
+        ctx.strokeStyle = theme.structureOutline;
+        ctx.lineWidth = 1.5;
+        ctx.fill();
+        ctx.stroke();
+      }
+      if (lens === 'blockers' && isOn) {
+        tracePolygon(center, HEX_CORNERS, 0.94);
+        ctx.globalAlpha = picture ? 0.6 : 0.3;
+        ctx.fillStyle = theme.warning;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      if (!picture) drawStructure(kind, center, detail);
+      else {
+        drawSprite(picture.sprite, center, picture.look);
+        if (!moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, 0);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Whether parts may move now: close enough, and the player did not ask for less of it. */
+  const allowsMotion = (at: number) => at >= MOTION_ZOOM && !calm.matches;
+
+  /** Whether the part of a building that can move is drawn on its layer, and not with the rest of it. */
+  const moves = (structure: Structure, at: number): boolean => isMoving(structure) && allowsMotion(at);
+
+  /** The step of the light on corridors where goods flow, or null where there is none. */
+  const lightOf = (status: CorridorStatus | undefined, channel: ChannelId, at: number): number | null =>
+    ((status === 'flowing' || status === 'limited') && allowsMotion(at) && showsFlow(channel, status, lens)
+      ? Math.floor(motionTick / LIGHT_TICKS) % LIGHT_AT.length : null);
+
+  /** Arms and rollers, and a light that shows the way goods flow. Goods themselves are never drawn. */
+  function drawMoving(current: SimState, detail: boolean, px: number) {
+    if (!allowsMotion(zoom)) return;
+    for (const structure of current.structures) {
+      const center = hexToWorld(structure.hex);
+      if (!moves(structure, zoom) || !within(center)) continue;
+      const state = artState(structure);
+      const picture = pictureOf(structure.kind, state, detail);
+      if (!picture?.sprite.motion) continue;
+      ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
+      drawMotion(picture.sprite, center, picture.look, frameAt(picture.sprite.motion, motionTick, state));
+    }
+    ctx.globalAlpha = 1;
+    const pieceOf = piecesById(current.pieces);
+    for (const { status, channel, pieces } of current.corridors) {
+      const light = lightOf(status, channel, zoom);
+      if (light === null) continue;
+      for (const id of pieces) {
+        const piece = pieceOf.get(id)!;
+        if (!within(hexToWorld(piece.hex))) continue;
+        const { at, angle } = pieceWay(piece.hex, piece).along(LIGHT_AT[light]!);
+        drawDart(at, angle, HEX_SIZE * 0.13, theme.selection, px);
+      }
+    }
+  }
+
+  const piecesById = remember((pieces: SimState['pieces']) => new Map(pieces.map((p) => [p.id, p])));
+
+  /** Ports, names, numbers and badges of buildings. */
   function drawStructures(current: SimState, detail: boolean) {
     const shares = shortShares(current.structures);
     for (const structure of current.structures) {
       const { id, hex, kind, status, venting, stores, cutOff, forced } = structure;
       const center = hexToWorld(hex);
       if (!within(center)) continue;
-      const isOn = isShown(structure, lens);
-      if (lens === 'blockers' && isOn) {
-        tracePolygon(center, HEX_CORNERS, 0.94);
-        ctx.globalAlpha = 0.3;
-        ctx.fillStyle = theme.warning;
-        ctx.fill();
-      }
-      ctx.globalAlpha = isOn ? 1 : FADED;
-      drawStructure(kind, center, detail);
+      ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
       if (hasPorts(kind)) {
         const { sides, byCorridor } = ports.of(current, id);
         const shown = fixedSides(structure).map((way, i) => way ?? sides[i]!);
@@ -971,7 +1132,14 @@ export function createRenderer(
         job.type === 'build' ? job.kind
         : job.type === 'relocate' ? siteById(current, job.structure, jobs)!.kind
         : undefined;
-      if (kind) tracePolygon(center, glyphPoints(kind));
+      const picture = kind && pictureOf(kind, 'working', detail);
+      if (picture && within(center)) {
+        ctx.globalAlpha = GHOST_ALPHA;
+        drawSprite(picture.sprite, center, picture.look);
+        drawMotion(picture.sprite, center, picture.look, 0);
+        ctx.globalAlpha = 1;
+      }
+      if (kind && !picture) tracePolygon(center, glyphPoints(kind));
       else tracePolygon(center, HEX_CORNERS, 0.8);
       ctx.stroke();
       if (job.type === 'build' && canRotate(job.kind)) {
@@ -984,8 +1152,20 @@ export function createRenderer(
     ctx.setLineDash([]);
   }
 
-  function drawBot(at: Point, detail: boolean, isLoaded: boolean) {
+  function drawBot(at: Point, detail: boolean, isLoaded: boolean, sprite?: Sprite) {
     const scale = detail ? 1 : 1.5;
+    if (sprite) drawSprite(sprite, at, { isUnderLens: false });
+    else drawBotShape(at, scale);
+    if (!isLoaded) return;
+    // A crate on its back while it carries materials (D31).
+    ctx.fillStyle = theme.load;
+    ctx.strokeStyle = theme.botOutline;
+    ctx.lineWidth = 2 * scale;
+    ctx.fillRect(at.x - 4 * scale, at.y - 4 * scale, 8 * scale, 8 * scale);
+    ctx.strokeRect(at.x - 4 * scale, at.y - 4 * scale, 8 * scale, 8 * scale);
+  }
+
+  function drawBotShape(at: Point, scale: number) {
     for (const [color, width] of [[theme.botOutline, 7], [theme.bot, 3.5]] as const) {
       ctx.strokeStyle = color;
       ctx.lineWidth = width * scale;
@@ -1003,11 +1183,6 @@ export function createRenderer(
     ctx.lineWidth = 2 * scale;
     ctx.fill();
     ctx.stroke();
-    if (!isLoaded) return;
-    // A crate on its back while it carries materials (D31).
-    ctx.fillStyle = theme.load;
-    ctx.fillRect(at.x - 4 * scale, at.y - 4 * scale, 8 * scale, 8 * scale);
-    ctx.strokeRect(at.x - 4 * scale, at.y - 4 * scale, 8 * scale, 8 * scale);
   }
 
   function drawOverlay(_: SimState, detail: boolean, px: number) {
@@ -1024,7 +1199,7 @@ export function createRenderer(
   /** Prices would only be in the way of what these lenses show. */
   const showsPrices = () => selection.claiming || !(lens === 'ecology' || lens === 'throughput' || lens === 'blockers');
 
-  /** Everything below the bots that is not land. */
+  /** Everything that is not land and lies below what moves. */
   function drawFlows(current: SimState, detail: boolean, px: number) {
     if (lens === 'ecology') drawEcology(current, detail);
     drawRings(current, px);
@@ -1033,6 +1208,7 @@ export function createRenderer(
     drawPieces(current, px);
     drawCorridors(current, px);
     drawWires(current, px);
+    drawBodies(current, detail);
   }
 
   function drawBuildings(current: SimState, detail: boolean, px: number) {
@@ -1053,6 +1229,7 @@ export function createRenderer(
   }
   let landLooks: Looks | undefined;
   let flowLooks: Looks | undefined;
+  let movingLooks: Looks | undefined;
   let buildingLooks: Looks | undefined;
 
   const looksOf = (rest: readonly unknown[], parts: Iterable<readonly [string, Point, string]>): Looks => {
@@ -1071,6 +1248,7 @@ export function createRenderer(
       if (c.pieces.length === 0) parts.push([`c${c.id}`, corridorAt(current, c), `${c.status} ${c.tier}`]);
       else for (const id of c.pieces) lineLook.set(id, c.status);
     }
+    for (const s of current.structures) parts.push([`s${s.id}`, hexToWorld(s.hex), `${artState(s)} ${isMoving(s)} ${isShown(s, lens)}`]);
     for (const p of current.pieces) parts.push([`p${p.id}`, hexToWorld(p.hex), `${lineLook.get(p.id) ?? ''} ${p.tier}`]);
     if (frontier && showsPrices()) {
       for (const { hex, eu, strain } of frontier.hexes) parts.push([`e${hexKey(hex)}`, hexToWorld(hex), `${eu} ${strain}`]);
@@ -1082,6 +1260,34 @@ export function createRenderer(
     }
     const grids = reportsOf(current.structures).map((r) => `${Number(isShort(r))}${Number(r.used > 0)}`).join();
     return looksOf([layout, packedIds(current), grids], parts);
+  }
+
+  /** Only what is on the screen moves. Whatever comes into sight is painted then anyway. */
+  function looksOfMoving(current: SimState): Looks {
+    if (performance.now() - movedAt > MOTION_REST_MS) motionTick = current.tick;
+    const margin = MOTION_REACH.width * camera.zoom;
+    const isOnScreen = ({ x, y }: Point) =>
+      Math.abs(x - camera.x) * camera.zoom < view.width / 2 + margin && Math.abs(y - camera.y) * camera.zoom < view.height / 2 + margin;
+    const parts: [string, Point, string][] = [];
+    for (const s of current.structures) {
+      if (!moves(s, camera.zoom)) continue;
+      const state = artState(s);
+      const motion = spriteOf(art?.buildings[s.kind] ?? null, 0, state)?.sprite.motion;
+      if (!motion) continue;
+      const at = hexToWorld(s.hex);
+      parts.push([`s${s.id}`, at, `${state} ${isShown(s, lens)} ${isOnScreen(at) ? frameAt(motion, motionTick, state) : ''}`]);
+    }
+    const pieceOf = piecesById(current.pieces);
+    for (const { status, channel, pieces } of current.corridors) {
+      const light = lightOf(status, channel, camera.zoom);
+      if (light === null) continue;
+      for (const id of pieces) {
+        const at = hexToWorld(pieceOf.get(id)!.hex);
+        parts.push([`p${id}`, at, isOnScreen(at) ? String(light) : '']);
+      }
+    }
+    hasMoving = parts.length > 0;
+    return looksOf([layout], parts);
   }
 
   /** Stock levels are not drawn, so they are left out. */
@@ -1114,10 +1320,10 @@ export function createRenderer(
 
   /** Something other than the state decides how the map looks, such as a lens. */
   function changeMap() {
-    flows.changeAll();
-    buildings.changeAll();
+    for (const each of [flows, moving, buildings]) each.changeAll();
     if (state) {
       flowLooks = looksOfFlows(state);
+      movingLooks = looksOfMoving(state);
       buildingLooks = looksOfBuildings(state);
     }
     invalidate();
@@ -1138,7 +1344,10 @@ export function createRenderer(
     });
     while (botPictures.length > botsAt.length) botPictures.pop()!.canvas.remove();
     const scale = camera.zoom * ratio;
-    const reach = Math.ceil(BOT_REACH * scale);
+    // The robot has no tiers in the game yet, so it is always the first.
+    const robot = art?.robots[0]?.sprite;
+    const sprite = robot && camera.zoom >= DETAIL_ZOOM && isReady(robot) ? robot : undefined;
+    const reach = Math.ceil(Math.max(BOT_REACH, ((sprite?.size ?? 0) * HEX_SIZE) / 2) * scale);
     const corner = screenToWorld(camera, view, { x: 0, y: 0 });
     // Rounded like the layers, so that a bot never trembles over the ground.
     const [left, top] = [Math.round(-corner.x * scale), Math.round(-corner.y * scale)];
@@ -1158,7 +1367,7 @@ export function createRenderer(
         picture.canvas.style.width = picture.canvas.style.height = `${(2 * reach) / ratio}px`;
         ctx = picture.canvas.getContext('2d')!;
         ctx.setTransform(scale, 0, 0, scale, reach, reach);
-        drawBot({ x: 0, y: 0 }, camera.zoom >= DETAIL_ZOOM, loaded);
+        drawBot({ x: 0, y: 0 }, camera.zoom >= DETAIL_ZOOM, loaded, sprite);
       }
       picture.canvas.style.transform = `translate(${(left + at.x * scale - reach) / ratio}px, ${(top + at.y * scale - reach) / ratio}px)`;
     });
@@ -1260,6 +1469,7 @@ export function createRenderer(
         if (debugCoords) buildings.changeAll();
       }
       flowLooks = mark(flows, flowLooks, looksOfFlows(next));
+      movingLooks = mark(moving, movingLooks, looksOfMoving(next));
       buildingLooks = mark(buildings, buildingLooks, looksOfBuildings(next));
       if (botsMoved) invalidate();
     },
