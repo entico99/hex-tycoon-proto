@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import {
-  applyCommand, buildingAt, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState,
+  applyCommand, buildingAt, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState, type StructureKind,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
 import { lit, opened } from '../../../packages/sim/test/helpers.ts';
@@ -638,6 +638,7 @@ test('a supply depot shows its slots as cells, its sides, and one link button pe
   expect(view.actions).toMatchObject([
     { label: 'Link goods to…', enabled: true }, { label: 'Link Waste to…', enabled: true },
     { label: 'Set sides…', enabled: true }, { label: 'Allow build pickup: on', enabled: true },
+    { label: 'Load 70 Scrap', enabled: true, detail: 'The robot walks there' },
     { label: 'Move Supply Depot', enabled: false, detail: 'Must be empty first. Still holds 70 Scrap' },
     { label: 'Remove Supply Depot', enabled: false }, { label: 'Robot', detail: 'Cargo: 0/4 slots' }, { label: 'Copy this block' },
   ]);
@@ -849,6 +850,33 @@ test('the robot shows its slots, what is reserved for which order, and a button 
   const far = applyCommand({ ...start, nextId: 3 }, { type: 'build', kind: 'yard', hex: { q: 0, r: 0 } });
   expect(describePanel(far.ok ? far.state : start, robot).view!.lines)
     .toContain('Reserved in storage: 20 Scrap from Storage Yard (0,-1) for Build Storage Yard (0,0)');
+});
+
+test('each building offers to load what it gives and to unload what it takes (D55)', () => {
+  const start = opened(SEED);
+  const add = (id: number, kind: StructureKind, q: number, r: number, stock = {}) => newStructure(id, kind, { q, r }, stock);
+  const state: SimState = {
+    ...start, nextId: 9, bots: [{ ...start.bots[0]!, cargo: { scrap: 30 * UNIT } }],
+    structures: [...start.structures, add(2, 'smelter', -1, 0, { metal: 5 }), add(3, 'depot', 0, 0), add(4, 'extractor', 1, 0)],
+  };
+  const cargoButtons = (q: number, r: number, s = state) => describePanel(s, at(q, r)).view!.actions
+    .filter((a) => /^(Load|Unload)/.test(a.label)).map((a) => [a.label, a.enabled, a.detail]);
+  expect(cargoButtons(0, -1)).toEqual([
+    ['Load 60 Scrap', true, 'The robot walks there'], ['Unload 30 Scrap here', true, 'The robot walks there'],
+  ]);
+  expect(cargoButtons(-1, 0)).toEqual([
+    ['Load 5 Components', true, 'The robot walks there'],
+    ['Unload 30 Scrap here', true, 'The robot walks there. What does not fit stays on the robot'],
+  ]);
+  expect(cargoButtons(0, 0)).toEqual([['Unload 30 Scrap here', true, 'The robot walks there. It becomes EU at once']]);
+  expect(cargoButtons(1, 0)).toEqual([['Load Scrap', false, 'No Scrap here']]);
+  const tight = { ...state, bots: [{ ...state.bots[0]!, cargo: { scrap: 180 * UNIT } }] };
+  expect(cargoButtons(0, -1, tight)[0]).toEqual(['Load 20 Scrap', true, 'The robot walks there. No room for more']);
+  const ordered = applyCommand(state, { type: 'load', structure: 1, resource: 'scrap' });
+  const next = ordered.ok ? ordered.state : expect.unreachable();
+  expect(cargoButtons(0, -1, next)[0]).toEqual(['Load Scrap', false, 'All Scrap here is set aside for orders']);
+  expect(describePanel(next, { ...NO_FOCUS, cargo: true }).view!.lines)
+    .toContain('Reserved in storage: 60 Scrap from Storage Yard (0,-1) for Load 60 Scrap from Storage Yard (0,-1)');
 });
 
 test('without storage the unload buttons say why, each with an id of its own', () => {

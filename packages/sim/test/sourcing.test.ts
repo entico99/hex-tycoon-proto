@@ -167,7 +167,7 @@ test('what does not fit back into its source goes to other storage', () => {
   expect([units(back, 2, 'scrap'), units(back, 1, 'scrap')]).toEqual([20, 18 + 15 + 5 - 20]);
 });
 
-test('a cancel under way: the robot keeps what it carries, and it cannot be lost or spent twice (D50)', () => {
+test('a cancel under way: the robot brings back what it carries, and it cannot be lost or spent twice (D55)', () => {
   const start = base(['yard', YARD, { scrap: 100 }]);
   const s = until(play(start, build('smelter', NEAR)), (x) => totalOf(bot(x).job?.carried ?? {}) > 0 && !equals(bot(x).hex, YARD));
   const back = cancel(s);
@@ -176,9 +176,10 @@ test('a cancel under way: the robot keeps what it carries, and it cannot be lost
   expect(funds(back).scrap).toBe(100 * UNIT);
   const saved = deserialize(serialize(back, SEED)).state;
   expect(saved).toEqual(back);
+  expect(back.jobs).toMatchObject([{ type: 'unload', structure: 1, resource: 'scrap', amount: 30 * UNIT }]);
   const home = settle(back);
-  expect(bot(home).cargo).toEqual({ scrap: 30 * UNIT });
-  expect(units(home, 1, 'scrap')).toBe(70);
+  expect(bot(home).cargo).toEqual({});
+  expect(units(home, 1, 'scrap')).toBe(100);
   // The next order uses what is in the backpack before anything else.
   const next = play(back, build('smelter', NEAR));
   expect(next.jobs[0]!.sources).toEqual([from(null, 30)]);

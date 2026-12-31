@@ -152,8 +152,10 @@ export type Job = {
       readonly channel: ChannelId;
     }
   | { readonly type: 'upgrade'; readonly corridor: number }
-  /** Brings all free cargo of one good to a storage building (D50). */
-  | { readonly type: 'unload'; readonly structure: number; readonly resource: ResourceId }
+  /** Brings one good to a building that takes it (D50, D55): `amount` micro-units at most, or with null all that is free. */
+  | { readonly type: 'unload'; readonly structure: number; readonly resource: ResourceId; readonly amount: number | null }
+  /** Takes one good from a building onto the robot (D55). What it is to take is set aside in `sources`. */
+  | { readonly type: 'load'; readonly structure: number; readonly resource: ResourceId }
   | { readonly type: 'retool' }
 );
 

@@ -135,6 +135,7 @@ const HANDLERS: Handlers = {
   signal: order,
   gather: order,
   grind: order,
+  load: order,
   unload: order,
   claim: order,
   build: order,
