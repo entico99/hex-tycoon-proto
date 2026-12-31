@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="22 20 206 206" width="128" height="128">
+  <!-- Turned so that the way out is the bottom wall, like an unturned Extractor -->
+  <g transform="rotate(60 125 125)">
+    <g id="hull">
+      <!-- Dirt pit near top-left -->
+      <ellipse cx="45.00" cy="95.00" rx="17" ry="11" fill="#4f331c" stroke="#3a2413" stroke-width="1.5"/>
+
+      <!-- Inner hexagonal machine wall (exact 60-degree angles, smaller than tile) -->
+      <polygon points="193.00,125.00 159.00,183.89 91.00,183.89 57.00,125.00 91.00,66.11 159.00,66.11" fill="#5a6b78" stroke="#1e1e1e" stroke-width="2" stroke-linejoin="miter"/>
+      <polygon points="183.00,125.00 154.00,175.23 96.00,175.23 67.00,125.00 96.00,74.77 154.00,74.77" fill="#3d4952" stroke="#1e1e1e" stroke-width="1.5" stroke-linejoin="miter"/>
+
+      <!-- Inner hex corner caps -->
+      <circle cx="193.00" cy="125.00" r="4.5" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.5"/>
+      <circle cx="159.00" cy="183.89" r="4.5" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.5"/>
+      <circle cx="91.00" cy="183.89" r="4.5" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.5"/>
+      <circle cx="57.00" cy="125.00" r="4.5" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.5"/>
+      <circle cx="91.00" cy="66.11" r="4.5" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.5"/>
+      <circle cx="159.00" cy="66.11" r="4.5" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.5"/>
+
+      <!-- Conveyor belt along exact 30-degree normal to bottom-right wall center -->
+      <polygon points="125.79,115.64 216.25,167.87 207.75,182.59 117.29,130.36" fill="#44484d" stroke="#1e1e1e" stroke-width="1.5"/>
+      <line x1="128.50" y1="118.94" x2="121.50" y2="131.06" stroke="#222" stroke-width="1.2"/>
+      <line x1="134.56" y1="122.44" x2="127.56" y2="134.56" stroke="#222" stroke-width="1.2"/>
+      <line x1="140.62" y1="125.94" x2="133.62" y2="138.06" stroke="#222" stroke-width="1.2"/>
+      <line x1="146.69" y1="129.44" x2="139.69" y2="141.56" stroke="#222" stroke-width="1.2"/>
+      <line x1="152.75" y1="132.94" x2="145.75" y2="145.06" stroke="#222" stroke-width="1.2"/>
+      <line x1="158.81" y1="136.44" x2="151.81" y2="148.56" stroke="#222" stroke-width="1.2"/>
+      <line x1="164.87" y1="139.94" x2="157.87" y2="152.06" stroke="#222" stroke-width="1.2"/>
+      <line x1="170.94" y1="143.44" x2="163.94" y2="155.56" stroke="#222" stroke-width="1.2"/>
+      <line x1="177.00" y1="146.94" x2="170.00" y2="159.06" stroke="#222" stroke-width="1.2"/>
+      <line x1="183.06" y1="150.44" x2="176.06" y2="162.56" stroke="#222" stroke-width="1.2"/>
+      <line x1="189.12" y1="153.94" x2="182.12" y2="166.06" stroke="#222" stroke-width="1.2"/>
+      <line x1="195.19" y1="157.44" x2="188.19" y2="169.56" stroke="#222" stroke-width="1.2"/>
+      <line x1="201.25" y1="160.94" x2="194.25" y2="173.06" stroke="#222" stroke-width="1.2"/>
+      <line x1="207.31" y1="164.44" x2="200.31" y2="176.56" stroke="#222" stroke-width="1.2"/>
+
+      <!-- Funnel narrowing into the belt -->
+      <polygon points="111.02,89.22 128.04,111.74 115.04,134.26 87.02,130.78" fill="#7c8f9c" stroke="#1e1e1e" stroke-width="1.5" stroke-linejoin="miter"/>
+      <polygon points="111.48,96.41 124.30,113.21 115.30,128.79 93.48,127.59" fill="#2b3338" stroke="#1e1e1e" stroke-width="1.2" stroke-linejoin="miter"/>
+
+      <!-- Gate centered on the inner hex bottom-right wall -->
+      <polygon points="173.47,136.82 186.46,144.32 172.46,168.57 159.47,161.07" fill="#8a5233" stroke="#1e1e1e" stroke-width="1.5" stroke-linejoin="miter"/>
+    </g>
+    <g id="arm-upper">
+      <line x1="101.00" y1="99.00" x2="69.00" y2="73.00" stroke="#1e1e1e" stroke-width="8" stroke-linecap="round"/>
+      <line x1="101.00" y1="99.00" x2="69.00" y2="73.00" stroke="#c26a3a" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="101.00" cy="99.00" r="5.5" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.5"/>
+    </g>
+    <g id="arm-fore">
+      <line x1="69.00" y1="73.00" x2="49.00" y2="91.00" stroke="#1e1e1e" stroke-width="7" stroke-linecap="round"/>
+      <line x1="69.00" y1="73.00" x2="49.00" y2="91.00" stroke="#c26a3a" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="69.00" cy="73.00" r="3.5" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.2"/>
+      <path d="M 43.00,87.00 L 53.00,96.00 L 45.00,100.00 Z" fill="#6f7d87" stroke="#1e1e1e" stroke-width="1.2"/>
+    </g>
+  </g>
+</svg>

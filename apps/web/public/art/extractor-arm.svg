@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 105" width="2560" height="420">
+  <!-- The arm of extractor.svg in 8 steps, each in a cell of its own: it turns at the shoulder and at the elbow -->
+  <defs>
+    <g id="arm-upper">
+      <line x1="101.00" y1="99.00" x2="69.00" y2="73.00" stroke="#1e1e1e" stroke-width="8" stroke-linecap="round"/>
+      <line x1="101.00" y1="99.00" x2="69.00" y2="73.00" stroke="#c26a3a" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="101.00" cy="99.00" r="5.5" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.5"/>
+    </g>
+    <g id="arm-fore">
+      <line x1="69.00" y1="73.00" x2="49.00" y2="91.00" stroke="#1e1e1e" stroke-width="7" stroke-linecap="round"/>
+      <line x1="69.00" y1="73.00" x2="49.00" y2="91.00" stroke="#c26a3a" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="69.00" cy="73.00" r="3.5" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.2"/>
+      <path d="M 43.00,87.00 L 53.00,96.00 L 45.00,100.00 Z" fill="#6f7d87" stroke="#1e1e1e" stroke-width="1.2"/>
+    </g>
+  </defs>
+  <svg x="0" width="80" height="105" viewBox="90 10 80 105"><g transform="rotate(60 125 125) rotate(0 101 99)"><use href="#arm-upper"/><use href="#arm-fore" transform="rotate(0 69 73)"/></g></svg>
+  <svg x="80" width="80" height="105" viewBox="90 10 80 105"><g transform="rotate(60 125 125) rotate(2 101 99)"><use href="#arm-upper"/><use href="#arm-fore" transform="rotate(-10 69 73)"/></g></svg>
+  <svg x="160" width="80" height="105" viewBox="90 10 80 105"><g transform="rotate(60 125 125) rotate(5 101 99)"><use href="#arm-upper"/><use href="#arm-fore" transform="rotate(-20 69 73)"/></g></svg>
+  <svg x="240" width="80" height="105" viewBox="90 10 80 105"><g transform="rotate(60 125 125) rotate(8 101 99)"><use href="#arm-upper"/><use href="#arm-fore" transform="rotate(-30 69 73)"/></g></svg>
+  <svg x="320" width="80" height="105" viewBox="90 10 80 105"><g transform="rotate(60 125 125) rotate(10 101 99)"><use href="#arm-upper"/><use href="#arm-fore" transform="rotate(-24 69 73)"/></g></svg>
+  <svg x="400" width="80" height="105" viewBox="90 10 80 105"><g transform="rotate(60 125 125) rotate(7 101 99)"><use href="#arm-upper"/><use href="#arm-fore" transform="rotate(-12 69 73)"/></g></svg>
+  <svg x="480" width="80" height="105" viewBox="90 10 80 105"><g transform="rotate(60 125 125) rotate(3 101 99)"><use href="#arm-upper"/><use href="#arm-fore" transform="rotate(0 69 73)"/></g></svg>
+  <svg x="560" width="80" height="105" viewBox="90 10 80 105"><g transform="rotate(60 125 125) rotate(0 101 99)"><use href="#arm-upper"/><use href="#arm-fore" transform="rotate(6 69 73)"/></g></svg>
+</svg>
