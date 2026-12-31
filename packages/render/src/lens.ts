@@ -50,7 +50,7 @@ export const LIT_TICKS = 10;
 
 /**
  * The corridors where goods move, by the tick in which they last did (D62). Only the flow counts: a
- * corridor that is held up may still move a little, and then its ports are lit like any others.
+ * corridor that is held up may still move a little. The light on corridors for Water and the mites follow it.
  */
 export function litCorridors(before: ReadonlyMap<number, number>, corridors: readonly Corridor[], tick: number): ReadonlyMap<number, number> {
   return new Map(corridors.flatMap(({ id, flow }): [number, number][] => {
