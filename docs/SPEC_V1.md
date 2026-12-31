@@ -661,6 +661,7 @@ Marcin's prompt of 2026-12-31, with two hulls and a sheet of ports. It goes furt
 - From zoom 1 on, a light runs through the ports where goods flow. It has the layer of moving parts, and stops while the map moves and when the player asks for less motion.
 - **Marks of states** stand near the top of the middle and never cover a wall: a green check while it works, an orange triangle with the share of speed in a shortage, a blue bolt without power, an olive square with a W for a waste jam, two bars while it is packed. The sheet has the orange triangle for a jam, too, but a shortage and a jam must be told apart (D38), so the jam has its own (Claude). Missing input and full output keep `…` and `■`.
 - A hull is painted again only when its key changes: the kind, the rotation and the ports that are active. The ids of the flowing corridors stand for the bits of the walls, which follow from them and the layout.
+- The collars of a building are drawn once for each combination of its six walls, and copied from then on.
 - An older save turns each Grinder and Extractor so that its corridors keep their sides.
 
 ## Rules and numbers

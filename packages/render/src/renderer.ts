@@ -1081,6 +1081,37 @@ export function createRenderer(
     ctx.globalAlpha = alpha;
   }
 
+  type Collar = Parameters<typeof drawCollar>;
+  /** Collars of whole buildings that were drawn already, at the size of the last paint. A base has hundreds, but few that look different. */
+  const collars = new Map<string, HTMLCanvasElement>();
+  let collarScale = 0;
+
+  /** Copies the collars of a building onto whole pixels, like a picture. The key says how each of its walls looks. */
+  function stampCollars(center: Point, looks: readonly (Collar | undefined)[]) {
+    const { a: scale, e, f } = ctx.getTransform();
+    if (scale !== collarScale || collars.size > 200) {
+      collars.clear();
+      collarScale = scale;
+    }
+    // Wide enough for the light around a collar on any wall.
+    const size = 2 * Math.ceil(HEX_SIZE * 0.97 * scale);
+    const key = looks.map((look) => look?.join() ?? '').join('|');
+    let stamp = collars.get(key);
+    if (!stamp) {
+      stamp = document.createElement('canvas');
+      stamp.width = stamp.height = size;
+      const target = ctx;
+      ctx = stamp.getContext('2d')!;
+      ctx.setTransform(scale, 0, 0, scale, size / 2, size / 2);
+      looks.forEach((look, side) => look && atWall({ x: 0, y: 0 }, side, () => drawCollar(...look)));
+      ctx = target;
+      collars.set(key, stamp);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(stamp, Math.round(e + center.x * scale - size / 2), Math.round(f + center.y * scale - size / 2));
+    ctx.setTransform(scale, 0, 0, scale, e, f);
+  }
+
   /** In the overview a collar would be a dot, so a side in use is an arrow there. */
   function drawArrow(way: PortWay, isLive: boolean) {
     const to = way === 'in' ? -1 : 1;
@@ -1108,12 +1139,14 @@ export function createRenderer(
     views: readonly (PortView | null)[], live: ReadonlySet<number>, forced: Sides, center: Point, detail: boolean,
     cues: readonly (Cue | undefined)[] = [],
   ) {
+    const looks: (Collar | undefined)[] = [];
     for (let side = 0; side < 6; side++) {
       const [view, cue] = [views[side], cues[side]];
       if (cue === 'detaches' || cue === 'blocked') atWall(center, side, () => drawLoss(cue));
       else if (view) {
-        atWall(center, side, () => {
-          const flows = isLive(view, live);
+        const flows = isLive(view, live);
+        const isUsed = view.links.length > 0;
+        if (forced[side] || (!detail && isUsed)) atWall(center, side, () => {
           if (forced[side]) {
             ctx.fillStyle = theme.port[view.way];
             ctx.strokeStyle = theme.structureOutline;
@@ -1123,11 +1156,12 @@ export function createRenderer(
             ctx.stroke();
             ctx.fill();
           }
-          if (detail) drawCollar(view.way, flows ? 'flowing' : view.links.length > 0 ? 'linked' : 'free', cue);
-          else if (view.links.length > 0 || forced[side]) drawArrow(view.way, flows);
+          if (!detail) drawArrow(view.way, flows);
         });
+        looks[side] = [view.way, flows ? 'flowing' : isUsed ? 'linked' : 'free', cue];
       }
     }
+    if (detail && looks.length > 0) stampCollars(center, Array.from({ length: 6 }, (_, side) => looks[side]));
   }
 
   /** What a turn costs at this wall: a link that detaches, or a laid corridor that is in the way (Q2-B). */
