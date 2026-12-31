@@ -14,10 +14,10 @@ export interface Motion {
   readonly box: readonly [number, number, number, number];
 }
 
-/** A square picture with a transparent background. */
+/** A square picture with a transparent background. That of a building brings the hex it stands on. */
 export interface Sprite {
   readonly src: string;
-  /** Its side on the map, in units of HEX_SIZE. A hex is 2 high and 1.73 wide. */
+  /** Its side on the map, in units of HEX_SIZE. A hex is 2 wide and 1.73 high. */
   readonly size: number;
   readonly motion?: Motion;
 }
@@ -32,21 +32,21 @@ export interface BuildingArt {
 }
 
 /**
- * Every way a channel can cross a hex, by the sides it opens to, before it is turned. Side 0 is east,
- * and they go on counterclockwise, like DIRECTIONS. A picture shows a channel through the middles of
+ * Every way a channel can cross a hex, by the sides it opens to, before it is turned. Side 0 is south-east,
+ * 2 is north, and they go on counterclockwise, like DIRECTIONS. A picture shows a channel through the middles of
  * those sides. Its direction is drawn on top. Only the first three exist in the game so far.
  */
 export const CHANNEL_SHAPES = {
-  straight: [0, 3],
-  bend: [0, 2],
-  'sharp-bend': [0, 1],
-  'junction-y': [0, 2, 4],
-  'junction-fan': [0, 1, 2],
-  'junction-left': [0, 2, 3],
-  'junction-right': [0, 1, 3],
-  'junction-4-fan': [0, 1, 2, 3],
-  'junction-4-skew': [0, 1, 2, 4],
-  'junction-4-cross': [0, 1, 3, 4],
+  straight: [2, 5],
+  bend: [2, 4],
+  'sharp-bend': [2, 3],
+  'junction-y': [2, 4, 0],
+  'junction-fan': [2, 3, 4],
+  'junction-left': [2, 4, 5],
+  'junction-right': [2, 3, 5],
+  'junction-4-fan': [2, 3, 4, 5],
+  'junction-4-skew': [2, 3, 4, 0],
+  'junction-4-cross': [2, 3, 5, 0],
 } as const satisfies Readonly<Record<string, readonly number[]>>;
 export type ChannelShape = keyof typeof CHANNEL_SHAPES;
 

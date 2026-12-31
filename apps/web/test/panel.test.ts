@@ -739,7 +739,7 @@ test('Rotate turns a building as its corridors allow, and names the one that sto
   const corridor = { id: 90, from: yard, to: smelter, tier: 0, flow: 0, status: 'idle', channel: 'solids', pieces: [] } as const;
   const state: SimState = { ...linked, nextId: 100, corridors: [corridor] };
   const rotate = (s: SimState) => describePanel(s, at(-1, 0)).view!.actions.find((a) => a.label === 'Rotate')!;
-  expect(describePanel(state, at(-1, 0)).view!.lines).toContain('Takes in: East, North-east, North-west.');
+  expect(describePanel(state, at(-1, 0)).view!.lines).toContain('Takes in: South-east, North-east, North.');
   expect(rotate(state)).toMatchObject({
     enabled: true, detail: 'Free. Skips a turn: Storage Yard (0,0) → Grinder (-1,0) would not fit its sides. Unlink it first',
   });
@@ -756,16 +756,16 @@ test('each side of storage steps through Auto, IN and OUT, and passes over what 
   const focus = open(state, at(0, 0), 'Set sides');
   expect(describePanel(state, focus).view!.title).toBe('Sides of Storage Yard');
   expect(labels(state, focus)).toEqual([
-    ['East: Auto, now IN', true], ['North-east: Auto', true], ['North-west: Auto', true],
-    ['West: Auto', true], ['South-west: Auto', true], ['South-east: Auto', true],
+    ['South-east: Auto, now IN', true], ['North-east: Auto', true], ['North: Auto', true],
+    ['North-west: Auto', true], ['South-west: Auto', true], ['South: Auto', true],
   ]);
-  state = press(press(state, focus, 'East: Auto, now IN'), focus, 'West: Auto');
-  state = press(state, focus, 'West: Forced IN');
+  state = press(press(state, focus, 'South-east: Auto, now IN'), focus, 'North-west: Auto');
+  state = press(state, focus, 'North-west: Forced IN');
   expect(describePanel(state, focus).view!.actions).toMatchObject([
-    { label: 'East: Forced IN', detail: expect.stringMatching(/^Click for Auto\. Not OUT: .* would not fit its sides\. Unlink it first$/) },
-    {}, {}, { label: 'West: Forced OUT', detail: 'Click for Auto' }, {}, {},
+    { label: 'South-east: Forced IN', detail: expect.stringMatching(/^Click for Auto\. Not OUT: .* would not fit its sides\. Unlink it first$/) },
+    {}, {}, { label: 'North-west: Forced OUT', detail: 'Click for Auto' }, {}, {},
   ]);
-  expect(describePanel(state, at(0, 0)).view!.lines).toContain('Forced: East IN. West OUT.');
+  expect(describePanel(state, at(0, 0)).view!.lines).toContain('Forced: South-east IN. North-west OUT.');
 });
 
 test('an Extractor that gives somewhere offers no second link, and says where it gives', () => {

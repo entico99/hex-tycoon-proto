@@ -41,7 +41,6 @@ export interface Theme {
   readonly structure: string;
   readonly structureOutline: string;
   /** The ground that a picture of a building stands on. */
-  readonly plate: string;
   readonly corridor: Readonly<Record<CorridorStatus, string>>;
   /** Overhead wires and rings of a grid that makes power, of one that does not, and of one that makes too little. */
   readonly power: string;
@@ -76,7 +75,6 @@ export const DEFAULT_THEME: Theme = {
   selection: '#ffffff',
   structure: '#c9d2c8',
   structureOutline: '#171c1e',
-  plate: '#4d5654',
   corridor: { idle: '#87918b', flowing: '#8fd694', limited: '#f2b84b', blocked: '#ef7d6b', filtered: '#a493c9' },
   power: '#f3e27a',
   powerOff: '#87918b',
@@ -845,9 +843,14 @@ export function createRenderer(
       const back = current.corridors.find((c) => c.from === to && c.to === from && c.pieces.length === 0);
       // A corridor that runs the other way is close by: each label stays on the far side of its own.
       const away = back ? middle.y - middleOf(portEnds(current, back)).y : 0;
-      // Between buildings in a row it goes below, because their badges are above.
-      const isLevel = Math.abs(ends.a.y - ends.b.y) < 1;
-      const labelStep = side.y ? side.y * 2.2 : away > 1 || (!back && isLevel) ? 12 : -13;
+      const isUpright = Math.abs(ends.a.x - ends.b.x) < 1;
+      if (isUpright) {
+        // Beside the arrow, between the name of the upper building and the badge of the lower one.
+        const isLeft = side.x ? side.x < 0 : back !== undefined && middle.x < middleOf(portEnds(current, back)).x;
+        text(rate, middle.x + (isLeft ? -22 : 22) * markScale(), middle.y + 4 * markScale(), 8 * markScale(), theme.corridor[status]);
+        continue;
+      }
+      const labelStep = side.y ? side.y * 2.2 : away > 1 ? 12 : -13;
       text(rate, middle.x + side.x * 2, middle.y + labelStep, 8 * markScale(), theme.corridor[status]);
     }
   }
@@ -975,7 +978,7 @@ export function createRenderer(
     ctx.fillText(`${percent}%`, x, y + 0.5);
   }
 
-  /** Buildings without anything on them: a picture on its plate, or a shape. */
+  /** Buildings without anything on them: a picture with its own hex, or a shape. */
   function drawBodies(current: SimState, detail: boolean) {
     for (const structure of current.structures) {
       const { hex, kind } = structure;
@@ -985,25 +988,18 @@ export function createRenderer(
       const picture = pictureOf(kind, artState(structure), detail);
       ctx.globalAlpha = isOn ? 1 : FADED;
       if (picture) {
-        tracePolygon(center, HEX_CORNERS, 0.92);
-        ctx.fillStyle = theme.plate;
-        ctx.strokeStyle = theme.structureOutline;
-        ctx.lineWidth = 1.5;
-        ctx.fill();
-        ctx.stroke();
+        drawSprite(picture.sprite, center, picture.look);
+        if (!moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, 0);
       }
+      // A picture fills its hex, so the colour of the lens goes over it.
       if (lens === 'blockers' && isOn) {
         tracePolygon(center, HEX_CORNERS, 0.94);
-        ctx.globalAlpha = picture ? 0.6 : 0.3;
+        ctx.globalAlpha = 0.3;
         ctx.fillStyle = theme.warning;
         ctx.fill();
         ctx.globalAlpha = 1;
       }
       if (!picture) drawStructure(kind, center, detail);
-      else {
-        drawSprite(picture.sprite, center, picture.look);
-        if (!moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, 0);
-      }
     }
     ctx.globalAlpha = 1;
   }

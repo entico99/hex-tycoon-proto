@@ -35,7 +35,7 @@ test('worldToHex finds the hex around any point near its centre', () => {
   for (let q = -9; q <= 9; q++) {
     for (let r = -9; r <= 9; r++) {
       const { x, y } = hexToWorld({ q, r });
-      for (const [dx, dy] of [[0, 0], [26, 0], [-26, 0], [0, 30], [0, -30], [20, 15]] as const) {
+      for (const [dx, dy] of [[0, 0], [30, 0], [-30, 0], [0, 26], [0, -26], [15, 20]] as const) {
         expect(worldToHex({ x: x + dx, y: y + dy })).toEqual({ q, r });
       }
     }

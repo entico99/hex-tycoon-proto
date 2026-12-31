@@ -10,17 +10,17 @@ export const HEX_SIZE = 32;
 
 const SQRT3 = Math.sqrt(3);
 
-// Pointy-top layout. Orientation lives in this file only, see docs/SPEC_V1.md.
+// Flat-top layout (D57). Orientation lives in this file only, see docs/SPEC_V1.md.
 
 export const hexToWorld = ({ q, r }: Axial): Point => ({
-  x: HEX_SIZE * SQRT3 * (q + r / 2),
-  y: HEX_SIZE * 1.5 * r,
+  x: HEX_SIZE * 1.5 * q,
+  y: HEX_SIZE * SQRT3 * (r + q / 2),
 });
 
 /** The hex that contains a world point. */
 export function worldToHex({ x, y }: Point): Axial {
-  const r = y / (HEX_SIZE * 1.5);
-  const q = x / (HEX_SIZE * SQRT3) - r / 2;
+  const q = x / (HEX_SIZE * 1.5);
+  const r = y / (HEX_SIZE * SQRT3) - q / 2;
   const s = -q - r;
   let [rq, rr] = [Math.round(q), Math.round(r)];
   const rs = Math.round(s);
@@ -38,13 +38,13 @@ const ring = (radius: number, offsetDeg: number): Point[] =>
   });
 
 /** Corners of a hex, relative to its centre. */
-export const HEX_CORNERS: readonly Point[] = ring(HEX_SIZE, 30);
+export const HEX_CORNERS: readonly Point[] = ring(HEX_SIZE, 0);
 
 /** The two corners of the edge shared with the neighbour in DIRECTIONS[i]. */
 export const EDGES: readonly (readonly [Point, Point])[] = DIRECTIONS.map(
-  (_, i) => [HEX_CORNERS[5 - i]!, HEX_CORNERS[(6 - i) % 6]!],
+  (_, i) => [HEX_CORNERS[(6 - i) % 6]!, HEX_CORNERS[(7 - i) % 6]!],
 );
 
 /** Placeholder bot: a body and six feet, each aimed at the middle of a hex edge. */
-export const BOT_FEET: readonly Point[] = ring(HEX_SIZE * 0.62, 0);
-export const BOT_BODY: readonly Point[] = ring(HEX_SIZE * 0.3, 30);
+export const BOT_FEET: readonly Point[] = ring(HEX_SIZE * 0.62, 30);
+export const BOT_BODY: readonly Point[] = ring(HEX_SIZE * 0.3, 0);

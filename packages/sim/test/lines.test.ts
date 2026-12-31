@@ -9,7 +9,7 @@ import { banked, base, ownAll, play, reasonFor, run, SEED, settle, turned, units
 // Corridor pieces on the hex grid (D42)
 
 const h = (q: number, r: number): Axial => ({ q, r });
-/** `count` hexes in a row to the east. */
+/** `count` hexes in a row to the south-east. */
 const row = (from: Axial, count: number): Axial[] => Array.from({ length: count }, (_, i) => h(from.q + i, from.r));
 const lay = (from: number, hexes: readonly Axial[], end: Axial | null, channel: ChannelId = 'solids', staged = false): Command =>
   ({ type: 'line', from, hexes, end, channel, staged });
@@ -65,10 +65,10 @@ test('3. a line with a gap, or a piece turned wrong, carries nothing and names t
     expect(units(run(s, 50), 2, 'scrap')).toBe(units(whole, 2, 'scrap'));
   }
   expect(problems(wrong)).toEqual([
-    'Open at (-2,0): nothing fits its OUT side, North-east', 'Open at (-1,0): nothing fits its IN side, West',
+    'Open at (-2,0): nothing fits its OUT side, North-east', 'Open at (-1,0): nothing fits its IN side, North-west',
   ]);
   expect(problems(gap)).toEqual([
-    'Open at (-3,0): nothing fits its OUT side, East', 'Open at (-1,0): nothing fits its IN side, West',
+    'Open at (-3,0): nothing fits its OUT side, South-east', 'Open at (-1,0): nothing fits its IN side, North-west',
   ]);
 });
 
@@ -171,10 +171,10 @@ test('11. a yard for another good, a forced side and a wrong Grinder side are re
   expect(reasonFor(s, lay(1, row(h(-2, 0), 2), h(0, 0)))).toBe('This Storage Yard stores only Components');
   const forced = play({ ...s, structures: s.structures.map((x) => (x.id === 2 ? { ...x, stock: { scrap: 0, metal: 0 }, stores: null } : x)) },
     { type: 'side', structure: 2, side: 3, way: 'out' });
-  expect(reasonFor(forced, lay(1, row(h(-2, 0), 2), h(0, 0)))).toBe('The West side of Storage Yard (0,0) is forced OUT');
-  // Unturned, a Grinder takes in at the east and the two north sides.
-  expect(reasonFor(s, lay(1, [h(-4, 1), h(-4, 2), h(-4, 3)], h(-3, 3)))).toBe('The West side of Grinder (-3,3) is OUT. Rotate it first');
-  expect(reasonFor(s, lay(3, [h(-2, 3)], null))).toBe('The East side of Grinder (-3,3) is IN. Rotate it first');
+  expect(reasonFor(forced, lay(1, row(h(-2, 0), 2), h(0, 0)))).toBe('The North-west side of Storage Yard (0,0) is forced OUT');
+  // Unturned, a Grinder takes in at the south-east, the north-east and the north.
+  expect(reasonFor(s, lay(1, [h(-4, 1), h(-4, 2), h(-4, 3)], h(-3, 3)))).toBe('The North-west side of Grinder (-3,3) is OUT. Rotate it first');
+  expect(reasonFor(s, lay(3, [h(-2, 3)], null))).toBe('The South-east side of Grinder (-3,3) is IN. Rotate it first');
   expect(reasonFor(s, lay(1, [h(-2, 0)], null, 'waste'))).toBe('Storage Yard gives nothing of that kind');
 });
 
@@ -221,7 +221,7 @@ test('14. a building at the end of a line cannot move, and one that is removed l
   const moved = play(s, { type: 'remove', structure: 2 });
   expect(moved.pieces).toEqual(s.pieces);
   expect(moved.corridors).toEqual([]);
-  expect(problems(moved)).toEqual(['Open at (-1,0): nothing fits its OUT side, East']);
+  expect(problems(moved)).toEqual(['Open at (-1,0): nothing fits its OUT side, South-east']);
   expect(total(moved)).toBe(200 * UNIT);
   // It joins again when a building stands there.
   expect(ends(settle(play(moved, { type: 'build', kind: 'yard', hex: h(0, 0) })))).toEqual([[1, moved.nextId]]);
