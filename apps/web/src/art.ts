@@ -4,6 +4,8 @@ import type { ResourceId, StructureKind } from '@hex/sim';
 /**
  * Which file shows what. To add a picture, put a WebP or PNG with a transparent background in
  * `public/art/` and name it here instead of a null. Everything that is null is drawn as a shape.
+ * It should have about 1024 pixels for each side: at the closest zoom the edge of a hex is 200 pixels
+ * long, and twice that on a screen with double density.
  * Hexes on the map have a corner at the top, so a picture shows only the machine, without a hex below it.
  */
 
@@ -26,7 +28,7 @@ export const ART: ArtManifest = {
       tiers: [{
         base: {
           src: file('extractor'), size: MACHINE_SIZE,
-          motion: { src: file('extractor-arm'), frames: 8, ticks: 2, box: [401 / 512, 113 / 512, 103 / 512, 192 / 512] },
+          motion: { src: file('extractor-arm'), frames: 8, ticks: 2, box: [802 / 1024, 226 / 1024, 207 / 1024, 384 / 1024] },
         },
         // A state gets a picture of its own like this: states: { no_power: { src: file('extractor-no-power'), size: MACHINE_SIZE } }
       }],
@@ -35,7 +37,7 @@ export const ART: ArtManifest = {
       tiers: [{
         base: {
           src: file('grinder'), size: MACHINE_SIZE,
-          motion: { src: file('grinder-rollers'), frames: 6, ticks: 1, box: [196 / 512, 177 / 512, 120 / 512, 89 / 512] },
+          motion: { src: file('grinder-rollers'), frames: 6, ticks: 1, box: [392 / 1024, 354 / 1024, 241 / 1024, 179 / 1024] },
         },
       }],
     },

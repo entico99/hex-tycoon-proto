@@ -1,6 +1,6 @@
 import { DIRECTIONS } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { BOT_FEET, EDGES, hexToWorld, worldToHex } from '../src/layout.ts';
+import { BOT_FEET, EDGES, HEX_SIZE, hexToWorld, worldToHex } from '../src/layout.ts';
 import { HOME, MAX_ZOOM, MIN_ZOOM, pan, screenToWorld, zoomAt } from '../src/camera.ts';
 
 const view = { width: 800, height: 600 };
@@ -49,4 +49,9 @@ test('edge i lies halfway to neighbour i', () => {
     expect((a.x + b.x) / 2).toBeCloseTo(n.x / 2);
     expect((a.y + b.y) / 2).toBeCloseTo(n.y / 2);
   });
+});
+
+test('at the closest zoom the edge of a hex is 200 pixels long', () => {
+  const { zoom } = zoomAt(HOME, view, { x: 0, y: 0 }, 1000);
+  expect(zoom * HEX_SIZE).toBe(200);
 });

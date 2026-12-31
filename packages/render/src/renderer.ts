@@ -151,6 +151,8 @@ const CUT_BADGE = '×';
 
 /** Below this zoom the map is an overview of flows. Above it, structures and bot get detail. */
 export const DETAIL_ZOOM = 0.7;
+/** From this zoom on, names, numbers and badges stay as large as they are, so that they do not cover the art. */
+const MARK_ZOOM = 3;
 /** Parts of pictures and the light on corridors move only from this zoom on. */
 export const MOTION_ZOOM = 1;
 /** Nothing moves by itself while the map does, nor right after. */
@@ -834,7 +836,7 @@ export function createRenderer(
         const id = corridor.pieces[Math.floor(corridor.pieces.length / 2)];
         const piece = current.pieces.find((p) => p.id === id)!;
         const at = pieceWay(piece.hex, piece).middle;
-        text(rate, at.x, at.y - 13, 8, theme.corridor[status]);
+        text(rate, at.x, at.y - 13 * markScale(), 8 * markScale(), theme.corridor[status]);
         continue;
       }
       const ends = portEnds(current, corridor);
@@ -846,7 +848,7 @@ export function createRenderer(
       // Between buildings in a row it goes below, because their badges are above.
       const isLevel = Math.abs(ends.a.y - ends.b.y) < 1;
       const labelStep = side.y ? side.y * 2.2 : away > 1 || (!back && isLevel) ? 12 : -13;
-      text(rate, middle.x + side.x * 2, middle.y + labelStep, 8, theme.corridor[status]);
+      text(rate, middle.x + side.x * 2, middle.y + labelStep, 8 * markScale(), theme.corridor[status]);
     }
   }
 
@@ -1058,13 +1060,17 @@ export function createRenderer(
         const shown = fixedSides(structure).map((way, i) => way ?? sides[i]!);
         drawPorts(shown, new Set(byCorridor.values()), forced, center, detail);
       }
-      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
+      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * (0.76 - 0.1 * markScale()), 6.5 * markScale());
       // What a yard stores, so that a route can be read off the map.
-      if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8);
+      if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8 * markScale());
       const share = shares.get(id);
       const speed = lens === 'throughput' ? shownSpeed(structure) : null;
-      if (speed !== null) drawSpeed(speed, center, detail);
-      else if (share !== undefined) drawShortage(share, center, detail);
+      ctx.save();
+      ctx.translate(center.x, center.y);
+      ctx.scale(markScale(), markScale());
+      if (speed !== null) drawSpeed(speed, { x: 0, y: 0 }, detail);
+      else if (share !== undefined) drawShortage(share, { x: 0, y: 0 }, detail);
+      ctx.restore();
       if (status === 'off-grid') drawBadge(BLOCKER_MARKS.unpowered, theme.structure, center, -1, detail);
       const badge = venting ? BADGES['waste-full'] : cutOff ? CUT_BADGE : BADGES[status];
       if (badge) drawBadge(badge, venting || cutOff ? theme.warning : theme.structure, center, 1, detail);
@@ -1074,13 +1080,15 @@ export function createRenderer(
 
   /** Power on the left (-1), everything else on the right (1). */
   function drawBadge(badge: string, color: string, { x, y }: Point, side: 1 | -1, detail: boolean) {
-    const at = { x: x + side * HEX_SIZE * 0.5, y: y - HEX_SIZE * 0.4 };
+    // A smaller one has room closer to the edge.
+    const out = 1.3 - 0.3 * markScale();
+    const at = { x: x + side * HEX_SIZE * 0.5 * out, y: y - HEX_SIZE * 0.4 * out };
     ctx.beginPath();
-    const scale = lens === 'blockers' && detail ? 1.4 : 1;
+    const scale = (lens === 'blockers' && detail ? 1.4 : 1) * markScale();
     ctx.arc(at.x, at.y, detail ? 7 * scale : 12, 0, 2 * Math.PI);
     ctx.fillStyle = color;
     ctx.strokeStyle = theme.structureOutline;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.5 * markScale();
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = theme.structureOutline;
@@ -1210,6 +1218,9 @@ export function createRenderer(
     drawWires(current, px);
     drawBodies(current, detail);
   }
+
+  /** The size of a mark, as a share of its size in the world. */
+  const markScale = (): number => Math.min(1, MARK_ZOOM / zoom);
 
   function drawBuildings(current: SimState, detail: boolean, px: number) {
     drawStructures(current, detail);

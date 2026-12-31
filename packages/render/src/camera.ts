@@ -1,7 +1,8 @@
-import type { Point } from './layout.ts';
+import { HEX_SIZE, type Point } from './layout.ts';
 
 export const MIN_ZOOM = 0.25;
-export const MAX_ZOOM = 4;
+/** Close enough that the edge of a hex is 200 pixels long, the size that art is made for (D56). */
+export const MAX_ZOOM = 200 / HEX_SIZE;
 
 /** World point at the centre of the screen, plus a scale factor. */
 export interface Camera {

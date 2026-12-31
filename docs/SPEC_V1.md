@@ -574,6 +574,8 @@ Marcin asked for this on 2026-12-31. It changes no game rule. Points marked (Cla
 - **Channels** run through the middles of the sides. One picture for each shape is enough: the map turns it in steps of 60 degrees and draws the direction and the status on it.
 - **Motion**: the arm of the Extractor, the rollers of the Grinder, and a light that steps along corridors where goods flow. It shows from zoom 1 on, only on the screen, and stops while the map moves or if the system asks for less motion. A throttled machine moves at a third of the speed. The light shows a direction, never goods (guardrail 2).
 - **Overview**: below zoom 0.7 buildings stay simple shapes (Claude).
+- **Closest zoom**: the edge of a hex is 200 pixels long there, as Marcin asked on 2026-12-31. Pictures are 1024 pixels wide, enough for screens with double density. Names, numbers and badges stop growing at zoom 3, so that they do not cover the art (Claude).
+- **States stay shared**: one picture for each building, with the same tints, badges and lenses over all of them. No state needs a picture of its own.
 - **Lenses** mute every picture alike, so that their colours and the badges stand out. Badges, numbers and names are always above the art. The robot is above buildings, because pictures fill their hex (Claude).
 
 ## Rules and numbers
