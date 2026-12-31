@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  buildingAt, deserialize, distance, equals, funds, hexesOf, isClaimed, powerReports, serialize,
+  buildingAt, createInitialState, deserialize, newStructure, powerRange, sourceAt, SOURCES, distance, equals, funds, hexesOf, isClaimed, powerReports, serialize,
   structureById, structureDef, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
@@ -26,8 +26,7 @@ const funded = (seed: number): SimState => {
   return { ...s, structures: s.structures.map((x) => ({ ...x, stock: { ...x.stock, scrap: 90 * UNIT, metal: 20 * UNIT } })) };
 };
 
-/** Taps stand on seams in these tests, so that they can be next to everything. */
-/** A Focus, two Extractors, a Grinder, a Waste Processor and an Exploration Depot. */
+/** Taps stand on seams in the older of these tests, so that they can be next to everything. A Focus, two Extractors, a Grinder, a Waste Processor and an Exploration Depot. */
 const starter = (seed: number): SimState => {
   const s = play(
     seamed(funded(seed), FIELD_3),
@@ -72,7 +71,7 @@ test('the starter loop fits every region, costs 90 Scrap and 20 Components, and 
   for (let seed = 0; seed < 200; seed++) {
     const start = funded(seed);
     const land = hexesOf(start.map).filter((h) => isClaimed(start.map, h));
-    expect(land).toHaveLength(9);
+    expect(land).toHaveLength(15);
     for (const h of land) expect(terrainAt(start.map, h)!.noBuilding, `seed ${seed}`).toBeFalsy();
     const ordered = starter(seed);
     expect([funds(ordered).scrap, funds(ordered).metal], `seed ${seed}`).toEqual([0, 0]);
@@ -81,6 +80,35 @@ test('the starter loop fits every region, costs 90 Scrap and 20 Components, and 
     expect(land.filter((h) => distance(HOME, h) <= 1 && !waits.some((t) => equals(t, h)))).toEqual([]);
     // Everything that uses power is in reach of the Focus.
     expect(taken.every((h) => equals(h, OUTSIDE) || distance(FIELD_3, h) <= 2)).toBe(true);
+  }
+});
+
+/** The land and the vent that a new game really has (D59). */
+test('the first loop fits around the first vent, in reach of its clamp, with no claim and room left for corridors', () => {
+  const VENT = { q: 0, r: -1 };
+  for (let seed = 0; seed < 100; seed++) {
+    const fresh = createInitialState(seed);
+    expect(sourceAt(fresh.map, VENT), `seed ${seed}`).toBe(SOURCES.starter.id);
+    const land = hexesOf(fresh.map).filter((h) => isClaimed(fresh.map, h));
+    expect(land).toHaveLength(15);
+    for (const h of land) {
+      expect(terrainAt(fresh.map, h)!.noBuilding, `seed ${seed}`).toBeFalsy();
+      expect(distance(VENT, h)).toBeLessThanOrEqual(powerRange({ kind: 'clamp' }));
+    }
+    let s: SimState = { ...fresh, bots: [{ ...fresh.bots[0]!, cargo: { scrap: 180 * UNIT } }], structures: [newStructure(500, 'hub', { q: 1, r: -3 }, { metal: 30 })], nextId: 501 };
+    for (const [kind, hex, facing] of [
+      ['clamp', VENT], ['smelter', HOME, 5], ['extractor', FIELD_1], ['extractor', FIELD_2], ['processor', FREE], ['yard', WEST], ['depot', { q: -2, r: 0 }],
+    ] as [StructureKind, Axial, number?][]) s = settle(play(s, build(kind, hex, facing ?? 0)), seed);
+    s = play(s, { type: 'link', from: at(s, WEST).id, to: at(s, { q: -2, r: 0 }).id });
+    s = run(s, 60 * SECOND, seed);
+    const speeds = s.structures.filter((x) => structureDef(x.kind).power?.uses).map((x) => x.speed);
+    expect(speeds, `seed ${seed}`).toHaveLength(4);
+    expect(Math.min(...speeds), `seed ${seed}`).toBeGreaterThan(0);
+    // Two Extractors into the Grinder, its Waste to the processor and its Components over the yard to the depot.
+    expect(s.corridors).toHaveLength(5);
+    expect(s.expansion).toMatchObject({ claims: 0 });
+    expect(s.expansion.bankedEu).toBeGreaterThan(fresh.expansion.bankedEu);
+    expect(land.filter((h) => !buildingAt(s, h)).length).toBeGreaterThanOrEqual(5);
   }
 });
 
@@ -95,7 +123,7 @@ test('the starter loop runs on one Focus, and a second one gives it full power',
   expect(s.expansion.bankedEu).toBeGreaterThan(built.expansion.bankedEu);
   // Its price comes from the Grinder in play. Here it is simply there.
   const rich = banked({ ...s, structures: s.structures.map((x) => (x.kind === 'yard' ? { ...x, stock: { metal: 50 * UNIT }, stores: 'metal' as const } : x)) }, 500);
-  const more = run(settle(play(seamed(rich, { q: 2, r: -1 }), { type: 'claim', hex: { q: 2, r: -1 } }, build('focus', { q: 2, r: -1 }))), SECOND);
+  const more = run(settle(play(seamed(rich, { q: 2, r: -1 }), build('focus', { q: 2, r: -1 }))), SECOND);
   expect(power(more)).toMatchObject({ supply: 4000, efficiency: 1000 });
 });
 

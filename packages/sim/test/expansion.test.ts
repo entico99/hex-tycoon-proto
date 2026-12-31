@@ -179,7 +179,7 @@ test('a claim takes its EU in one go when it is ordered, and gives them back whe
 });
 
 test('claims ordered at once cost the same as one after the other', () => {
-  const hexes = [east(2), east(3), { q: 2, r: -1 }, { q: 3, r: -1 }];
+  const hexes = [east(2), east(3), { q: 3, r: -1 }, { q: 3, r: -2 }];
   const owner = base(['yard', ORIGIN]);
   const claims = hexes.map((hex) => ({ type: 'claim', hex }) as const);
   const atOnce = settle(play(owner, ...claims));
@@ -193,7 +193,7 @@ test('claims ordered at once cost the same as one after the other', () => {
 test('the frontier is only land that can be claimed next', () => {
   const state = base(['yard', ORIGIN, { metal: 100 }]);
   const frontier = claimFrontier(state);
-  expect(frontier).toHaveLength(14); // all around the first 9 hexes
+  expect(frontier).toHaveLength(18); // all around the first 15 hexes
   expect(frontier.every(({ hex }) => !isClaimed(state.map, hex) && neighbors(hex).some((n) => isClaimed(state.map, n)))).toBe(true);
   expect(frontier.every(({ hex, eu }) => eu === claimEu(state, hex))).toBe(true);
   // A claim in the queue leaves the frontier and opens what lies behind it.

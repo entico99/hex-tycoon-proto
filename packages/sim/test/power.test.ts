@@ -240,7 +240,7 @@ test('the Power Network is found with the first tap, and only then pylons can be
   const vent = { q: 0, r: 1 };
   let s = withSource(banked(base(['yard', { q: 0, r: -1 }, { scrap: 100, metal: 100 }]), 5000), vent, 'seep');
   const order = { type: 'build', kind: 'pylon', hex: START } as const;
-  for (const hex of [{ q: 2, r: 0 }, { q: 2, r: -1 }, { q: 1, r: 1 }, { q: 0, r: 2 }, { q: -1, r: 2 }]) {
+  for (const hex of [{ q: 2, r: 0 }, { q: 3, r: -1 }, { q: 1, r: 1 }, { q: 0, r: 2 }, { q: -1, r: 2 }]) {
     s = settle(play(s, { type: 'claim', hex }));
   }
   expect(reasonFor(s, order)).toBe('Needs Power Network: tap a heat vent first');

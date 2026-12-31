@@ -84,7 +84,7 @@ test('the Phase 1 rules still hold in a base with five channels', () => {
   expect(toDepot.map((c) => c.channel)).toEqual(['solids', 'solids']);
   // Land is paid from the bank alone, never with goods.
   const broke = { ...opened(SEED), structures: s.structures };
-  expect(reasonFor(broke, { type: 'claim', hex: { q: 2, r: -1 } })).toMatch(/^Costs \d+ EU\. Missing: \d+ EU$/);
+  expect(reasonFor(broke, { type: 'claim', hex: { q: 2, r: 0 } })).toMatch(/^Costs \d+ EU\. Missing: \d+ EU$/);
   const dirty = { ...s, structures: s.structures.map((x) => (x.id === id('smelter') ? { ...x, stock: { ...x.stock, slag: UNIT } } : x)) };
   expect(reasonFor(dirty, { type: 'remove', structure: id('smelter') })).toBe('Must be empty of Waste first');
 });

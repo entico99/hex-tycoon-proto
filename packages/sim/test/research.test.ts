@@ -309,6 +309,6 @@ test('the cheapest land stays cheap, so five claims come quickly in every region
       s = play(s, { type: 'claim', hex });
     }
     // About two minutes of a single Extractor and depot.
-    expect((before - s.expansion.bankedEu) / UNIT, `seed ${seed}`).toBeLessThanOrEqual(300);
+    expect((before - s.expansion.bankedEu) / UNIT, `seed ${seed}`).toBeLessThanOrEqual(350);
   }
 });
