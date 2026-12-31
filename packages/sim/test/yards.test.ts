@@ -74,7 +74,7 @@ test('clearing waste takes Components only, so little Scrap never holds it up', 
     start, { type: 'build', kind: 'processor', hex: { q: -1, r: 1 } }, { type: 'link', from: 2, to: 3 },
   ));
   expect(funds(s).scrap).toBe(3 * UNIT);
-  expect(units(run(s, 60 * SECOND), 3, 'slag')).toBeGreaterThan(0);
+  expect(units(run(s, 60 * SECOND), 2, 'slag')).toBe(0); // the trickle alone would take 5 minutes
   // A smelter may drain a yard to nothing too.
   expect(units(run(link(s, 1, 2), 60 * SECOND), 1, 'scrap')).toBe(0);
 });

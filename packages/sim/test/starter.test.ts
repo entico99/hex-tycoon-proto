@@ -110,7 +110,7 @@ test('the first loop fits around the first vent, in reach of its clamp, with no 
     expect(s.expansion.bankedEu).toBeGreaterThan(fresh.expansion.bankedEu);
     expect(land.filter((h) => !buildingAt(s, h)).length).toBeGreaterThanOrEqual(5);
   }
-});
+}, 20_000); // a minute of play in 100 regions
 
 test('the starter loop runs on one Focus, and a second one gives it full power', () => {
   const built = settle(starter(1));

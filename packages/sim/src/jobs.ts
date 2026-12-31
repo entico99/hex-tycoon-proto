@@ -13,7 +13,7 @@ import {
 } from './lines.ts';
 import { hasHaulPath, haulReach, NO_CLAIMED_PATH } from './paths.ts';
 import {
-  AUTO_SIDES, canRotate, fitsFacing, isStorage, sidesFacing, wrongEnd, type Ends, type Sited,
+  AUTO_SIDES, canRotate, fitsFacing, isStorage, sharedSide, sidesFacing, wrongEnd, type Ends, type Sited,
 } from './ports.ts';
 import {
   entries, lessAmounts, resourceDef, scaleAmounts, sumAmounts, UNIT, type Amounts, type ResourceId,
@@ -154,6 +154,28 @@ function sideReason(from: Sited, to: Sited, links: readonly Ends[]): string | un
   return wrong && wrongSide(wrong.site, (wrong.site === from ? to : from).hex, wrong.way);
 }
 
+/**
+ * Why a side would serve two neighbours at once (D60). Asked when the player orders something, never
+ * of what is there already. `now` is what counts as there, and `then` adds the change.
+ */
+function sharedReason(
+  state: SimState, others: readonly Job[], ids: readonly number[], now: readonly Link[], then: readonly Link[],
+  siteThen: (site: Sited) => Sited = (site) => site,
+): string | undefined {
+  const sites = [...state.structures, ...others.filter((j) => j.type === 'build')].map((s) => siteById(state, s.id, others)!);
+  const pieces = piecesOf(state, others);
+  const sharing = (id: number, links: readonly Link[], structures: readonly Sited[]) =>
+    sharedSide({ structures, pieces, corridors: links.map((l, i) => ({ ...l, id: i })) }, id);
+  for (const id of ids) {
+    const shared = sharing(id, then, sites.map(siteThen));
+    if (!shared || sharing(id, now, sites)?.side === shared.side) continue;
+    const { from, to } = then[Math.min(...shared.links)]!;
+    const nameAt = (end: number) => at(sites.find((s) => s.id === end)!);
+    return `The ${SIDE_NAMES[shared.side]} side of ${nameAt(id)} is taken by ${nameAt(from)} → ${nameAt(to)}`;
+  }
+  return undefined;
+}
+
 /** The end of a line where the building does not take it, or undefined if both do. */
 function wrongLineEnd(pieces: readonly Piece[], from: Sited, to: Sited) {
   const [first, last] = [pieces[0]!, pieces.at(-1)!];
@@ -215,7 +237,10 @@ export function lineProblem(state: SimState, line: Line, others: readonly Job[] 
 export function checkLine(state: SimState, line: Line, others: readonly Job[], isDone = true): string | undefined {
   if (isDone && hasBothEnds(line)) {
     const [from, to] = [siteById(state, line.from, others)!, siteById(state, line.to, others)!];
-    return joinReason(state, line, others) ?? goodsReason(from, to, line.channel);
+    const links = linksOf(state, others);
+    const isOwn = (link: Ends) => link.pieces?.includes(line.pieces[0]!.id) === true;
+    return joinReason(state, line, others) ?? goodsReason(from, to, line.channel)
+      ?? sharedReason(state, others, [from.id, to.id], links.filter((l) => !isOwn(l)), links);
   }
   if (line.from === null) return undefined;
   const from = siteById(state, line.from, others)!;
@@ -267,7 +292,9 @@ export function checkSides(state: SimState, id: number, change: Partial<Pick<Sit
     const site = siteById(state, other, others)!;
     return other === id ? { ...site, ...change } : site;
   };
-  return blockedSide(state, id, siteOf, others.filter((j) => j.type === 'link'));
+  const links = linksOf(state, others);
+  return blockedSide(state, id, siteOf, others.filter((j) => j.type === 'link'))
+    ?? sharedReason(state, others, [id], links, links, (site) => (site.id === id ? { ...site, ...change } : site));
 }
 
 /** Why a building that gives to one other only (D37) gets no further corridor out. */
@@ -383,7 +410,9 @@ export function checkOrder(state: SimState, job: Job, others: readonly Job[]): s
   if (job.type === 'relocate') return brokenByMove(state, job, others);
   if (job.type !== 'link') return undefined;
   const [from, to] = [siteById(state, job.from, others)!, siteById(state, job.to, others)!];
-  return goodsReason(from, to, job.channel) ?? outTaken(state, job.from, others) ?? checkJobSides(state, job, others);
+  const links = linksOf(state, others);
+  return goodsReason(from, to, job.channel) ?? outTaken(state, job.from, others) ?? checkJobSides(state, job, others)
+    ?? sharedReason(state, others, [from.id, to.id], links, [...links, job]);
 }
 
 /**

@@ -769,6 +769,18 @@ function describeRecipe({ techs }: SimState, structure: Structure): string[] {
   });
 }
 
+/** How many Grinders one building that only clears waste keeps up with, and how busy it is (D60). */
+function describeShare({ techs, corridors }: SimState, { id, kind }: Structure): string[] {
+  const { recipe, sides } = workDef(kind, techs);
+  const [clears, made] = [recipe?.consumes.slag, structureDef('smelter').recipe!.produces.slag!];
+  if (!clears || sides) return [];
+  const flows = corridors.filter((c) => c.to === id).map((c) => c.flow);
+  return [
+    `Keeps up with ${Math.floor(clears / made)} Grinders. Each can have a corridor here, on any side.`,
+    `Coming in: ${rate(flows.reduce((sum, f) => sum + f, 0))} of ${rate(clears)} Waste per s, from ${count(flows.length, 'corridor')}.`,
+  ];
+}
+
 const NO_POWER_HERE = `A ${tapFor('vent').label} on a heat vent gives power to ${tapFor('vent').power!.range} hexes around it. A ${structureDef('pylon').label} carries it on.`;
 
 /** The grid of a pylon, or of a building that makes or uses power. */
@@ -849,7 +861,8 @@ function describeStructure(state: SimState, structure: Structure, actions: Actio
   const lines: string[] = [];
   if (def.recipe) {
     lines.push(describeWork(structure)!,
-      ...(status !== 'off-grid' && status !== 'packed' && isThrottled(structure) ? describeThrottle(state, structure) : describeRecipe(state, structure)));
+      ...(status !== 'off-grid' && status !== 'packed' && isThrottled(structure) ? describeThrottle(state, structure) : describeRecipe(state, structure)),
+      ...describeShare(state, structure));
   }
   lines.push(...describePower(state, structure));
   if (venting) lines.push('⚠ Venting: waste is backing up. It clears slowly by itself.');

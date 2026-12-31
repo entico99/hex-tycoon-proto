@@ -262,12 +262,12 @@ const plant = (power = true): SimState => {
   return pipe(pipe(s, 3, 4, 'fluids'), 4, 5, 'solids');
 };
 
-test('the recycler turns waste, water and power into scrap, ten times as fast as the basic processor', () => {
+test('the recycler turns waste, water and power into scrap, at the pace of one Grinder', () => {
   const s = run(plant(), 11 * SECOND);
   expect(at(s, 4)).toMatchObject({ status: 'running', speed: 1000 });
   expect(units(s, 5, 'scrap')).toBeGreaterThan(2.4);
   const cleared = structureDef('recycler').recipe!.consumes.slag!;
-  expect(cleared).toBe(10 * structureDef('processor').recipe!.consumes.slag!);
+  expect(cleared).toBe(structureDef('smelter').recipe!.produces.slag!);
   // Loops never make scrap from nothing: all the waste of a Grinder gives back an eighth of what it took.
   const grinder = structureDef('smelter').recipe!;
   const perWaste = structureDef('recycler').recipe!.produces.scrap! / cleared;

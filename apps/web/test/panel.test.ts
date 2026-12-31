@@ -996,9 +996,9 @@ test('research has a panel of its own, needs a Studio, and shows how far it is (
 
   const fed = { ...some, research: { active: 'waste-relief' as const, progress: { 'waste-relief': 59_900_000 } } };
   const done = wait(fed, 1);
-  expect(discoveryNote(fed, done)).toMatch(/^Researched: Waste Relief\. Basic Waste Processors clear four times/);
+  expect(discoveryNote(fed, done)).toMatch(/^Researched: Waste Relief\. Basic Waste Processors clear twice/);
   expect(offers(done)).toEqual([[channel, true], [basalt, true], [crystal, true]]);
   expect(lines(done)[1]).toMatch(/^Researched: Waste Relief\./);
-  expect(lines(state, at(0, 0))).toContain('Needs 0.05 Waste, 0.5 Power per s.');
-  expect(lines(done, at(0, 0))).toContain('Needs 0.2 Waste, 0.5 Power per s.');
+  expect(lines(state, at(0, 0))).toContain('Needs 1.5 Waste, 0.5 Power per s.');
+  expect(lines(done, at(0, 0))).toContain('Needs 3 Waste, 0.5 Power per s.');
 });

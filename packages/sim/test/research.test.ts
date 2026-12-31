@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, autoConnect, blockersOf, buildingAt, claimFrontier, CORRIDOR_TIERS, clearances, deserialize, distance, distanceBudget, funds, goodsTotals, IMPROVEMENTS, ORIGIN, powerReports, RESEARCH, researchProgress,
+  applyCommand, autoConnect, blockersOf, buildingAt, claimFrontier, CORRIDOR_TIERS, clearances, deserialize, DIRECTIONS, distance, distanceBudget, funds, goodsTotals, IMPROVEMENTS, ORIGIN, powerReports, RESEARCH, researchProgress,
   serialize, STRUCTURES, structureById, structureDef, newStructure, techDef, tick, UNIT, workDef,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, TechId } from '../src/index.ts';
@@ -149,7 +149,7 @@ test('every unlock stands alone, and taps never bring one', () => {
 
 test('what is known changes the rates, in whole numbers, and nothing else about a building', () => {
   const all = [...RESEARCH];
-  expect(workDef('processor', ['waste-relief']).recipe).toEqual({ consumes: { slag: 200 }, produces: {} });
+  expect(workDef('processor', ['waste-relief']).recipe).toEqual({ consumes: { slag: 3000 }, produces: {} });
   // Only the Processor runs faster. Everything else just loses its Waste sooner.
   expect(workDef('smelter', ['waste-relief']).recipe).toEqual(structureDef('smelter').recipe);
   for (const { id } of STRUCTURES) {
@@ -164,32 +164,34 @@ test('what is known changes the rates, in whole numbers, and nothing else about 
   }
 });
 
-/** A Grinder that never lacks Scrap or room, with one Waste Processor, after it has long settled. */
-function grinderSpeed(...techs: TechId[]): number {
-  let s = knows(link(link(litBase(['smelter', HOME, { scrap: 20 }], ['processor', { q: -1, r: 1 }], ['depot', { q: -1, r: 0 }]), 1, 3), 1, 2), ...techs);
-  s = { ...s, corridors: s.corridors.map((c) => (c.to === 2 ? { ...c, channel: 'waste' as const } : c)) };
-  let sum = 0;
-  for (let i = 0; i < 32 * MINUTE; i++) {
-    s = tick({ ...s, structures: s.structures.map((x) => (x.id === 1 ? { ...x, stock: { ...x.stock, scrap: 20 * UNIT } } : x)) }, 100, 7);
-    if (i >= 30 * MINUTE) sum += structureById(s, 1)!.speed;
+/** The slowest of some Grinders that never lack Scrap or room and share one Waste Processor, after a long time. */
+function slowest(grinders: number, minutes: number, ...techs: TechId[]): number {
+  const start = knows(base(['processor', HOME], ...Array.from({ length: grinders }, (_, i): ['smelter', Axial] => ['smelter', DIRECTIONS[i]!]),
+    ...Array.from({ length: 5 }, (): ['focus', Axial] => ['focus', { q: 0.2, r: 0.2 }])), ...techs);
+  let s: SimState = { ...start, corridors: Array.from({ length: grinders }, (_, i) =>
+    ({ id: 100 + i, from: 2 + i, to: 1, channel: 'waste', pieces: [], tier: 0, flow: 0, status: 'idle' })) };
+  let least = 1000;
+  for (let i = 0; i < minutes * MINUTE; i++) {
+    s = tick({ ...s, structures: s.structures.map((x) => (x.kind === 'smelter' ? { ...x, stock: { ...x.stock, scrap: 20 * UNIT, metal: 0 } } : x)) }, 100, 7);
+    if (i >= (minutes - 1) * MINUTE) least = Math.min(least, ...s.structures.filter((x) => x.kind === 'smelter').map((x) => x.speed));
   }
-  return sum / (2 * MINUTE) / 1000;
+  return least;
 }
 
-test('Waste Relief lifts a Grinder with one Processor, and still leaves work for a Recycler', () => {
-  const speeds = [grinderSpeed(), grinderSpeed('waste-relief')];
-  expect(speeds[0]).toBeGreaterThan(0.4);
-  expect(speeds[0]).toBeLessThan(0.55);
-  expect(speeds[1]).toBeGreaterThan(0.85);
-  expect(speeds[1]).toBeLessThan(1);
+test('one Waste Processor keeps up with 3 Grinders, and with 6 after Waste Relief (D60)', () => {
+  expect(slowest(3, 20)).toBe(1000);
+  const five = slowest(5, 20);
+  expect(five).toBeGreaterThan(600);
+  expect(five).toBeLessThan(850);
+  expect(slowest(6, 20, 'waste-relief')).toBe(1000);
 });
 
 test('totals and the time to clear waste count with research', () => {
   const s = run(litBase(['processor', HOME, { slag: 20 }]), 10);
   const better = run(knows(litBase(['processor', HOME, { slag: 20 }]), 'waste-relief'), 10);
-  expect(goodsTotals(s)).toEqual([{ resource: 'slag', made: 0, used: 50 }]);
-  expect(goodsTotals(better)).toEqual([{ resource: 'slag', made: 0, used: 200 }]);
-  expect(units(better, 1, 'slag')).toBeCloseTo(20 - 0.35, 5);
+  expect(goodsTotals(s)).toEqual([{ resource: 'slag', made: 0, used: 1500 }]);
+  expect(goodsTotals(better)).toEqual([{ resource: 'slag', made: 0, used: 3000 }]);
+  expect(units(better, 1, 'slag')).toBeCloseTo(20 - 3.15, 5);
   const eta = (state: SimState) => clearances(state, structureById(state, 1)!)[0]!.etaMs!;
   expect(eta(better)).toBeLessThan(eta(s) / 2);
 });

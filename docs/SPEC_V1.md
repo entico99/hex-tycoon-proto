@@ -72,7 +72,7 @@ Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The pr
 
 - A basic waste processor costs 5 Components (D46) and needs nothing but 0.5 Power per second (D40).
 - The environment also absorbs a trickle of waste. D11 defines it.
-- Both must stay too slow to replace real recycling. The rates are data.
+- The trickle must stay too slow to live on. Since D60 one processor clears what 3 Grinders make. The Recycler is the way to get Scrap back out of waste, no longer the fastest way to be rid of it. The rates are data.
 
 ### D11. Environmental absorption: a trickle
 
@@ -275,7 +275,7 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 
 - A Grinder and a Recycler have three IN sides next to each other and three OUT sides across from them. Every corridor obeys them, also one that the player links by hand.
 - A corridor uses the side that faces the other building. A line that runs right between two sides may use either.
-- Two corridors between the same two buildings, one each way, are the exception: the one back may use the side right next to the first one. So one depot can still serve a Grinder's whole loop (D32).
+- Two corridors between the same two buildings, one each way, are the exception: the one back may use the side right next to the first one. So one depot can still serve a Grinder's whole loop (D32). That side must be free (D60).
 - Turning a building is free and happens at once. Turning is refused if a corridor would end on a wrong side. The refusal names that corridor. A move that would break a corridor is refused, too (D48).
 - "Link to…" marks only what a right side faces. A refusal names the side and says to rotate.
 - Extractors and Pumps only give, and Waste Processors and Wetlands only take. All their sides are alike, so they do not turn. Neither does storage (D35).
@@ -526,7 +526,7 @@ Marcin asked for this on 2026-12-30. It changes no game rule and no picture. How
 Marcin asked for it on 2026-12-31 and chose the four options below. The numbers are Claude's placeholders. It replaces the three waste unlocks of D51.
 
 - **The Research Studio is a building** for 10 Components. Research opens once one stands, in any order, and each technology works for good. How it is paid is in D54. Moving or removing the Studio keeps everything that is known.
-- **Waste Relief** is Better Processing and Better Venting in one: Basic Waste Processors clear four times as much Waste, and every building loses its Waste 50% faster by itself. High-flow Recycling is parked.
+- **Waste Relief** is Better Processing and Better Venting in one: Basic Waste Processors clear twice as much Waste (four times before D60), and every building loses its Waste 50% faster by itself. High-flow Recycling is parked.
 - **Logistic Channel** unlocks the upgrades to Belt and Trunk. Until then every corridor is a Haul (1.5 per second), less than one Extractor makes. The lock is data on the tier (`CORRIDOR_TIERS`). Laying, turning, unlinking and moving corridors stay as they were, and what was upgraded before keeps its speed.
 - **Basalt Extractor** unlocks a building of that name, on Basalt Rock only. It gives Scrap, so Grinders, yards, corridors, pickup switches and lenses treat it like any other machine.
 - The Research button at the top, or the key T, opens the panel. The Studio shows the same. The research buttons are gone from Jobs and from other buildings.
@@ -619,6 +619,20 @@ Marcin asked for this on 2026-12-31, after playing the trial of D58: the first l
 - Marcin leaves the power numbers as they are for now, and tunes the balance after more playing.
 - The places are `START.land` and `START.vent` in `world.ts`. Games that have begun keep their land, so this shows only in a new game.
 
+### D60. One processor for several Grinders, and one side for each neighbour
+
+Marcin asked for it on 2026-12-31: players should route several machines into fewer processors, not stack one beside each Grinder. Points marked (Claude) are Claude's readings, and the numbers are placeholders.
+
+- **A Basic Waste Processor clears 1.5 Waste per second**, what 3 Grinders make, instead of 0.05. It holds 60 instead of 30, which is 40 seconds of 3 Grinders (Claude). Price and power stay.
+- With 4 Grinders on it, each runs at about 89%, and the first jam comes after about 11 minutes. With 6 they run at about 62%, and it comes after 3 to 4 minutes.
+- **Waste Relief doubles that**, instead of four times: 6 Grinders, one for each side (Claude). The faster trickle stays.
+- **It takes Waste on all six sides**, so up to six corridors reach it. Its panel says how many Grinders it keeps up with, and how much comes in.
+- With less Waste than it could clear, it counts as running, not as short of input, so the Blockers lens leaves it alone (Claude).
+- Buildings side by side still join by themselves. Nothing forbids a processor beside each Grinder. It is only not worth its Power any more.
+- **A side of a Grinder or Recycler serves one neighbour.** Before, a corridor that leaned on the side next to its own (D33) could end up on the same side as the corridor to another neighbour. Such an order is refused now, and so is a turn. The refusal names the corridor that has the side. Goods and Waste to the same neighbour may share one. What older games have stays.
+- Storage picks free sides first, so corridors share a side there only if none beside it is left (Claude).
+- The times in D51 and D53 were measured before this and before D58. They have to be measured again.
+
 ## Rules and numbers
 
 All numbers are placeholders for balancing. They live in `structures.ts`, `ecology.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
@@ -629,7 +643,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 | Grinder | 30 Scrap | 2 Scrap into 1 Component and 0.5 Waste per second |
 | Storage Yard | 20 Scrap | 4 slots for one good: 200 Scrap or 400 Components (D48); what it holds pays for everything but land |
 | Supply Depot | 25 Components | 6 slots for Scrap, Components and Waste (D32) |
-| Basic Waste Processor | 5 Components | Removes 0.05 Waste per second, 0.2 with Waste Relief (D53) |
+| Basic Waste Processor | 5 Components | Removes 1.5 Waste per second, 3 with Waste Relief (D60) |
 | Exploration Depot | 20 Scrap | Turns goods into EU as fast as corridors bring them |
 | Vent Clamp | 40 Scrap | The Power of its heat vent, 1 to 2 per second, within 2 hexes (D58) |
 | Crystal Focus | 15 Components, and Crystal Harness | 2 Power per second within 2 hexes, on a Crystal Seam only (D58) |
@@ -677,7 +691,7 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 - The walk to a scout or re-scan job takes at most 60 ticks in total.
 - Walking one hex takes 4 ticks on Ash Flat, 6 on Scrap Field and 9 on Basalt Rock and Water. Tools shorten this too.
 
-- The trickle (D11) removes 0.1 Waste per second on neutral land from every building that holds waste. A full Grinder there runs at 20% speed, or 50% with one processor linked.
+- The trickle (D11) removes 0.1 Waste per second on neutral land from every building that holds waste. A full Grinder there runs at 20% speed. One processor keeps 3 of them at full speed (D60).
 - Terrain sets the walking time and scales the claim price: Ash Flat 100%, Scrap Field 150%, Basalt Rock and Water 80%.
 - EU of one unit: Scrap 1, Components 10.
 - Distance curve, where x is the distance beyond 2: 50 + 86x² EU. That is 50 at distance 2, 136 at 3, 394 at 4, 824 at 5, 1,426 at 6, 2,200 at 7, 3,146 at 8 and 4,264 at 9.
@@ -692,7 +706,12 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 
 New ones go here, marked TBD, with two options and a recommendation. The option that is built stays until Marcin decides.
 
-None at the moment.
+**TBD 1. Can corridors join on the way?** Today each Grinder needs a line of its own to the processor.
+
+- A) A Junction piece with up to 3 IN and 1 OUT. Several Grinders share one line and one side of the processor. It comes with the Logistic Channel research. *(Claude recommends)*
+- B) No joining. Each machine keeps its own line, and the six sides of the processor are the limit.
+
+B is what is built.
 
 ## Parked for v2 and Phase 3
 
