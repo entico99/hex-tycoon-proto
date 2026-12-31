@@ -76,6 +76,7 @@ export function createInitialState(seed: number, config: MapConfig = DEFAULT_MAP
     expansion: { claims: 0, bankedEu: 0 },
     pickup: {},
     techs: [],
+    research: { active: null, progress: {} },
   };
 }
 

@@ -3,7 +3,7 @@ import {
   applyCommand, claimHex, createInitialState, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal,
   tick, UNIT,
 } from '../src/index.ts';
-import type { Amounts, Axial, ChannelId, Command, GameMap, MapConfig, ResourceId, SimState, StructureKind } from '../src/index.ts';
+import type { Amounts, Axial, ChannelId, Command, GameMap, MapConfig, ResourceId, SimState, StructureKind, TechId } from '../src/index.ts';
 
 export const SEED = 7;
 
@@ -73,6 +73,9 @@ export const ownAll = (state: SimState): SimState => ({
 
 /** The same game after the Power Network was discovered. */
 export const networked = (state: SimState): SimState => ({ ...state, techs: ['power-network'] });
+
+/** The same game after these technologies were researched, with nothing paid. */
+export const researched = (state: SimState, ...techs: TechId[]): SimState => ({ ...state, techs: [...state.techs, ...techs] });
 
 /** Turns a building without asking, 0 to 5. */
 export const turned = (state: SimState, id: number, facing: number): SimState => ({

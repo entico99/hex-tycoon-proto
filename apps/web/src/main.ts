@@ -98,6 +98,7 @@ const hud = createHud(hudRoot, {
     refresh();
   },
   onShowCargo: toggleCargo,
+  onShowResearch: toggleResearch,
   onToggleClaiming: toggleClaiming,
   onPickBuilding: (id) => pickBuilding(id as StructureKind),
   onPickLens: (id) => pickLens(id as Lens),
@@ -124,6 +125,11 @@ function pickLens(id: Lens) {
 
 function toggleCargo() {
   focus = focus.cargo ? NO_FOCUS : { ...NO_FOCUS, cargo: true };
+  refresh();
+}
+
+function toggleResearch() {
+  focus = focus.research ? NO_FOCUS : { ...NO_FOCUS, research: true };
   refresh();
 }
 
@@ -167,6 +173,7 @@ attachKeys((action) => {
     case 'zoom': return renderer.zoomBy(action.by === 1 ? 1.25 : 0.8);
     case 'claim': return toggleClaiming();
     case 'cargo': return toggleCargo();
+    case 'research': return toggleResearch();
     case 'lens': return pickLens(action.id);
     case 'cancel': return goBack();
   }
@@ -252,11 +259,8 @@ function restart() {
 
 function run(command: Command): boolean {
   const result = applyCommand(state, asPlanned(command, planning));
-  if (result.ok) {
-    const note = discoveryNote(state, result.state);
-    if (note) hud.notify(note);
-    state = result.state;
-  } else hud.notify(result.reason);
+  if (result.ok) state = result.state;
+  else hud.notify(result.reason);
   return result.ok;
 }
 

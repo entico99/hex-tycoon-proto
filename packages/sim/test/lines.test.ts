@@ -4,7 +4,7 @@ import {
   nextShape, openJobs, PIECE_SHAPES, pieceAt, serialize, shapeOf, survey, tick, turnBend, UNIT, portsOf,
 } from '../src/index.ts';
 import type { Axial, ChannelId, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, ownAll, play, reasonFor, run, SEED, settle, turned, units } from './helpers.ts';
+import { banked, base, ownAll, play, reasonFor, run, SEED, settle, turned, units, researched } from './helpers.ts';
 
 // Corridor pieces on the hex grid (D42)
 
@@ -134,7 +134,7 @@ test('8. removing a middle piece stops the flow at once and loses nothing, and p
 });
 
 test('9. one upgrade lifts the whole line, and a Haul piece added later sets the speed', () => {
-  let s = settle(play(field(['yard', h(-4, 0), { scrap: 200 }], ['yard', h(0, 0)]), lay(1, row(h(-3, 0), 3), h(0, 0))));
+  let s = settle(play(researched(field(['yard', h(-4, 0), { scrap: 200 }], ['yard', h(0, 0)]), 'logistic-channel'), lay(1, row(h(-3, 0), 3), h(0, 0))));
   s = settle(play(s, { type: 'upgrade', corridor: s.corridors[0]!.id }));
   expect(s.pieces.map((p) => p.tier)).toEqual([1, 1, 1]);
   expect(run(s, 1).corridors[0]).toMatchObject({ tier: 1, flow: CORRIDOR_TIERS[1]!.capacity });
@@ -146,7 +146,7 @@ test('9. one upgrade lifts the whole line, and a Haul piece added later sets the
 });
 
 test('an upgrade goes when its line opens', () => {
-  const s = settle(play(field(['yard', h(-4, 0)], ['yard', h(0, 0)]), lay(1, row(h(-3, 0), 3), h(0, 0))));
+  const s = settle(play(researched(field(['yard', h(-4, 0)], ['yard', h(0, 0)]), 'logistic-channel'), lay(1, row(h(-3, 0), 3), h(0, 0))));
   const ordered = play(s, { type: 'upgrade', corridor: s.corridors[0]!.id });
   for (const now of [ordered, run(ordered, 3)]) {
     expect(openJobs(now)).toHaveLength(1);
@@ -275,7 +275,7 @@ test('a line joins a building that is put at its end, and unlinking takes its pi
 });
 
 test('a game with pieces survives saving, joined and open ones, and plays on the same', () => {
-  let s = settle(play(field(['yard', h(-4, 0), { scrap: 200 }], ['yard', h(0, 0)]), lay(1, row(h(-3, 0), 3), h(0, 0)), lay(2, [h(0, 1)], null)));
+  let s = settle(play(researched(field(['yard', h(-4, 0), { scrap: 200 }], ['yard', h(0, 0)]), 'logistic-channel'), lay(1, row(h(-3, 0), 3), h(0, 0)), lay(2, [h(0, 1)], null)));
   s = run(play(s, lay(2, [h(1, 0), h(2, 0)], null), { type: 'upgrade', corridor: s.corridors[0]!.id }), 2);
   const loaded = deserialize(serialize(s, SEED)).state;
   expect(loaded).toEqual(s);

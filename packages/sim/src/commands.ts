@@ -11,7 +11,8 @@ import {
 import { hexAfter, oppositeSide, sideToward } from './lines.ts';
 import { addJob, checkAll, type JobOrder } from './orders.ts';
 import { canRotate, isStorage } from './ports.ts';
-import { sumAmounts, UNIT, type ResourceId } from './resources.ts';
+import { sumAmounts, type ResourceId } from './resources.ts';
+import { canResearch } from './research.ts';
 import { pickupMode } from './sourcing.ts';
 import type { SimState, Structure } from './state.ts';
 import { structureDef, type PickupMode, type PortWay, type StructureKind } from './structures.ts';
@@ -63,8 +64,8 @@ export type Command =
   | { readonly type: 'rotate'; readonly structure: number; readonly facing: number }
   /** Forces a side of storage to IN or OUT, or gives it back to Auto with null (D35). */
   | { readonly type: 'side'; readonly structure: number; readonly side: number; readonly way: PortWay | null }
-  /** Buys a technology from the bank, at once and for good (D51). */
-  | { readonly type: 'research'; readonly tech: TechId }
+  /** Picks what the Studios work on, or stops them with null. What was used up so far stays counted (D54). */
+  | { readonly type: 'research'; readonly tech: TechId | null }
   /** Pays for and starts what is staged, as far as storage and the bank go. The rest stays staged. */
   | { readonly type: 'release' }
   /** Drops everything that is staged. */
@@ -234,13 +235,13 @@ const HANDLERS: Handlers = {
   },
 
   research(state, { tech }) {
-    const { label, eu } = techDef(tech);
+    const { active, progress } = state.research;
+    if (tech === null) return active ? ok({ ...state, research: { active: null, progress } }) : refuse('Nothing is being researched');
+    const { label, components } = techDef(tech);
     if (state.techs.includes(tech)) return refuse(`${label} is known already`);
-    if (eu === undefined) return refuse(`${label} cannot be researched`);
-    const { expansion } = state;
-    const short = eu - Math.floor(expansion.bankedEu / UNIT);
-    if (short > 0) return { ok: false, reason: `Costs ${eu} EU. Missing: ${short} EU`, short: true };
-    return ok({ ...state, techs: [...state.techs, tech], expansion: { ...expansion, bankedEu: expansion.bankedEu - eu * UNIT } });
+    if (components === undefined) return refuse(`${label} cannot be researched`);
+    if (active === tech) return refuse('It is being researched');
+    return canResearch(state) ? ok({ ...state, research: { active: tech, progress } }) : refuse('Build a Research Studio first');
   },
 
   release(state) {

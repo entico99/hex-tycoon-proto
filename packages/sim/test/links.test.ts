@@ -3,7 +3,7 @@ import {
   applyCommand, buildingAt, funds, newBot, openJobs, structureById, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, lit, play, reasonFor, run, settle, turned, units, via } from './helpers.ts';
+import { banked, base, link, lit, play, reasonFor, run, settle, turned, units, via, researched } from './helpers.ts';
 
 // Free links, and bays that join by themselves (D41)
 
@@ -23,7 +23,7 @@ const alone = (s: SimState): SimState => ({ ...s, bots: s.bots.map((b) => ({ ...
 
 test('links, longer corridors, upgrades and moves work with nothing in storage, and take nothing', () => {
   const start = banked(base(['yard', YARD], ['extractor', EAST], ['smelter', HOME], ['processor', SOUTH], ['yard', NEAR]), 0);
-  let s = settle(play(start, via(1, [WEST], NEAR)));
+  let s = settle(play(researched(start, 'logistic-channel'), via(1, [WEST], NEAR)));
   expect(ends(s)).toEqual([[1, 5]]);
   for (const tier of [1, 2]) {
     s = settle(play(s, { type: 'upgrade', corridor: s.corridors[0]!.id }));

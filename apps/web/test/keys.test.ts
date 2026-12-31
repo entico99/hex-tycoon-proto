@@ -9,6 +9,8 @@ test('digits pick a building by their place, also where they need Shift', () => 
   expect(press('Digit1', '&')).toEqual({ type: 'build', index: 0 });
   expect(press('Digit0', '0')).toEqual({ type: 'build', index: 9 });
   expect(press('Minus', '-')).toEqual({ type: 'build', index: 10 });
+  expect(press('Equal', '=')).toEqual({ type: 'build', index: 11 });
+  expect(press('BracketLeft', 'ü')).toEqual({ type: 'build', index: 12 });
 });
 
 test('R turns one way, and with Shift the other', () => {

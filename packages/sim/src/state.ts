@@ -207,4 +207,6 @@ export interface SimState {
   readonly pickup: Readonly<Partial<Record<StructureKind, PickupMode>>>;
   /** Unlocked technologies. */
   readonly techs: readonly TechId[];
+  /** What the Studios work on, and the Components in micro-units that each unfinished technology has used up (D54). */
+  readonly research: { readonly active: TechId | null; readonly progress: Readonly<Partial<Record<TechId, number>>> };
 }

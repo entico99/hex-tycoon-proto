@@ -9,6 +9,8 @@ export interface HudActions {
   onShowJobs(): void;
   /** The robot and what it holds. */
   onShowCargo(): void;
+  /** What can be researched. */
+  onShowResearch(): void;
   /** While claiming, a tap on the map claims land. */
   onToggleClaiming(): void;
   onPickLens(id: string): void;
@@ -157,6 +159,8 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
   const jobs = button('Jobs', () => actions.onShowJobs());
   const cargo = button('Cargo', () => actions.onShowCargo());
   cargo.title = 'What the robot holds. Key: I';
+  const research = button('Research', () => actions.onShowResearch());
+  research.title = 'What the bank can unlock. Key: T';
   const claiming = button('Claim', () => actions.onToggleClaiming());
   claiming.setAttribute('aria-pressed', 'false');
   const planning = button('Plan', () =>
@@ -221,7 +225,7 @@ export function createHud(root: HTMLElement, actions: HudActions): Hud {
 
   root.classList.add('hud');
   root.append(
-    element('div', 'hud-head', element('div', 'hud-bar hud-top', stock, jobs, cargo, planning, claiming, lenses, message), legend),
+    element('div', 'hud-head', element('div', 'hud-bar hud-top', stock, jobs, cargo, research, planning, claiming, lenses, message), legend),
     element(
       'div',
       'hud-bottom',
