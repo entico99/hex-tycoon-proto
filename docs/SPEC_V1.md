@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D56 on 2026-12-31. D58 is a trial of the direction that Marcin gave on 2026-12-31. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 on 2026-12-31. D58 is a trial of the direction that Marcin gave on 2026-12-31. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -574,11 +574,21 @@ Marcin asked for this on 2026-12-31. It changes no game rule. Points marked (Cla
 
 - **The manifest** (`apps/web/src/art.ts`) names a picture for each building by tier and state, each shape of a channel by corridor tier, and each robot tier. What has no picture, or one that does not load, is drawn as a shape like before. Tiers of buildings, junctions and larger robots have places there, but do not exist in the game.
 - **States**: working, throttled, no power, waste jammed and paused. Until a state has a picture of its own, the base is toned: grey and dark without power, a little green with full waste. "Paused" is any machine that stands still for another reason, such as missing input or a full output (Claude).
-- **Only the machine is cut out of a sheet** (Claude). The sheets show it on a hex with a flat top, and hexes on the map have a corner at the top, so the map draws the plate below it.
+- **Pictures of buildings bring their own hex.** The sheets draw the machine on a hex with a flat top, and the map has the same hexes (D57).
 - **Channels** run through the middles of the sides. One picture for each shape is enough: the map turns it in steps of 60 degrees and draws the direction and the status on it.
 - **Motion**: the arm of the Extractor, the rollers of the Grinder, and a light that steps along corridors where goods flow. It shows from zoom 1 on, only on the screen, and stops while the map moves or if the system asks for less motion. A throttled machine moves at a third of the speed. The light shows a direction, never goods (guardrail 2).
 - **Overview**: below zoom 0.7 buildings stay simple shapes (Claude).
+- **Closest zoom**: the edge of a hex is 200 pixels long there, as Marcin asked on 2026-12-31. Pictures are 1024 pixels wide, enough for screens with double density. Names, numbers and badges stop growing at zoom 3, so that they do not cover the art (Claude).
+- **States stay shared**: one picture for each building, with the same tints, badges and lenses over all of them. No state needs a picture of its own.
 - **Lenses** mute every picture alike, so that their colours and the badges stand out. Badges, numbers and names are always above the art. The robot is above buildings, because pictures fill their hex (Claude).
+
+### D57. Hexes with a flat top
+
+Marcin decided this on 2026-12-31, after the concept art. It replaces the hexes with a corner at the top and changes no game rule.
+
+- The grid is the same, only drawn turned by 30 degrees. Hex coordinates, distances, sides and saves stay as they are.
+- The six sides are now called South-east, North-east, North, North-west, South-west and South. A Grinder that nobody turned takes in from the north and gives to the south, like its picture.
+- A flow rate between two buildings one above the other stands beside the arrow (Claude).
 
 ### D58. Heat vents and crystal seams (trial)
 
@@ -692,7 +702,7 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 | Choice | Value | Where |
 |---|---|---|
-| Hex orientation | Pointy-top, so bot legs point left, right and along the diagonals | `render/src/layout.ts` |
+| Hex orientation | Flat top (D57), so bot legs point up, down and along the diagonals | `render/src/layout.ts` |
 | Map size | 3 x 3 chunks of 8 x 8 hexes, placeholder | `sim/src/world.ts` |
 | Tick rate | 10 per second, placeholder | `sim/src/tick.ts` |
 | Renderer | Canvas 2D, no PixiJS yet; enough for placeholder shapes and adds no dependency | `render/src/renderer.ts` |

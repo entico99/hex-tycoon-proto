@@ -266,7 +266,7 @@ test('the price of land by distance: 50 at the edge of the start, 1426 at 6 hexe
   expect([1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => distanceBudget(d) / 100)).toEqual([50, 50, 136, 394, 824, 1426, 2200, 3146, 4264]);
 });
 
-/** Far off, on the side where the region goes on. West and north of the start it ends 8 hexes out. */
+/** Far off, on the side where the region goes on. North-west and north of the start it ends 8 hexes out. */
 const EAST = { q: 14, r: 0 };
 
 /** Claims straight outwards whenever the bank can pay, at a steady income. Returns the minutes to reach each distance. */

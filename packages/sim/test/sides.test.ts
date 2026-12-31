@@ -28,8 +28,8 @@ test('a Grinder takes in on three sides and gives out on the three across, and r
 test('a corridor on a wrong side is refused by name, ordered or planned, and fits after a rotation', () => {
   const s = ownAll(base(['yard', WEST, { scrap: 50 }], ['smelter', HOME], ['yard', { q: 1, r: -2 }, { scrap: 50 }]));
   const order: Command = { type: 'link', from: 1, to: 2 };
-  expect(reasonFor(s, order)).toBe('The West side of Grinder (0,0) is OUT. Rotate it first');
-  expect(reasonFor(s, { ...order, staged: true })).toBe('The West side of Grinder (0,0) is OUT. Rotate it first');
+  expect(reasonFor(s, order)).toBe('The North-west side of Grinder (0,0) is OUT. Rotate it first');
+  expect(reasonFor(s, { ...order, staged: true })).toBe('The North-west side of Grinder (0,0) is OUT. Rotate it first');
   play(play(s, rotate(2, 3)), order);
   // A line of pieces needs the very side that its last piece lies at, here the one to the north-east.
   const allowed = [0, 1, 2, 3, 4, 5].filter((f) => applyCommand(turned(s, 2, f), via(3, [{ q: 1, r: -1 }], HOME)).ok);
@@ -83,7 +83,7 @@ test('a forced side never flips: it refuses the wrong way, and the others turn a
   for (const kind of ['yard', 'hub'] as const) {
     const label = kind === 'yard' ? 'Storage Yard' : 'Supply Depot';
     const start = play(base([kind, HOME], ['extractor', EAST], ['yard', NORTH_WEST, { scrap: 50 }]), side(1, 0, 'out'));
-    expect(reasonFor(start, { type: 'link', from: 2, to: 1 })).toBe(`The East side of ${label} (0,0) is forced OUT`);
+    expect(reasonFor(start, { type: 'link', from: 2, to: 1 })).toBe(`The South-east side of ${label} (0,0) is forced OUT`);
     const open = play(start, side(1, 0, null));
     play(open, { type: 'link', from: 2, to: 1 });
     play(play(open, side(1, 0, 'in')), { type: 'link', from: 2, to: 1 });
@@ -112,7 +112,7 @@ test('a side cannot be forced against a corridor that is there or ordered', () =
 });
 
 test('every way to force sides leaves a side for each corridor that was accepted', () => {
-  // All settings of six sides, with one corridor in from the east and one out to the west.
+  // All settings of six sides, with one corridor in from the south-east and one out to the north-west.
   const ways = [null, 'in', 'out'] as const;
   const s = link(link(base(['hub', HOME], ['extractor', EAST], ['smelter', WEST]), 2, 1), 1, 3);
   for (let n = 0; n < 3 ** 6; n++) {
@@ -166,12 +166,12 @@ test('all six rotations of a Grinder: the order is exactly the preview, and only
 
 test('it connects what fits and says why the rest stays open', () => {
   const s = crowd();
-  // In from the east and north, out to the west and south.
+  // In from the south-east and north, out to the north-west and south.
   const { links, skipped } = connections(s, 'smelter', HOME, 0);
   expect(links.map((l) => [l.order.from, l.order.to, l.goods])).toEqual([[1, 7, ['scrap']], [3, 7, ['scrap']], [7, 5, ['slag']], [7, 6, ['metal']]]);
   expect(skipped).toEqual([
     { neighbor: 2, reason: 'This Storage Yard is for Components' },
-    { neighbor: 4, reason: 'The West side of Grinder (0,0) is OUT. Rotate it first' },
+    { neighbor: 4, reason: 'The North-west side of Grinder (0,0) is OUT. Rotate it first' },
   ]);
 });
 
@@ -206,7 +206,7 @@ test('a new yard does not take two kinds of goods', () => {
 test('a forced side is respected', () => {
   const s = play(base(['yard', EAST, { scrap: 100 }]), side(1, 3, 'in'));
   expect(connections(s, 'smelter', HOME)).toMatchObject({
-    links: [], skipped: [{ neighbor: 1, reason: 'The West side of Storage Yard (1,0) is forced IN' }],
+    links: [], skipped: [{ neighbor: 1, reason: 'The North-west side of Storage Yard (1,0) is forced IN' }],
   });
 });
 

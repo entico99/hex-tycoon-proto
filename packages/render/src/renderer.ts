@@ -45,7 +45,6 @@ export interface Theme {
   readonly structure: string;
   readonly structureOutline: string;
   /** The ground that a picture of a building stands on. */
-  readonly plate: string;
   readonly corridor: Readonly<Record<CorridorStatus, string>>;
   /** Overhead wires and rings of a grid that makes power, of one that does not, and of one that makes too little. */
   readonly power: string;
@@ -82,7 +81,6 @@ export const DEFAULT_THEME: Theme = {
   selection: '#ffffff',
   structure: '#c9d2c8',
   structureOutline: '#171c1e',
-  plate: '#4d5654',
   corridor: { idle: '#87918b', flowing: '#8fd694', limited: '#f2b84b', blocked: '#ef7d6b', filtered: '#a493c9' },
   power: '#f3e27a',
   powerOff: '#87918b',
@@ -168,6 +166,8 @@ const CUT_BADGE = '×';
 
 /** Below this zoom the map is an overview of flows. Above it, structures and bot get detail. */
 export const DETAIL_ZOOM = 0.7;
+/** From this zoom on, names, numbers and badges stay as large as they are, so that they do not cover the art. */
+const MARK_ZOOM = 3;
 /** Parts of pictures and the light on corridors move only from this zoom on. */
 export const MOTION_ZOOM = 1;
 /** Nothing moves by itself while the map does, nor right after. */
@@ -894,7 +894,7 @@ export function createRenderer(
         const id = corridor.pieces[Math.floor(corridor.pieces.length / 2)];
         const piece = current.pieces.find((p) => p.id === id)!;
         const at = pieceWay(piece.hex, piece).middle;
-        text(rate, at.x, at.y - 13, 8, theme.corridor[status]);
+        text(rate, at.x, at.y - 13 * markScale(), 8 * markScale(), theme.corridor[status]);
         continue;
       }
       const ends = portEnds(current, corridor);
@@ -903,10 +903,15 @@ export function createRenderer(
       const back = current.corridors.find((c) => c.from === to && c.to === from && c.pieces.length === 0);
       // A corridor that runs the other way is close by: each label stays on the far side of its own.
       const away = back ? middle.y - middleOf(portEnds(current, back)).y : 0;
-      // Between buildings in a row it goes below, because their badges are above.
-      const isLevel = Math.abs(ends.a.y - ends.b.y) < 1;
-      const labelStep = side.y ? side.y * 2.2 : away > 1 || (!back && isLevel) ? 12 : -13;
-      text(rate, middle.x + side.x * 2, middle.y + labelStep, 8, theme.corridor[status]);
+      const isUpright = Math.abs(ends.a.x - ends.b.x) < 1;
+      if (isUpright) {
+        // Beside the arrow, between the name of the upper building and the badge of the lower one.
+        const isLeft = side.x ? side.x < 0 : back !== undefined && middle.x < middleOf(portEnds(current, back)).x;
+        text(rate, middle.x + (isLeft ? -22 : 22) * markScale(), middle.y + 4 * markScale(), 8 * markScale(), theme.corridor[status]);
+        continue;
+      }
+      const labelStep = side.y ? side.y * 2.2 : away > 1 ? 12 : -13;
+      text(rate, middle.x + side.x * 2, middle.y + labelStep, 8 * markScale(), theme.corridor[status]);
     }
   }
 
@@ -1033,7 +1038,7 @@ export function createRenderer(
     ctx.fillText(`${percent}%`, x, y + 0.5);
   }
 
-  /** Buildings without anything on them: a picture on its plate, or a shape. */
+  /** Buildings without anything on them: a picture with its own hex, or a shape. */
   function drawBodies(current: SimState, detail: boolean) {
     for (const structure of current.structures) {
       const { hex, kind } = structure;
@@ -1043,25 +1048,18 @@ export function createRenderer(
       const picture = pictureOf(kind, artState(structure), detail);
       ctx.globalAlpha = isOn ? 1 : FADED;
       if (picture) {
-        tracePolygon(center, HEX_CORNERS, 0.92);
-        ctx.fillStyle = theme.plate;
-        ctx.strokeStyle = theme.structureOutline;
-        ctx.lineWidth = 1.5;
-        ctx.fill();
-        ctx.stroke();
+        drawSprite(picture.sprite, center, picture.look);
+        if (!moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, 0);
       }
+      // A picture fills its hex, so the colour of the lens goes over it.
       if (lens === 'blockers' && isOn) {
         tracePolygon(center, HEX_CORNERS, 0.94);
-        ctx.globalAlpha = picture ? 0.6 : 0.3;
+        ctx.globalAlpha = 0.3;
         ctx.fillStyle = theme.warning;
         ctx.fill();
         ctx.globalAlpha = 1;
       }
       if (!picture) drawStructure(kind, center, detail);
-      else {
-        drawSprite(picture.sprite, center, picture.look);
-        if (!moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, 0);
-      }
     }
     ctx.globalAlpha = 1;
   }
@@ -1118,13 +1116,17 @@ export function createRenderer(
         const shown = fixedSides(structure).map((way, i) => way ?? sides[i]!);
         drawPorts(shown, new Set(byCorridor.values()), forced, center, detail);
       }
-      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.66, 6.5);
+      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * (0.76 - 0.1 * markScale()), 6.5 * markScale());
       // What a yard stores, so that a route can be read off the map.
-      if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8);
+      if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8 * markScale());
       const share = shares.get(id);
       const speed = lens === 'throughput' ? shownSpeed(structure) : null;
-      if (speed !== null) drawSpeed(speed, center, detail);
-      else if (share !== undefined) drawShortage(share, center, detail);
+      ctx.save();
+      ctx.translate(center.x, center.y);
+      ctx.scale(markScale(), markScale());
+      if (speed !== null) drawSpeed(speed, { x: 0, y: 0 }, detail);
+      else if (share !== undefined) drawShortage(share, { x: 0, y: 0 }, detail);
+      ctx.restore();
       if (status === 'off-grid') drawBadge(BLOCKER_MARKS.unpowered, theme.structure, center, -1, detail);
       const badge = venting ? BADGES['waste-full'] : cutOff ? CUT_BADGE : BADGES[status];
       if (badge) drawBadge(badge, venting || cutOff ? theme.warning : theme.structure, center, 1, detail);
@@ -1134,13 +1136,15 @@ export function createRenderer(
 
   /** Power on the left (-1), everything else on the right (1). */
   function drawBadge(badge: string, color: string, { x, y }: Point, side: 1 | -1, detail: boolean) {
-    const at = { x: x + side * HEX_SIZE * 0.5, y: y - HEX_SIZE * 0.4 };
+    // A smaller one has room closer to the edge.
+    const out = 1.3 - 0.3 * markScale();
+    const at = { x: x + side * HEX_SIZE * 0.5 * out, y: y - HEX_SIZE * 0.4 * out };
     ctx.beginPath();
-    const scale = lens === 'blockers' && detail ? 1.4 : 1;
+    const scale = (lens === 'blockers' && detail ? 1.4 : 1) * markScale();
     ctx.arc(at.x, at.y, detail ? 7 * scale : 12, 0, 2 * Math.PI);
     ctx.fillStyle = color;
     ctx.strokeStyle = theme.structureOutline;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.5 * markScale();
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = theme.structureOutline;
@@ -1270,6 +1274,9 @@ export function createRenderer(
     drawWires(current, px);
     drawBodies(current, detail);
   }
+
+  /** The size of a mark, as a share of its size in the world. */
+  const markScale = (): number => Math.min(1, MARK_ZOOM / zoom);
 
   function drawBuildings(current: SimState, detail: boolean, px: number) {
     drawStructures(current, detail);

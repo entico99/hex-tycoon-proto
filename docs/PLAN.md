@@ -107,7 +107,7 @@ Proposed limits on a base of 400 buildings at 1920 x 1080. Every step keeps them
 
 A working assumption that Marcin has not confirmed:
 
-- Claiming a hex at distance 9 ends the slice (step 5, not built yet). The other option is 600 EU per minute for 5 minutes. West and north of the start the region ends 8 hexes out, so 34 of the 54 hexes at distance 9 exist. Step 5 has to say which way to go, or the region has to grow.
+- Claiming a hex at distance 9 ends the slice (step 5, not built yet). The other option is 600 EU per minute for 5 minutes. North-west and north of the start the region ends 8 hexes out, so 34 of the 54 hexes at distance 9 exist. Step 5 has to say which way to go, or the region has to grow.
 
 Still open, waiting for Marcin: how the game is packaged for Steam (after the slice).
 

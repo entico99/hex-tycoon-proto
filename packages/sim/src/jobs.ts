@@ -115,7 +115,7 @@ const sitesOf = (state: SimState, others: readonly Job[]) =>
 const nameOf = ({ kind }: Keeps): string => structureDef(kind).label;
 
 /** The sides in DIRECTIONS order, as the map shows them. */
-export const SIDE_NAMES = ['East', 'North-east', 'North-west', 'West', 'South-west', 'South-east'] as const;
+export const SIDE_NAMES = ['South-east', 'North-east', 'North', 'North-west', 'South-west', 'South'] as const;
 
 const WAY_NAMES: Readonly<Record<PortWay, string>> = { in: 'IN', out: 'OUT' };
 

@@ -113,14 +113,14 @@ test('a link says which channel it is for, and a pair can have one for goods and
 });
 
 test('one depot serves a whole Grinder loop: Scrap out, Components and waste back', () => {
-  // The Grinder gives out to the east. Its south-east side, right next to that, takes in.
+  // The Grinder gives out to the south-east. Its south side, right next to that, takes in.
   const start = turned(lit(unlit(['yard', NORTH, { scrap: 100 }], ['smelter', WEST], ['hub', HOME, { scrap: 100 }]), { q: -2, r: 1 }), 2, 3);
   const orders: Command[] = [
     { type: 'link', from: 2, to: 3, channel: 'solids' }, { type: 'link', from: 3, to: 2, channel: 'solids' },
     { type: 'link', from: 2, to: 3, channel: 'waste' },
   ];
   // The corridor on the side that faces the depot comes first.
-  expect(reasonFor(start, orders[1]!)).toBe('The East side of Grinder (-1,0) is OUT. Rotate it first');
+  expect(reasonFor(start, orders[1]!)).toBe('The South-east side of Grinder (-1,0) is OUT. Rotate it first');
   for (const list of [orders, [...orders].reverse()]) {
     const linked = settle(play(start, ...list));
     expect(linked.corridors).toHaveLength(3);
