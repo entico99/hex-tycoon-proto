@@ -44,7 +44,7 @@ describe('panels', () => {
   test('a find offers what it gives, and a find for later offers nothing', () => {
     const grove = tilePanel(start, { ...view, chosen: find('grove') });
     expect(grove.match(/Gather 20/g)).toHaveLength(2);
-    expect(tilePanel(start, { ...view, chosen: find('burrow') })).not.toContain('<button');
+    expect(tilePanel(start, { ...view, chosen: find('burrow') })).not.toContain('gather');
     expect(tilePanel(start, { ...view, chosen: w.SPIRE })).toContain('Resonance Spire');
     expect(tilePanel(start, { ...view, chosen: { q: 30, r: 0 } })).toBe('');
   });
@@ -160,7 +160,7 @@ test('a long building turns to the next free direction, and says how while it is
   expect([turnOf(state, long), turnOf(state, long, true)]).toMatchObject([{ facing: 5 }, { facing: 1 }]);
   const lab: w.Building = { ...kiln, id: 2, kind: 'lab', recipe: null, hex: { q: 0, r: 1 } };
   expect(turnOf({ ...state, buildings: [long, lab] }, long)).toMatchObject({ facing: 4 });
-  expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('↻ Right');
+  expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('↻ R');
   expect(menuPanel(state, { ...view, menu: long.hex })).toContain('Turn');
   expect(buildPanel(state, { ...view, placing: 'kiln' })).toContain('↻ R');
 });
@@ -235,4 +235,10 @@ describe('two Rockies', () => {
     expect(menuPanel(busy, { ...view, menu: site })).toContain('Help to build');
     expect(menuPanel(busy, { ...view, menu: { q: 2, r: 0 } })).toContain('Order Rocky 2');
   });
+});
+
+test('the panel of a tile gives way to the menu, and to what is placed or drawn', () => {
+  const chosen = find('grove');
+  expect(tilePanel(start, { ...view, chosen })).toContain('Peat');
+  for (const more of [{ menu: chosen }, { placing: 'lab' as const }, { route: { line: 1, ways: [], bent: null } }]) expect(tilePanel(start, { ...view, chosen, ...more })).toBe('');
 });

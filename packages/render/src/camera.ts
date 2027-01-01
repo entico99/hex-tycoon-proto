@@ -24,6 +24,11 @@ export const screenToWorld = (camera: Camera, view: Size, p: Point): Point => ({
   y: camera.y + (p.y - view.height / 2) / camera.zoom,
 });
 
+export const worldToScreen = (camera: Camera, view: Size, p: Point): Point => ({
+  x: (p.x - camera.x) * camera.zoom + view.width / 2,
+  y: (p.y - camera.y) * camera.zoom + view.height / 2,
+});
+
 /** Moves the view by a screen-space drag. */
 export const pan = (camera: Camera, dx: number, dy: number): Camera => ({
   ...camera,

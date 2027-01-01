@@ -1,6 +1,6 @@
 import { distance, equals, hexKey, neighbors, TILE, wasteland, type Axial } from '@hex/sim';
 import type { CarrierArt, RobotArt } from './art.ts';
-import { HOME, pan, screenToWorld, zoomAt, type Camera } from './camera.ts';
+import { HOME, pan, screenToWorld, worldToScreen, zoomAt, type Camera } from './camera.ts';
 import { attachCameraInput } from './input.ts';
 import { EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point } from './layout.ts';
 import { createMiteLayer, MITE_FIELDS } from './mite-layer.ts';
@@ -91,6 +91,8 @@ interface Hooks {
   onGrab(hex: Axial): boolean;
   onDrag(hex: Axial, at: Point): void;
   onDrop(): void;
+  /** The map moved or zoomed, or the window has another size. */
+  onMove(): void;
 }
 
 /** How much of the present job is done, from 0 to 1. Null while Rocky walks or has nothing to do. */
@@ -197,13 +199,17 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     }
     invalidate();
   };
-  addEventListener('resize', resize);
+  addEventListener('resize', () => {
+    resize();
+    hooks.onMove();
+  });
 
   const moveCamera = (next: Camera) => {
     // Some of the land always stays in view.
     const limit = HEX_SIZE * 12;
     camera = { ...next, x: Math.max(-limit, Math.min(limit, next.x)), y: Math.max(-limit, Math.min(limit, next.y)) };
     invalidate();
+    hooks.onMove();
   };
   const hexAt = (point: Point) => worldToHex(screenToWorld(camera, view, point));
   attachCameraInput(root, {
@@ -826,5 +832,12 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     },
     panBy: (dx: number, dy: number) => moveCamera(pan(camera, dx, dy)),
     recenter,
+    /** Where tiles are on the screen now, in pixels. */
+    boxOf(hexes: readonly Axial[]): { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } {
+      const at = hexes.map((hex) => worldToScreen(camera, view, hexToWorld(hex)));
+      const [wide, high] = [HEX_SIZE * camera.zoom, (HEX_SIZE * camera.zoom * Math.sqrt(3)) / 2];
+      const [xs, ys] = [at.map((p) => p.x), at.map((p) => p.y)];
+      return { left: Math.min(...xs) - wide, right: Math.max(...xs) + wide, top: Math.min(...ys) - high, bottom: Math.max(...ys) + high };
+    },
   };
 }

@@ -56,7 +56,7 @@ body {
   transform: translateX(-50%);
 }
 
-/* What can be built on the left, the chosen tile on the right, and Rocky between them at the bottom. */
+/* What can be built on the left, and Rocky at the bottom. */
 #build {
   top: 8px;
   left: 8px;
@@ -75,16 +75,58 @@ body {
   padding: 6px;
 }
 
+/* Beside the chosen tile. Its place is a transform. */
 #tile {
+  top: 0;
+  left: 0;
+  width: 300px;
+  overflow: auto;
+  background: #14181a;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+}
+
+#tile.wide:has(.crewed) {
+  width: 550px;
+}
+
+.wide .crewed {
+  display: grid;
+  grid-template: 'head head' auto 'crew production' auto 'rest production' 1fr / minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 18px;
+}
+
+.wide .crewed .head {
+  grid-area: head;
+}
+
+.wide .crewed .crew {
+  grid-area: crew;
+}
+
+.wide .crewed .production {
+  grid-area: production;
+  align-self: start;
+}
+
+.wide .crewed .rest {
+  grid-area: rest;
+}
+
+.card .close {
+  position: absolute;
   top: 8px;
   right: 8px;
-  width: 300px;
-  max-height: calc(100vh - 16px);
-  overflow: auto;
+  padding: 2px 8px;
+}
+
+#tile .close + h2,
+#tile .head h2 {
+  margin-top: 0;
+  padding-right: 32px;
 }
 
 #rocky {
-  right: 316px;
+  right: 8px;
   bottom: 8px;
   left: 274px;
   display: grid;

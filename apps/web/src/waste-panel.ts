@@ -27,7 +27,7 @@ export interface View {
 }
 
 /** What a button does: an order to Rocky, or something on the page only. */
-export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'ask-restart' | 'restart' }
+export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'close' | 'ask-restart' | 'restart' }
   /** Turns what is being placed, by sixths of a full turn to the right. */
   | { readonly type: 'turn-ghost'; readonly by: number }
   | { readonly type: 'copy' | 'paste'; readonly building: number }
@@ -308,7 +308,7 @@ ${food(crew.food, 'peat')}${state.discoveries.includes('fluids') || crew.paste >
 }
 
 const ROCKY_ICON = `<img class="icon" src="${WASTE_ART.robots[0].sprite.src}" alt="" />`;
-const section = (title: string, body: string) => `<section class="part" aria-label="${title}"><h2>${title}</h2>${body}</section>`;
+const section = (title: string, body: string) => `<section class="part ${title.toLowerCase()}" aria-label="${title}"><h2>${title}</h2>${body}</section>`;
 
 /** Marks a good that a Stockpile beside the machine brings or takes. */
 function beside(state: w.State, building: w.Building, good: w.GoodId, isOn = true): string {
@@ -356,9 +356,9 @@ function joinPanel(state: w.State, building: w.Building): string {
 function buildingPanel(state: w.State, building: w.Building): string {
   const def = w.buildingDef(building.kind);
   const isMachine = w.recipesAt(state.seed, building.kind, building.hex).length > 0;
-  const parts = [`<h2>${def.label}</h2>${isMachine ? `<p><b>${statusText(state, building)}</b></p>` : ''}<p class="quiet">${def.about}</p>`];
-  if (isMachine) parts.push(crewSection(state, building), productionSection(state, building));
-  else for (const [good, n] of w.goodsIn(w.readyIn(building))) parts.push(`<div class="row">${icon(good)}<span class="grow">${n} ${w.goodDef(good).label}</span>${ask(state, { type: 'take', building: building.id, good }, 'Take')}</div>`);
+  const head = `<h2>${def.label}</h2>${isMachine ? `<p><b>${statusText(state, building)}</b></p>` : ''}<p class="quiet">${def.about}</p>`;
+  const parts: string[] = [];
+  if (!isMachine) for (const [good, n] of w.goodsIn(w.readyIn(building))) parts.push(`<div class="row">${icon(good)}<span class="grow">${n} ${w.goodDef(good).label}</span>${ask(state, { type: 'take', building: building.id, good }, 'Take')}</div>`);
   if (building.kind === 'stockpile') {
     const stowable = w.goodsIn(state.rocky.pack).filter(([good]) => w.stockpileRoom(building, good) > 0);
     parts.push(...stowable.map(([good, n]) => `<div class="row">${icon(good)}<span class="grow">${n} ${w.goodDef(good).label} in the pack</span>${ask(state, { type: 'stow', building: building.id, good }, 'Put in')}</div>`));
@@ -366,10 +366,13 @@ function buildingPanel(state: w.State, building: w.Building): string {
   }
   if (building.kind === 'lab') {
     for (const { id, label, unlocks, price, ms, isLater } of w.DISCOVERIES) {
+      if (state.discoveries.includes(id)) {
+        parts.push(`<p class="badge done" title="${unlocks}">✓ ${label.replace('&', '&amp;')}</p>`);
+        continue;
+      }
       const isNow = state.research?.id === id;
       parts.push(`<h2>${label}</h2><p class="quiet">${unlocks}</p>`);
-      if (state.discoveries.includes(id)) parts.push('<p>Discovered</p>');
-      else if (isNow) parts.push(bar(1 - state.research!.leftMs / ms));
+      if (isNow) parts.push(bar(1 - state.research!.leftMs / ms));
       else parts.push(`<div class="row"><span class="grow">${chips(price, w.owned(state))}</span>${isLater ? '<span class="quiet">Next version</span>' : ask(state, { type: 'research', discovery: id }, 'Research')}</div>`);
     }
   }
@@ -387,15 +390,22 @@ function buildingPanel(state: w.State, building: w.Building): string {
     const count = w.mitesOn(track);
     return `<div class="row"><span class="grow">${isSource ? 'To' : 'From'} the ${w.buildingDef(other.kind).label}<small>${count} ${count === 1 ? 'mite' : 'mites'}</small></span>${button({ type: 'choose', hex: track.hexes[0]! }, 'Show')}</div>`;
   }));
-  if (building.facing !== undefined) parts.push(`<h2>Direction</h2><p class="quiet">Goods pass the way of its arrows. A Stockpile that touches an end needs no track.</p><div class="row">${ask(state, turnOf(state, building, true), '↺ Left')}${ask(state, turnOf(state, building), '↻ Right (R)')}${ask(state, { type: 'turn', building: building.id }, 'Swap ends')}</div>`);
+  if (building.facing !== undefined) parts.push(`<h2>Direction</h2><p class="quiet">Goods pass the way of its arrows. A Stockpile that touches an end needs no track.</p><div class="row">${ask(state, turnOf(state, building, true), '↺')}${ask(state, turnOf(state, building), '↻ R')}${ask(state, { type: 'turn', building: building.id }, 'Swap ends')}</div>`);
   parts.push(`<div class="row">${ask(state, { type: 'remove', building: building.id }, 'Take down')}<span class="quiet">${building.stock.brine ? 'All but the brine comes back' : 'All goods come back'}</span></div>`);
-  return parts.join('');
+  if (!isMachine) return `${head}${parts.join('')}`;
+  // With room for it, the page puts Production beside the others.
+  return `<div class="machine${def.places ? ' crewed' : ''}"><div class="head">${head}</div>${crewSection(state, building)}${productionSection(state, building)}<div class="rest">${parts.join('')}</div></div>`;
 }
 
 const lineOf = (state: w.State, line: w.Track | w.Aqueduct): w.LineKind => (state.aqueducts.some((a) => a.id === line.id) ? 'aqueduct' : 'track');
 
-export function tilePanel(state: w.State, { chosen }: View): string {
-  if (!chosen) return '';
+/** The panel of the chosen tile, beside that tile. Only one of it and the menu is open, and none while something is placed or drawn. */
+export function tilePanel(state: w.State, view: View): string {
+  const html = view.chosen && !view.menu && !view.placing && !view.route ? aboutTile(state, view.chosen) : '';
+  return html && `${button({ type: 'close' }, '×', { title: 'Close (Esc)', css: 'close' })}${html}`;
+}
+
+function aboutTile(state: w.State, chosen: Axial): string {
   const building = w.buildingAt(state, chosen);
   if (building) return buildingPanel(state, building);
   if (w.isSpire(chosen)) return '<h2>The Resonance Spire</h2><p>It is cracked and silent. Repairing it is why Rocky was woken.</p>';
