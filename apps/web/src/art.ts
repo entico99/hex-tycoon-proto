@@ -33,6 +33,9 @@ const TRACK: Readonly<Record<ChannelShape, Sprite | null>> = {
 /** Three legs step while the other three push. */
 const mite = (good: string): CarrierArt => ({ src: vector(`mite-${good}`), frames: 4, width: 0.76, height: 0.6587 });
 
+/** Worker Mites on the test page (D71): with empty bags, and with full ones. */
+export const MITE_ART = { empty: mite('empty'), loaded: mite('clay') };
+
 /** A building where nothing moves. */
 const still = (name: string): BuildingArt => ({ tiers: [{ base: { src: vector(name), size: VECTOR_SIZE } }] });
 

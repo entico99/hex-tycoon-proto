@@ -3,6 +3,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   base: './', // relative URLs work on any web path and inside Capacitor
+  build: { rollupOptions: { input: ['index.html', 'mites.html'] } }, // the game, and the test page for mites (D71)
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',

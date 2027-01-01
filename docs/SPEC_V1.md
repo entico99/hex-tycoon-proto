@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D70 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D71 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -771,6 +771,19 @@ Marcin asked for it on 2027-01-01. Points marked (Claude) are Claude's readings,
 - **One lake always touches the first land**, with 24 hexes or more, at least 3 of them along its edge. No other lies within 6 hexes of it.
 - Lakes have no islands, keep 2 hexes apart and never reach the edge of the region, and no gated deposit lies on a shore. So no water cuts land off (Claude).
 - **From its shore the whole lake shows** (Claude). Until then only the water next to explored land did (D34), so a lake would have been a blue ring around a dark hole. Claims stay limited to the shoreline.
+
+### D71. Real mites (first test)
+
+Marcin decided on 2027-01-01 to replace the whole economy with that of a wasteland: finds such as basalt, quartz and peat, no money, no electric power in the first hour, and mites that are bred, harnessed and put to work. The design is in the document [Wasteland: the first hour](https://claude.ai/artifact/PzLf4H8LzA9MMrzXjQFdVH). This first step proves the mites alone. It changes neither the game nor its saves: `mites.ts` in `packages/sim` is used only by a test page, `mites.html`. Points marked (Claude) are Claude's readings.
+
+- **A mite is a real unit on one track.** It has a place and a load. A track is a fixed route of tiles between two hoppers, and no mite ever looks for a way.
+- **A hopper serves one mite per second.** Mites pass each other freely, so this is the limit of a track: 120 items a minute with a Fiber Saddlebag (2), 300 with a Ceramic Pannier (5). On 6 tiles one mite brings 10 a minute and five bring 50.
+- **Food sets the pace**: paste 100%, raw peat 50% (Claude), nothing 25%. Mites never die. The test page switches food by hand; nothing is eaten yet.
+- A mite takes what the hopper has, even if it could carry more, and waits at an empty one. It unloads only if there is room for all it carries (Claude).
+- Those that wait are drawn in a queue along the track. In the sim they all stand at the hopper. Each way keeps to its right (Claude).
+- All mites of a track walk equally fast, so the two lists `out` and `back` stay in order and only the first of each can be served. Breeds with other speeds will need more than that.
+- Places are whole millionths of a tile, so a save goes on exactly as it was.
+- **Mites are drawn with WebGL** (Claude), on a canvas of their own, and the rest stays Canvas 2D. Drawing 5,000 one by one took 12 to 20 ms of script in every frame, and now takes about 1.6 ms. Without WebGL they are drawn one by one.
 
 ## Rules and numbers
 

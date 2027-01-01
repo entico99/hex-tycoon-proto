@@ -38,5 +38,6 @@ export * from './orders.ts';
 export * from './connect.ts';
 export * from './route.ts';
 export * from './commands.ts';
+export * from './mites.ts';
 export * from './tick.ts';
 export * from './save.ts';

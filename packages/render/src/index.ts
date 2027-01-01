@@ -4,3 +4,4 @@ export * from './renderer.ts';
 export * from './frontier.ts';
 export * from './lens.ts';
 export * from './art.ts';
+export * from './mite-map.ts';

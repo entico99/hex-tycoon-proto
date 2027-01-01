@@ -121,6 +121,13 @@ A working assumption that Marcin has not confirmed:
 
 Still open, waiting for Marcin: how the game is packaged for Steam (after the slice).
 
+## List 1: Wasteland, the first hour
+
+Marcin locked the design on 2027-01-01. It replaces the economy of the slice above. The design is in [Wasteland: the first hour](https://claude.ai/artifact/PzLf4H8LzA9MMrzXjQFdVH).
+
+- [ ] Real mites on a track between two hoppers, alone on a test page (D71), and Marcin has tried it
+- The steps after that are planned once the mites are proven.
+
 ## List 2: Parking Lot (no code)
 
 - Phones and tablets: touch layout, phone checks and Capacitor builds. `apps/mobile` stays as it is, and nothing new is built for it
