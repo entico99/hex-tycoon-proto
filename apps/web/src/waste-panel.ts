@@ -69,7 +69,7 @@ export function goalOf(state: w.State): Goal {
     if (state.tracks.length === 0) return { title: 'Lay a Stone Track', text: 'Click the Rig, then the Kiln. Mites load at the first and unload at the last. Every tile takes a Basalt Block, and the hoppers in the two walls take bricks.', needs: w.trackCost(1), build: 'track' };
     if (!state.tracks.some((t) => w.mitesOn(t) > 0)) return { title: 'Put a Worker Mite on the track', text: 'Make one in the Loom. Then click the track.', needs: { worker: 1 } };
   }
-  if (state.badges.length < w.BADGES.length) return { title: 'Let the mites do the work', text: 'They walk faster with Peat. They take it from the building at either end, or Rocky brings it. The Kiln needs Peat too, which can come on a second track.' };
+  if (state.badges.length < w.BADGES.length) return { title: 'Let the mites do the work', text: state.badges.includes('clay') && state.badges.includes('four') ? 'Every 2 bricks take a Peat as well as Clay, so keep the Kiln supplied. A track from the Kiln to a Stockpile keeps it from filling up.' : 'They walk faster with Peat. They take it from a Stockpile at either end, or Rocky brings it.' };
   const fluids = w.discoveryDef('fluids');
   if (w.goodsIn(w.lacks(w.owned(state), fluids.price)).length > 0) return { title: `Save up for ${fluids.label}`, text: 'The Kiln boils Resin into Resin Sealant.', needs: fluids.price };
   return { title: 'You made it!', text: `This would pay for ${fluids.label}. Brine, paste and breeding come with the next version.`, needs: fluids.price };
@@ -129,25 +129,50 @@ ${held ? `<div class="row"><span class="grow">${state.rocky.pack[held]} ${w.good
 <h2>Game</h2><div class="row">${isRestarting ? `<span class="grow">Lose this game?</span>${button({ type: 'restart' }, 'Start over')}` : button({ type: 'ask-restart' }, 'New game')}</div>`;
 }
 
-const STATUS: Readonly<Record<w.MachineStatus, string>> = { working: 'Working', 'needs-goods': 'Waits for goods', full: 'Full: take something out' };
+const named = (goods: readonly w.GoodId[]) => goods.map((id) => w.goodDef(id).label).join(' and ');
+/** What a machine is full of when it cannot go on. */
+const madeBy = (building: w.Building) => named(w.goodsIn(w.recipeDef(building.recipe!)!.gives).map(([id]) => id));
+
+function statusText(building: w.Building): string {
+  const status = w.statusOf(building);
+  return status === 'working' ? 'Working' : status === 'full' ? `Full of ${madeBy(building)}: take some out` : `Stopped: it needs ${named(w.missingIn(building))}`;
+}
+
+/** Why the mites of a track wait with nothing to do, or nothing if they walk. */
+export function waitText(state: w.State, track: w.Track): string | undefined {
+  const [from, to] = [track.from, track.to].map((end) => state.buildings.find((b) => b.id === end.building)!) as [w.Building, w.Building];
+  const [source, goal] = [w.buildingDef(from.kind).label, w.buildingDef(to.kind).label];
+  const end = track.hexes.length * TILE;
+  const [full, empty] = [track.out[0], track.back[0]];
+  const isStuck = full?.good && full.at >= end && track.to.waitMs === 0;
+  if (!isStuck && !(empty && empty.at >= end && track.from.waitMs === 0)) return undefined;
+  const ready = w.goodsIn(w.readyIn(from)).map(([id]) => id);
+  const carried = isStuck ? [full.good!] : ready.filter((id) => to.kind === 'stockpile' || to.recipe && (w.recipeDef(to.recipe)!.needs[id] || (id === 'peat' && w.recipeDef(to.recipe)!.isFuelled)));
+  if (carried.length === 0) {
+    if (ready.length > 0) return `Mites wait: the ${goal} does not use ${named(ready)} for what it makes now`;
+    return `Mites wait: nothing lies ready at the ${source}${w.statusOf(from) === 'needs-goods' ? `, because it needs ${named(w.missingIn(from))}` : ''}`;
+  }
+  if (carried.some((id) => w.roomIn(to, id) > 0) && !isStuck) return undefined; // the next one is about to load
+  const status = w.statusOf(to);
+  if (status === 'needs-goods') return `Mites wait: the ${goal} has enough ${named(carried)}, but it needs ${named(w.missingIn(to))}`;
+  if (status === 'full') return `Mites wait: the ${goal} is full of ${madeBy(to)}. Take some out, or lay a track from it to a Stockpile`;
+  return status === 'working' ? `Mites wait: the ${goal} has enough ${named(carried)} for now` : `Mites wait: the ${goal} has no room for ${named(carried)}`;
+}
 
 /** A track, its mites and what they eat. */
 function trackPanel(state: w.State, track: w.Track): string {
   const { id, hexes, food } = track;
   const count = w.mitesOn(track);
-  const first = track.out[0];
-  const isStuck = first?.good && first.at >= hexes.length * TILE && track.to.waitMs === 0;
   const perMinute = Math.round(w.flowOf(track));
   const [from, to] = [track.from, track.to].map((end) => state.buildings.find((b) => b.id === end.building)!);
   const [source, goal] = [w.buildingDef(from!.kind).label, w.buildingDef(to!.kind).label];
-  const waits = track.back[0];
-  const isIdle = !isStuck && waits && waits.at >= hexes.length * TILE && track.from.waitMs === 0;
+  const waits = waitText(state, track);
   const canTurn = w.cargoBetween(state, to!.hex, from!.hex).length > 0;
   return `<h2>Stone Track</h2><p class="quiet">Mites load at the <b>${source}</b> and unload at the <b>${goal}</b>, the way of the arrows.</p>
 ${canTurn ? `<div class="row"><span class="grow">${hexes.length} ${hexes.length === 1 ? 'tile' : 'tiles'}</span>${ask(state, { type: 'reverse', track: id }, 'Reverse')}</div>` : ''}
 <div class="row">${icon('worker')}<span class="grow">${count} Worker ${count === 1 ? 'Mite' : 'Mites'}<small>${count > 0 ? `carry up to ${perMinute} a minute` : 'Rocky brings them from the Loom'}</small></span>${ask(state, { type: 'recall', track: id, amount: 1 }, '−1')}${ask(state, { type: 'assign', track: id, amount: 1 }, '+1')}${ask(state, { type: 'assign', track: id, amount: 5 }, '+5')}</div>
 <div class="row">${icon('peat')}<span class="grow">${food} Peat to eat<small>${w.percentOf(track) > w.HUNGRY_PERCENT ? 'Fed: half speed' : 'Hungry: a quarter of full speed'}</small></span>${ask(state, { type: 'feed', track: id, amount: 5 }, '+5')}</div>
-${isStuck ? `<p><b>The ${goal} has no room for ${w.goodDef(first.good!).label}</b></p>` : isIdle ? `<p><b>The ${source} has nothing ready that the ${goal} has room for</b></p>` : ''}
+${waits ? `<p><b>${waits}</b></p>` : ''}
 <div class="row">${ask(state, { type: 'lift', track: id }, 'Take up')}<span class="quiet">Blocks, bricks and mites come back</span></div>`;
 }
 
@@ -161,7 +186,7 @@ function buildingPanel(state: w.State, building: w.Building): string {
     if (made.length > 1) parts.push(`<div class="row">${made.map((r) => button({ type: 'recipe', building: building.id, recipe: r.id }, w.goodDef(w.goodsIn(r.gives)[0]![0]).label, { isOn: r === recipe })).join('')}</div>`);
     const uses = w.goodsIn(recipe.isFuelled ? { peat: 1 } : recipe.needs);
     const makes = `${w.inWords(recipe.gives)} in ${recipe.ms / 1000} s`;
-    parts.push(`<p>${uses.length === 0 || recipe.isFuelled ? makes : `${w.inWords(recipe.needs)} become ${makes}`}.${recipe.isFuelled ? ` One Peat lasts for ${w.FUEL_ROUNDS}.` : ''}</p><p><b>${STATUS[w.statusOf(building)!]}</b></p>${bar(building.workedMs / recipe.ms)}`);
+    parts.push(`<p>${uses.length === 0 || recipe.isFuelled ? makes : `${w.inWords(recipe.needs)} become ${makes}`}.${recipe.isFuelled ? ` One Peat lasts for ${w.FUEL_ROUNDS}.` : ''}</p><p><b>${statusText(building)}</b></p>${bar(building.workedMs / recipe.ms)}`);
     if (uses.length > 0) parts.push(`<div class="row"><span class="grow">${uses.map(([id]) => `<span class="chip" title="${w.goodDef(id).label}">${icon(id)}${building.stock[id] ?? 0}</span>`).join(' ')}</span>${ask(state, { type: 'fill', building: building.id }, 'Fill up')}</div>`);
   }
   for (const [good, n] of w.goodsIn(ready)) parts.push(`<div class="row">${icon(good)}<span class="grow">${n} ${w.goodDef(good).label}</span>${ask(state, { type: 'take', building: building.id, good }, 'Take')}</div>`);

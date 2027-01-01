@@ -810,7 +810,7 @@ Discovery 2 of the locked table: 15 Ceramic Bricks and 10 Fiber Cord unlock the 
 - **Hoppers are in the walls** (D74), not on tiles of their own.
 - **Stone Track** costs 1 Basalt Block and 2 seconds for each tile. It turns by 60 degrees at most, needs bare ground, and finds its own way between two buildings. The player can add points that it has to pass.
 - **Mites** carry 2, and walk and queue as in D71. A mite takes only what the far end has room for, with all that is on its way there. Of several goods it takes the one that the far end needs for the most rounds, so one track can bring a Kiln both Clay and Peat (Claude).
-- **Food**: a track has a larder of 20 Peat. One Peat feeds one mite for 2 minutes (Claude). Mites take it from the building at either end when the larder is empty, or Rocky brings it. Fed with Peat they walk at 50%, and hungry at 25%.
+- **Food**: a track has a larder of 20 Peat. One Peat feeds one mite for 2 minutes (Claude). Mites take it from what lies ready at either end when the larder is empty, or Rocky brings it. Fed with Peat they walk at 50%, and hungry at 25%.
 - **Three badges** block nothing: the first Clay that mites bring to a Kiln, 4 mites on tracks, and 50 bricks in Stockpiles.
 - A game from D72 goes on.
 
@@ -824,7 +824,8 @@ Marcin, after seeing the hoppers of D73: a hopper takes a whole tile, which is t
 - **It turns by itself** if goods can only go the other way, for example from a Kiln to a clay Rig. A pair between which nothing could ever be carried is refused. What counts is all that a machine could make or use on its tile, not what it is set to just now.
 - **Reverse** turns a track at once where both ways carry something. Mites turn on the spot, and what they carried goes back to where it came from (Claude).
 - **Which goods**: of all that the first building has ready and the last has room for, a mite takes what is there for the fewest rounds (Claude).
-- **Peat** to eat comes from the building at either end, also from what a machine keeps to burn (Claude). The Peat for a Kiln comes on a second track or by hand.
+- **Peat** to eat comes from what lies ready at either end, such as a Stockpile of Peat, or Rocky brings it. Mites never take what a machine needs to go on, and eat nothing while they wait (Claude, after Marcin's mites had stopped without a reason in sight). The Peat for a Kiln comes on a second track or by hand.
+- **What waits says why** (Claude): a stopped machine shows the good that it needs, with a red ring, or that it is full of, with an orange one. The panel of a track says what its mites wait for.
 - Games saved with hoppers go on: where a hopper stood is track now, up to a building beside it. A track without one goes back into the pack.
 
 ## Rules and numbers

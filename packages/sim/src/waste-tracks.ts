@@ -104,7 +104,8 @@ export function putMites(track: Track, count: number): Track {
 export function runTrack(track: Track, dt: number, docks: Docks): Track {
   const end = track.hexes.length * TILE;
   let { food, fedMs } = track;
-  const count = mitesOn(track);
+  // Those that wait eat nothing.
+  const count = [...track.out, ...track.back].filter((m) => m.at < end).length;
   if (count > 0 && fedMs <= 0 && food > 0) {
     food--;
     fedMs += PEAT_MS;

@@ -552,12 +552,20 @@ function runRocky(state: State, dt: number): State {
 
 export type MachineStatus = 'working' | 'needs-goods' | 'full';
 
+/** What a machine waits for before its next round, fuel included. */
+export function missingIn({ recipe: id, stock, heat }: Building): readonly GoodId[] {
+  const recipe = id && recipeDef(id);
+  if (!recipe) return [];
+  const missing = goodsIn(lacks(stock, recipe.needs)).map(([good]) => good);
+  return recipe.isFuelled && heat === 0 && !stock.peat ? [...missing, 'peat'] : missing;
+}
+
 /** What a machine does now, or null for a building that is none. */
 export function statusOf(building: Building): MachineStatus | null {
   const recipe = building.recipe && recipeDef(building.recipe);
   if (!recipe) return null;
   if (building.workedMs > 0) return 'working';
-  if (goodsIn(lacks(building.stock, recipe.needs)).length > 0 || (recipe.isFuelled && building.heat === 0 && !building.stock.peat)) return 'needs-goods';
+  if (missingIn(building).length > 0) return 'needs-goods';
   return goodsIn(recipe.gives).every(([id, n]) => (building.stock[id] ?? 0) + n <= MACHINE_ROOM) ? 'working' : 'full';
 }
 
@@ -598,9 +606,9 @@ function runTracks(before: State, dt: number): State {
   let state = before;
   for (const { id } of before.tracks) {
     let track = trackOf(state, id)!;
-    // Mites eat Peat from the building at either end, also what a machine keeps to burn.
+    // Mites eat Peat that lies ready at either end, but never what a machine needs to go on.
     const ends = [buildingOf(state, track.from.building)!, buildingOf(state, track.to.building)!];
-    const peat = mitesOn(track) > 0 && track.food === 0 && ends.find((b) => b.stock.peat);
+    const peat = mitesOn(track) > 0 && track.food === 0 && ends.find((b) => readyIn(b).peat);
     if (peat) {
       state = withBuilding(state, { ...peat, stock: plus(peat.stock, { peat: 1 }, -1) });
       track = { ...track, food: 1 };

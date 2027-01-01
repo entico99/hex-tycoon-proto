@@ -368,12 +368,20 @@ describe('tracks', () => {
     expect(end.tracks.flatMap((t) => t.out)).toEqual([]); // all wait empty until the Kiln has room
   });
 
-  test('mites eat Peat, take it from the building at either end, and crawl without it', () => {
+  test('mites eat Peat, take what lies ready at either end, and crawl without it', () => {
     const fed = withMites(line({ stock: { clay: 200 } }, {}), 4, 1);
-    expect([w.percentOf(fed.tracks[0]!), w.percentOf(run(fed, 31_000).tracks[0]!)]).toEqual([50, 25]);
-    const kiln = run(withMites(line({ stock: { clay: 200 } }, { kind: 'kiln', recipe: 'sealant', stock: { peat: 5 } }), 4), 61_000);
-    expect(w.percentOf(kiln.tracks[0]!)).toBe(50);
-    expect(stockOf(kiln, 4).peat).toBe(1);
+    expect([w.percentOf(fed.tracks[0]!), w.percentOf(run(fed, 40_000).tracks[0]!)]).toEqual([50, 25]);
+    const pile = run(withMites(line({ kind: 'harvester', recipe: 'tap', stock: { resin: 40 } }, { stock: { peat: 50 } }), 4), 60_000);
+    expect(stockOf(pile, 4).peat).toBe(49); // they wait, because a pile of Peat has no room for Resin
+  });
+
+  test('mites never eat the Peat that a machine needs, and nothing while they wait', () => {
+    const kiln = run(withMites(line({ stock: { clay: 200 } }, { kind: 'kiln', recipe: 'brick', stock: { peat: 3 } }), 4, 20), 600_000);
+    expect(stockOf(kiln, 4)).toEqual({ clay: 20, brick: 6 });
+    expect([w.statusOf(kiln.buildings[1]!), w.missingIn(kiln.buildings[1]!)]).toEqual(['needs-goods', ['peat']]);
+    expect(run(kiln, 300_000).tracks).toEqual(kiln.tracks);
+    const again = run({ ...kiln, buildings: kiln.buildings.map((b) => (b.id === 4 ? { ...b, stock: { ...b.stock, peat: 5 } } : b)) }, 60_000);
+    expect(stockOf(again, 4).brick).toBe(16);
   });
 
   test('a game with hoppers on tiles goes on: they become track', () => {

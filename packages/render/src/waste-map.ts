@@ -24,12 +24,14 @@ const DOCK = { width: 36, depth: 13 };
 /** Milliseconds for the shuttle of a loom to go there and back. */
 const SLIDE_MS = 1400;
 const PICTURE_SIZE = 250 / 116;
+/** Of the mark on a machine that waits, in world units. */
+const MARK_SIZE = 13;
 const DOWN = Math.PI / 2;
 
 const COLORS = {
   fog: '#0c0e0f', fogLine: '#151a1c', land: '#2a2b28', landLight: '#2f302c', line: '#3a3b36', border: '#7d735c',
   brine: '#1f5256', brineDeep: '#1a464b', shore: '#79b3a5', good: '#8ccf9a', bad: '#e0654f', chosen: '#ffffff', ring: '#f0a040', ringBack: 'rgb(0 0 0 / 0.55)',
-  stone: '#565b57', stoneEdge: '#1c1f1e', arrow: 'rgb(226 205 160 / 0.5)', dock: '#3f484c', dockRim: '#7c8990', dockHole: '#0f1213',
+  stone: '#565b57', stoneEdge: '#1c1f1e', arrow: 'rgb(226 205 160 / 0.5)', dock: '#3f484c', dockRim: '#7c8990', dockHole: '#0f1213', mark: 'rgb(12 14 15 / 0.88)',
   scorched: '#1b1513', lava: ['#7a2413', '#d9501c', '#ffb347'],
 };
 const FIND_GROUND: Readonly<Partial<Record<wasteland.FindKind, string>>> = { basalt: '#25292b', quartz: '#2e3133', grove: '#2b2a1e', burrow: '#2f2822', rift: '#241e1b' };
@@ -66,6 +68,13 @@ export function progressOf({ rocky, jobs }: wasteland.State): number | null {
   const job = jobs[0];
   if (!job || rocky.workMs === 0 && job.done === 0) return null;
   return (job.done + Math.min(1, rocky.workMs / wasteland.jobMs(job))) / ('count' in job ? job.count : 1);
+}
+
+/** The good that holds a machine up: one that is missing, or one that it is full of. */
+function waitOf(building: wasteland.Building): { readonly good: wasteland.GoodId; readonly isFull: boolean } | null {
+  const status = wasteland.statusOf(building);
+  if (status === 'needs-goods') return { good: wasteland.missingIn(building)[0]!, isFull: false };
+  return status === 'full' ? { good: wasteland.goodsIn(wasteland.recipeDef(building.recipe!)!.gives)[0]![0], isFull: true } : null;
 }
 
 /** A number for each tile that looks random and never changes. For looks only. */
@@ -337,6 +346,20 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       const { part } = art.buildings[building.kind];
       if (part && wasteland.statusOf(building) !== 'working') picture(ctx, part, hexToWorld(building.hex), PICTURE_SIZE);
     }
+    // What a machine waits for, or what it is full of.
+    for (const building of state.buildings) {
+      const waits = waitOf(building);
+      if (!waits) continue;
+      const at = hexToWorld(building.hex);
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, MARK_SIZE, 0, 2 * Math.PI);
+      ctx.fillStyle = COLORS.mark;
+      ctx.fill();
+      ctx.strokeStyle = waits.isFull ? COLORS.ring : COLORS.bad;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      picture(ctx, art.goods[waits.good], at, (MARK_SIZE * 1.7) / HEX_SIZE);
+    }
     const share = progressOf(state);
     state.jobs.forEach((job, i) => {
       if (job.type === 'track') {
@@ -462,6 +485,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       } else if (!equals(old.rocky.hex, next.rocky.hex)) walker = passes(walker, hexToWorld(next.rocky.hex));
       const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : ''}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()}`;
       if (old && looks(old) !== looks(next)) isStillStale = true;
+      const waits = (s: wasteland.State) => JSON.stringify(s.buildings.map(waitOf));
+      if (old && old.buildings !== next.buildings && waits(old) !== waits(next)) isMovingStale = true;
     },
     mark(next: WasteMarks) {
       if (JSON.stringify(marks) !== JSON.stringify(next)) isMovingStale = true;
