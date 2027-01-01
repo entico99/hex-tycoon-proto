@@ -8,7 +8,7 @@ export type ArtState = (typeof ART_STATES)[number];
 export interface Motion {
   readonly src: string;
   readonly frames: number;
-  /** Game ticks that each frame shows. A throttled building takes longer. */
+  /** Game ticks that each frame shows at full speed. */
   readonly ticks: number;
   /** Where it goes on the picture: left, top, width and height, as shares of its side. */
   readonly box: readonly [number, number, number, number];
@@ -108,9 +108,6 @@ export function artState(structure: Structure): ArtState {
   return speed > 0 || !structureDef(kind).recipe ? 'working' : 'paused';
 }
 
-/** Whether the machine turns. Waste can back up while it still runs. */
-export const isMoving = ({ status, speed }: Structure): boolean => speed > 0 && status !== 'packed' && status !== 'off-grid';
-
 /** The picture of a building, and whether it still has to be toned for its state. */
 export function spriteOf(art: BuildingArt | null, tier: number, state: ArtState): { readonly sprite: Sprite; readonly isOwn: boolean } | undefined {
   const pictures = art?.tiers[Math.min(tier, art.tiers.length - 1)];
@@ -118,10 +115,3 @@ export function spriteOf(art: BuildingArt | null, tier: number, state: ArtState)
   const own = pictures.states?.[state];
   return { sprite: own ?? pictures.base, isOwn: own !== undefined };
 }
-
-/** How much longer each frame shows on a throttled building. */
-const THROTTLED_TICKS = 3;
-
-/** The frame to show at a game tick. The clock of the game drives it, so it stands still when the game does. */
-export const frameAt = ({ frames, ticks }: Motion, tick: number, state: ArtState): number =>
-  Math.floor(tick / (ticks * (state === 'throttled' ? THROTTLED_TICKS : 1))) % frames;
