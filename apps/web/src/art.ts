@@ -1,16 +1,15 @@
-import type { ArtManifest, CarrierArt, ChannelShape, Sprite } from '@hex/render';
-import type { ResourceId, StructureKind } from '@hex/sim';
+import type { ArtManifest, BuildingArt, CarrierArt, ChannelShape, Motion, Sprite } from '@hex/render';
+import { RESOURCES, STRUCTURES, type ResourceId, type StructureKind } from '@hex/sim';
 
 /**
  * Which file shows what. To add a picture, put an SVG, WebP or PNG with a transparent background in
  * `public/art/` and name it here instead of a null. Everything that is null is drawn as a shape.
- * An SVG needs a width and a height, and no ports or arrows. Others should have about 1024 pixels for
+ * An SVG needs a width and a height, rails to the walls with ports, and no arrows. Others should have about 1024 pixels for
  * each side: at the closest zoom the edge of a hex is 200 pixels long, and twice that on a screen with
  * double density.
  * A vector picture is only the machine, so that the tile of the map shows around it.
  */
 
-const file = (name: string): string => `art/${name}.webp`;
 const vector = (name: string): string => `art/${name}.svg`;
 
 /**
@@ -19,56 +18,68 @@ const vector = (name: string): string => `art/${name}.svg`;
  */
 const VECTOR_SIZE = (0.97 * 250) / 116;
 
-/** The hex of a track is exactly a hex of the map, so that rails meet. */
-const TRACK_SIZE = 2;
+/** A track goes from wall to wall and a little over them, on to the belts of buildings. */
+const TRACK_SIZE = 250 / 116;
 
-/** Tracks for Cargo Mites (D64). All tiers share them until one has pictures of its own. */
+/** Belts for Cargo Mites (D64), as wide as those that buildings bring, so that both make one line. All tiers share them until one has pictures of its own. */
 const TRACK: Readonly<Record<ChannelShape, Sprite | null>> = {
-  straight: { src: file('track'), size: TRACK_SIZE },
-  bend: { src: file('track-bend'), size: TRACK_SIZE },
+  straight: { src: vector('track'), size: TRACK_SIZE },
+  bend: { src: vector('track-bend'), size: TRACK_SIZE },
   // Not in the game yet: connectors with several ways in or out come with later research.
   'junction-y': null, 'junction-fan': null, 'junction-left': null, 'junction-right': null,
   'junction-4-fan': null, 'junction-4-skew': null, 'junction-4-cross': null,
 };
 
-/** Made from the sheet of Cargo Mites. Its four stances are nearly alike, so the legs were moved for each frame. */
-const mite = (good: string): CarrierArt => ({ src: file(`mite-${good}`), frames: 4, width: 0.96, height: 0.672 });
+/** Three legs step while the other three push. */
+const mite = (good: string): CarrierArt => ({ src: vector(`mite-${good}`), frames: 4, width: 0.76, height: 0.6587 });
+
+/** A building where nothing moves. */
+const still = (name: string): BuildingArt => ({ tiers: [{ base: { src: vector(name), size: VECTOR_SIZE } }] });
+
+/** A building with a part that moves, in a file of its own. The box is where it goes, in units of the drawing. */
+const running = (name: string, frames: number, ticks: number, [left, top, width, height]: Motion['box']): BuildingArt => ({
+  tiers: [{
+    base: {
+      src: vector(name), size: VECTOR_SIZE,
+      motion: { src: vector(`${name}-part`), frames, ticks, box: [left / 250, top / 250, width / 250, height / 250] },
+    },
+  }],
+});
+
+/** It digs in Scrap and in Basalt Rock. */
+const EXTRACTOR = running('extractor', 8, 2, [56, 29.2, 138, 138]);
 
 export const ART: ArtManifest = {
   buildings: {
-    extractor: {
-      tiers: [{
-        base: {
-          src: vector('extractor'), size: VECTOR_SIZE,
-          motion: { src: vector('extractor-arm'), frames: 8, ticks: 2, box: [90 / 250, 10 / 250, 80 / 250, 105 / 250] },
-        },
-        // A state gets a picture of its own like this: states: { no_power: { src: vector('extractor-no-power'), size: VECTOR_SIZE } }
-      }],
-    },
-    smelter: {
-      tiers: [{
-        base: {
-          src: vector('grinder'), size: VECTOR_SIZE,
-          motion: { src: vector('grinder-rollers'), frames: 6, ticks: 1, box: [95 / 250, 95 / 250, 60 / 250, 60 / 250] },
-        },
-      }],
-    },
+    // A state gets a picture of its own like this: { tiers: [{ base, states: { no_power: { src: vector('extractor-no-power'), size: VECTOR_SIZE } } }] }
+    extractor: EXTRACTOR,
+    basalt: EXTRACTOR,
+    smelter: running('grinder', 6, 1, [74.3, 92.5, 101.4, 65]),
     clamp: {
       tiers: [{
         base: {
           src: vector('clamp'), size: VECTOR_SIZE,
-          motion: { src: vector('clamp-core'), frames: 6, ticks: 3, box: [110 / 250, 110 / 250, 30 / 250, 30 / 250] },
+          motion: { src: vector('clamp-core'), frames: 6, ticks: 3, box: [105.5 / 250, 105.5 / 250, 39 / 250, 39 / 250] },
         },
       }],
     },
-    depot: { tiers: [{ base: { src: vector('depot'), size: VECTOR_SIZE } }] },
-    yard: null, hub: null, processor: null, focus: null, pylon: null,
-    pump: null, recycler: null, wetland: null, studio: null, basalt: null, junction: null,
+    depot: still('depot'),
+    yard: still('yard'), hub: still('hub'), pylon: still('pylon'), junction: still('junction'),
+    processor: running('processor', 8, 2, [89.9, 89.9, 70.2, 70.2]),
+    pump: running('pump', 6, 1, [88.6, 88.6, 72.8, 72.8]),
+    recycler: running('recycler', 6, 1, [69.1, 89.9, 83.2, 70.2]),
+    wetland: running('wetland', 6, 4, [92.5, 99, 72.8, 54.6]),
+    studio: running('studio', 8, 2, [86, 86, 61.1, 61.1]),
+    focus: running('focus', 6, 3, [91.2, 91.2, 67.6, 67.6]),
   },
   channels: [TRACK, TRACK, TRACK], // Haul, Belt, Trunk
   carriers: { scrap: mite('scrap'), metal: mite('metal'), slag: mite('slag'), water: null },
-  robots: [null, null, null], // for 1, 2 and 3 hexes. The game has only the first so far.
+  // For 1, 2 and 3 hexes. The game has only the first so far.
+  robots: [{ hexes: 1, sprite: { src: vector('robot'), size: 1.9 }, walk: { src: vector('robot-walk'), frames: 8, stride: 0.75 } }, null, null],
 };
+
+/** Buildings whose files have another name than their id. */
+const THUMB_NAMES: Readonly<Partial<Record<StructureKind, string>>> = { smelter: 'grinder', basalt: 'extractor' };
 
 /** Small square pictures for buttons and slots. */
 export const THUMBS: {
@@ -76,10 +87,7 @@ export const THUMBS: {
   readonly goods: Readonly<Partial<Record<ResourceId, string>>>;
   readonly robot: string | null;
 } = {
-  buildings: {
-    extractor: vector('extractor-thumb'), smelter: vector('grinder-thumb'),
-    clamp: vector('clamp-thumb'), depot: vector('depot-thumb'),
-  },
-  goods: { scrap: file('scrap-thumb'), metal: file('metal-thumb'), slag: file('slag-thumb') },
-  robot: null,
+  buildings: Object.fromEntries(STRUCTURES.map(({ id }) => [id, vector(`${THUMB_NAMES[id] ?? id}-thumb`)])),
+  goods: Object.fromEntries(RESOURCES.map(({ id }) => [id, vector(`${id}-thumb`)])),
+  robot: vector('robot-thumb'),
 };

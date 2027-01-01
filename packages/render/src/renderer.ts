@@ -1,7 +1,7 @@
 import {
   botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals, hexKey,
   isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, resourceDef, structureDef, survey,
-  canRotate, FIXED_STEP_MS, hasPorts, jobSite, linkChanges, openJobs, portViews, siteById, totalOf,
+  canRotate, FIXED_STEP_MS, hasPorts, isRelay, jobSite, linkChanges, openJobs, portViews, siteById, totalOf,
   type AnyLink, type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type DepositDef, type Drift, type SimState, type Strain, type StructureKind,
   type Bend, type PortView, type PortWay, type Sides, type Structure, 
   RESOURCES, type ResourceId, type TerrainId,
@@ -19,6 +19,7 @@ import {
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
 } from './layout.ts';
+import { newWalker, passes, strideFrame, walk, type Walker } from './walker.ts';
 import { advance, gaitFrame, MITE_LENGTH, newTraffic, pathOf, type Path, type Traffic } from './mites.ts';
 import { createPortCache, sameLayout } from './ports.ts';
 import { remember } from './remember.ts';
@@ -56,7 +57,7 @@ export interface Theme {
   /** Sides that take in, and that give out. */
   readonly port: Readonly<Record<PortWay, string>>;
   /** A rail that leads out of a building, its ties and its gates, in the colours of the vector pictures (D66). */
-  readonly rail: { readonly bed: string; readonly tie: string; readonly gate: Readonly<Record<PortWay, string>> };
+  readonly rail: { readonly bed: string; readonly tie: string; readonly sign: string; readonly gate: Readonly<Record<PortWay, string>> };
   /** Goods on their way, where a mite would be too small. */
   readonly goods: Readonly<Record<ResourceId, string>>;
   /** What a turn does at a wall. */
@@ -95,7 +96,7 @@ export const DEFAULT_THEME: Theme = {
   powerShort: '#ff8f3f',
   ecology: { good: '#3fae86', neutral: '#3a4144', bad: '#c4482f' },
   port: { in: '#5fd4f5', out: '#ffa53a' },
-  rail: { bed: '#44484d', tie: '#222222', gate: { in: '#3b6582', out: '#8a5233' } },
+  rail: { bed: '#44484d', tie: '#222222', sign: '#a9b4bb', gate: { in: '#3b6582', out: '#8a5233' } },
   goods: { scrap: '#d08a5a', metal: '#e8c86a', water: '#5f97b5', slag: '#a3b04a' },
   cue: { joins: '#63e07c', detaches: '#aab2b0', blocked: '#ff5a47' },
   status: {
@@ -167,11 +168,9 @@ const glyphPoints = (kind: StructureKind, facing = 0): Point[] => {
 };
 
 /** The part of a rail outside the hull, from its wall inward, in world units: how long it is, and half its width. */
-const RAIL = { depth: 11.5, half: 2.1 } as const;
+const RAIL = { depth: 6.8, half: 1.87 } as const;
 /** What a turn does shows in a box around the end of a rail. */
-const CUE_BOX = { depth: 11.5, half: 6.5 } as const;
-/** Steps of the light that runs along a rail. */
-const RAIL_STEPS = 4;
+const CUE_BOX = { depth: 6.8, half: 6.5 } as const;
 /** The hex on a picture is a little smaller than a hex of the map, and rails end at its walls. */
 const PICTURE_WALL = 0.965;
 
@@ -204,12 +203,8 @@ export function statusMarks({ kind, status, speed, venting, cutOff }: Structure,
   return marks.length > 0 || !structureDef(kind).recipe || speed === 0 ? marks : ['working'];
 }
 
-/**
- * What the hull and its rails look like: the kind, how it is turned, and which ports are active. The
- * ids of the corridors where goods flow stand for the bits of the walls. Those need the layout, and
- * working them out for every building of a large base after each change would take a frame.
- */
-const hullKey = ({ kind, facing }: Structure, flowing = ''): string => `${kind}_r${facing}_p${flowing}`;
+/** What the hull and its rails look like: the kind, and how it is turned. */
+const hullKey = ({ kind, facing }: Structure): string => `${kind}_r${facing}`;
 
 /** A bolt, in units of its height. It stands for a shortage only, never for a jam (D38). */
 const BOLT: readonly Point[] = [[0.12, -0.5], [-0.3, 0.08], [-0.02, 0.08], [-0.12, 0.5], [0.3, -0.1], [0.02, -0.1]]
@@ -390,8 +385,9 @@ export function createRenderer(
   let layout = 0;
   let selection: Selection = { hex: null, targets: [], claiming: false, rings: false };
   let frontier: Frontier | undefined;
-  /** Drawn bot positions. They glide after the sim, which only moves ten times a second. */
-  let botsAt: Point[] = [];
+  /** The bots as they are drawn. They walk after the sim, which only moves ten times a second. */
+  let walkers: Walker[] = [];
+  let walkedAt = 0;
   let debugCoords = false;
   let lens: Lens = null;
   let drift: Drift | undefined;
@@ -864,6 +860,35 @@ export function createRenderer(
     ctx.restore();
   }
 
+  /** Which way a belt runs, pressed into it. Its colour tells nothing, and a lens shows the status (Marcin, D66). */
+  function drawChevron({ x, y }: Point, angle: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(-RAIL.half * 0.4, -RAIL.half * 0.6);
+    ctx.lineTo(RAIL.half * 0.4, 0);
+    ctx.lineTo(-RAIL.half * 0.4, RAIL.half * 0.6);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.strokeStyle = theme.rail.sign;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** The bit of belt between two buildings side by side. Their pictures end just short of the wall. */
+  function drawBridge({ x, y }: Point, angle: number) {
+    const half = HEX_SIZE * 0.87 * (1 - PICTURE_WALL) + 0.3;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.fillStyle = theme.structureOutline;
+    ctx.fillRect(-half, -RAIL.half - 0.2, 2 * half, 2 * RAIL.half + 0.4);
+    ctx.fillStyle = theme.rail.bed;
+    ctx.fillRect(-half, -RAIL.half + 0.2, 2 * half, 2 * RAIL.half - 0.4);
+    ctx.restore();
+  }
+
   /** The way through a piece, from the side it takes from to the side it gives to, and its middle. */
   function pieceWay(hex: Axial, bend: Bend) {
     const center = hexToWorld(hex);
@@ -908,10 +933,11 @@ export function createRenderer(
         const center = hexToWorld(pieces[i]!.hex);
         if (!within(center)) return;
         const { tier } = pieces[i]!;
-        // On a track the line lies on the rack between the rails, and grows with it.
-        const hasPicture = drawChannel(pieces[i]!, tier, channel, center);
-        const width = strokeCorridor(way.trace, channel, tier, color, px, hasPicture ? Math.max(px, 1 + 0.6 * tier) : undefined);
-        drawDart(way.middle, way.angle, Math.min(width + 5 * px, HEX_SIZE * (hasPicture ? 0.11 : 0.3)), color, px);
+        const hasBelt = drawChannel(pieces[i]!, tier, center);
+        if (hasBelt && lens === null && hasCarriers(channel)) return drawChevron(way.middle, way.angle);
+        // Under a lens, and where no mites show what moves, a line in the colour of the status runs along the belt.
+        const width = strokeCorridor(way.trace, channel, tier, color, px, hasBelt ? Math.max(px, 1 + 0.6 * tier) : undefined);
+        drawDart(way.middle, way.angle, Math.min(width + 5 * px, HEX_SIZE * (hasBelt ? 0.11 : 0.3)), color, px);
       });
       if (line.isRing || corridorOf.has(pieces[0]!.id) || !isBroken) continue;
       const open = [...(line.from === null ? [ways[0]!.a] : []), ...(line.to === null ? [ways.at(-1)!.b] : [])];
@@ -935,9 +961,8 @@ export function createRenderer(
     return carrier && sprites.has(carrier.src);
   });
 
-  /** The track of a corridor. False if there is no picture of it, or nobody would walk on it. */
-  function drawChannel(bend: Bend, tier: number, channel: ChannelId, center: Point): boolean {
-    if (!hasCarriers(channel)) return false;
+  /** The belt of a corridor. False if there is no picture of it. */
+  function drawChannel(bend: Bend, tier: number, center: Point): boolean {
     const piece = channelPiece([bend.in, bend.out]);
     const sprite = piece && art?.channels[tier]?.[piece.shape];
     if (!sprite || zoom < DETAIL_ZOOM || !isReady(sprite)) return false;
@@ -949,17 +974,27 @@ export function createRenderer(
   function drawCorridors(current: SimState, px: number) {
     for (const corridor of current.corridors) {
       if (corridor.pieces.length > 0 || !within(corridorAt(current, corridor))) continue;
-      const { channel, tier, status } = corridor;
+      const { from, to, channel, tier, status } = corridor;
       ctx.globalAlpha = showsFlow(channel, status, lens) ? 1 : FADED;
       const { a, b } = corridorEnds(current, corridor);
       const color = theme.corridor[status];
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      if (zoom >= DETAIL_ZOOM) {
+        const [start, end] = [from, to].map((id) => hexToWorld(ports.site(current, id).hex)) as [Point, Point];
+        const across = [middleOf({ a: start, b: end }), Math.atan2(end.y - start.y, end.x - start.x)] as const;
+        drawBridge(...across);
+        if (lens === null) {
+          drawChevron(...across);
+          continue;
+        }
+      }
       const width = strokeCorridor(() => {
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
       }, channel, tier, color, px);
       // Between two sides next to each other there is little room.
       const size = Math.min(width + 5 * px, HEX_SIZE * 0.3, Math.hypot(b.x - a.x, b.y - a.y) * 0.25);
-      drawDart(middleOf({ a, b }), Math.atan2(b.y - a.y, b.x - a.x), size, color, px);
+      drawDart(middleOf({ a, b }), angle, size, color, px);
     }
     ctx.globalAlpha = 1;
   }
@@ -1015,6 +1050,18 @@ export function createRenderer(
     ctx.restore();
   }
 
+  /** One frame of a walk. All frames are kept side by side at the size of the zoom, so a step only copies pixels. */
+  function drawStep({ src, frames, pose }: { readonly src: string; readonly frames: number; readonly pose: number }, size: number, center: Point) {
+    const { a: scale, e, f } = ctx.getTransform();
+    const side = Math.round(size * HEX_SIZE * scale);
+    if (side === 0) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(sprites.get(src, side, side, { isUnderLens: false }, frames), pose * side, 0, side, side,
+      Math.round(e + center.x * scale - side / 2), Math.round(f + center.y * scale - side / 2), side, side);
+    ctx.restore();
+  }
+
   /** One frame of the part of a picture that moves. */
   function drawMotion({ size, motion }: Sprite, center: Point, look: Look, frame: number) {
     if (!motion) return;
@@ -1066,21 +1113,6 @@ export function createRenderer(
     ctx.restore();
   }
 
-  /** A soft light across a rail, one step further along the way that goods go. */
-  function drawRailLight(way: PortWay, step: number) {
-    const along = (step + 0.5) / RAIL_STEPS;
-    const x = -RAIL.depth * (way === 'out' ? 1 - along : along);
-    const alpha = ctx.globalAlpha;
-    ctx.fillStyle = theme.selection;
-    for (const [half, share] of [[2.2, 0.3], [0.9, 0.75]] as const) {
-      ctx.globalAlpha = alpha * share;
-      ctx.beginPath();
-      ctx.roundRect(x - half, -RAIL.half, 2 * half, 2 * RAIL.half, half);
-      ctx.fill();
-    }
-    ctx.globalAlpha = alpha;
-  }
-
   const traceCueBox = () => {
     ctx.beginPath();
     ctx.roundRect(-CUE_BOX.depth, -CUE_BOX.half, CUE_BOX.depth, 2 * CUE_BOX.half, 2);
@@ -1091,18 +1123,18 @@ export function createRenderer(
     const start = -HEX_SIZE * 0.8;
     ctx.fillStyle = theme.rail.bed;
     ctx.strokeStyle = theme.structureOutline;
-    ctx.lineWidth = 0.5;
+    ctx.lineWidth = 0.4;
     ctx.beginPath();
     ctx.rect(start, -RAIL.half, -start, 2 * RAIL.half);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    for (let x = -1.6; x > start; x -= 1.7) {
+    for (let x = -2.3; x > start; x -= 1.6) {
       ctx.moveTo(x, -RAIL.half * 0.8);
       ctx.lineTo(x, RAIL.half * 0.8);
     }
     ctx.strokeStyle = theme.rail.tie;
-    ctx.lineWidth = 0.4;
+    ctx.lineWidth = 0.3;
     ctx.stroke();
     ctx.beginPath();
     ctx.rect(-RAIL.depth, -RAIL.half * 1.55, 2.4, RAIL.half * 3.1);
@@ -1113,10 +1145,10 @@ export function createRenderer(
     ctx.stroke();
   }
 
-  /** The light of a rail where goods flow, or the green of a link that a turn makes or keeps. A rail at rest has none (D66). */
-  function drawBay(way: PortWay, cue: Cue | undefined) {
+  /** The green of a rail whose link a turn makes or keeps. */
+  function drawJoin() {
     const alpha = ctx.globalAlpha;
-    ctx.fillStyle = ctx.strokeStyle = cue === 'joins' ? theme.cue.joins : theme.port[way];
+    ctx.fillStyle = ctx.strokeStyle = theme.cue.joins;
     ctx.beginPath();
     ctx.roundRect(-RAIL.depth, -RAIL.half, RAIL.depth, 2 * RAIL.half, 0.8);
     // Wide and faint strokes glow like a blur does, for much less work.
@@ -1161,15 +1193,18 @@ export function createRenderer(
     ctx.setTransform(scale, 0, 0, scale, e, f);
   }
 
-  /** The rails of a building without a picture, to go under its shape. Pictures bring their own. */
+  /** Pictures bring their own rails, but not that of a Junction: which of its walls have one depends on its corridors. */
+  const needsRails = (kind: StructureKind, picture: unknown): boolean => !picture || isRelay(kind);
+
+  /** The rails of such a building, to go under its shape or picture. */
   function drawRails(views: readonly (PortView | null)[], center: Point) {
     stampWalls(center, views.map((view) => view && `rail ${view.way}`).map((key) => key ?? undefined), (side) => drawRail(views[side]!.way));
   }
 
   /** In the overview a rail would be a dot, so a side in use is an arrow there. */
-  function drawArrow(way: PortWay, isLive: boolean) {
+  function drawArrow(way: PortWay) {
     const to = way === 'in' ? -1 : 1;
-    const size = HEX_SIZE * (isLive ? 0.25 : 0.2);
+    const size = HEX_SIZE * 0.2;
     ctx.beginPath();
     ctx.moveTo(-5 + to * size, 0);
     ctx.lineTo(-5 - to * size * 0.7, -size * 1.5);
@@ -1183,14 +1218,12 @@ export function createRenderer(
     ctx.fill();
   }
 
-  const isLive = ({ links }: PortView, live: ReadonlyMap<number, unknown>): boolean => links.some((id) => id !== undefined && live.has(id));
-
   /**
-   * What the walls of a building tell: light on the rails where goods flow, and what a turn does (D61, D62,
-   * D66). A rail at rest stays as its picture shows it. A side that the player forced has a bar.
+   * What the walls of a building tell: what a turn does (D61, D62), and a bar on a side that the player
+   * forced. Rails look alike whether goods pass or not (D66).
    */
   function drawPorts(
-    views: readonly (PortView | null)[], live: ReadonlyMap<number, unknown>, forced: Sides, center: Point, detail: boolean,
+    views: readonly (PortView | null)[], forced: Sides, center: Point, detail: boolean,
     cues: readonly (Cue | undefined)[] = [],
   ) {
     const looks: (string | undefined)[] = [];
@@ -1198,7 +1231,6 @@ export function createRenderer(
       const [view, cue] = [views[side], cues[side]];
       if (cue === 'detaches' || cue === 'blocked') atWall(center, side, () => drawLoss(cue));
       else if (view) {
-        const flows = isLive(view, live);
         if (forced[side] || (!detail && view.links.length > 0)) atWall(center, side, () => {
           if (forced[side]) {
             ctx.fillStyle = theme.port[view.way];
@@ -1209,12 +1241,12 @@ export function createRenderer(
             ctx.stroke();
             ctx.fill();
           }
-          if (!detail) drawArrow(view.way, flows);
+          if (!detail) drawArrow(view.way);
         });
-        if (flows || cue) looks[side] = `${view.way} ${cue ?? ''}`;
+        if (cue) looks[side] = cue;
       }
     }
-    if (detail) stampWalls(center, looks, (side) => drawBay(views[side]!.way, cues[side]));
+    if (detail) stampWalls(center, looks, drawJoin);
   }
 
   /** What a turn costs at this wall: a link that detaches, or a laid corridor that is in the way (Q2-B). */
@@ -1340,7 +1372,7 @@ export function createRenderer(
     ctx.fillText(`${percent}%`, x, y + 0.5);
   }
 
-  /** Buildings, a picture or a shape, and the light on their rails. */
+  /** Buildings, a picture or a shape, and what stands at their walls. */
   function drawBodies(current: SimState, detail: boolean) {
     for (const structure of current.structures) {
       const center = hexToWorld(structure.hex);
@@ -1348,7 +1380,7 @@ export function createRenderer(
       const isOn = isShown(structure, lens);
       const picture = pictureOf(structure, artState(structure), detail);
       ctx.globalAlpha = isOn ? 1 : FADED;
-      if (!picture && detail && structureDef(structure.kind).slots.length > 0) drawRails(ports.views(current, structure.id), center);
+      if (needsRails(structure.kind, picture) && detail && structureDef(structure.kind).slots.length > 0) drawRails(ports.views(current, structure.id), center);
       if (picture) {
         drawSprite(picture.sprite, center, picture.look);
         if (!moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, 0);
@@ -1363,12 +1395,12 @@ export function createRenderer(
       }
       if (!picture) drawStructure(structure, center, detail);
     }
-    // After all of them, so that no neighbour covers the light of a port.
+    // After all of them, so that no neighbour covers it.
     for (const structure of current.structures) {
       const center = hexToWorld(structure.hex);
       if (structureDef(structure.kind).slots.length === 0 || !within(center)) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
-      drawPorts(ports.views(current, structure.id), lit, structure.forced, center, detail);
+      drawPorts(ports.views(current, structure.id), structure.forced, center, detail);
     }
     ctx.globalAlpha = 1;
   }
@@ -1384,14 +1416,6 @@ export function createRenderer(
     (!hasCarriers(channel) && lit.has(id) && allowsMotion(at) && showsFlow(channel, status, lens)
       ? Math.floor(motionTick / LIGHT_TICKS) % LIGHT_AT.length : null);
 
-  /**
-   * The step of the light on the rails of a building where goods move, or null. It runs from DETAIL_ZOOM
-   * on, on every lens and at any rate, for the player reads from it what is alive (D62).
-   */
-  const pulseOf = (structure: Structure, at: number): number | null =>
-    (at >= DETAIL_ZOOM && !calm.matches && flowingAt(state!.corridors, lit).has(structure.id)
-      ? Math.floor(motionTick / LIGHT_TICKS) % RAIL_STEPS : null);
-
   /** Arms and rollers, and a light that shows the way goods flow. Goods themselves are drawn with their mites (D64). */
   function drawMoving(current: SimState, detail: boolean, px: number) {
     if (!detail || calm.matches) return;
@@ -1403,15 +1427,6 @@ export function createRenderer(
       if (!picture?.sprite.motion) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
       drawMotion(picture.sprite, center, picture.look, frameAt(picture.sprite.motion, motionTick, state));
-    }
-    for (const structure of current.structures) {
-      const center = hexToWorld(structure.hex);
-      const pulse = pulseOf(structure, zoom);
-      if (pulse === null || !within(center)) continue;
-      ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
-      ports.views(current, structure.id).forEach((view, side) => {
-        if (view && isLive(view, lit)) atWall(center, side, () => drawRailLight(view.way, pulse));
-      });
     }
     ctx.globalAlpha = 1;
     const pieceOf = piecesById(current.pieces);
@@ -1427,10 +1442,23 @@ export function createRenderer(
     }
   }
 
+  /** The way of mites: along the pieces, and on the belts of the buildings at both ends, up to their hulls. */
   const pathThrough = ({ pieces }: Corridor): Path | undefined => {
     const pieceOf = piecesById(state!.pieces);
     const found = pieces.flatMap((id) => pieceOf.get(id) ?? []);
-    return found.length === pieces.length ? pathOf(found.map((p) => pieceWay(p.hex, p)).map((way) => (t) => way.along(t).at)) : undefined;
+    if (found.length !== pieces.length) return undefined;
+    const beltAt = ({ hex }: { readonly hex: Axial }, side: number): { wall: Point; hull: Point } => {
+      const [center, edge] = [hexToWorld(hex), edgeMiddle(side)];
+      const share = 1 + (RAIL.depth + (1 - PICTURE_WALL) * Math.hypot(edge.x, edge.y)) / Math.hypot(edge.x, edge.y);
+      return { wall: { x: center.x + edge.x, y: center.y + edge.y }, hull: { x: center.x + edge.x * share, y: center.y + edge.y * share } };
+    };
+    const straight = (a: Point, b: Point) => (t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    const [first, last] = [beltAt(found[0]!, found[0]!.in), beltAt(found.at(-1)!, found.at(-1)!.out)];
+    return pathOf([
+      straight(first.hull, first.wall),
+      ...found.map((p) => pieceWay(p.hex, p)).map((way) => (t: number) => way.along(t).at),
+      straight(last.wall, last.hull),
+    ]);
   };
 
   /** Lets mites walk and set out, for the ticks since the last state (D64). */
@@ -1537,17 +1565,6 @@ export function createRenderer(
 
   const piecesById = remember((pieces: SimState['pieces']) => new Map(pieces.map((p) => [p.id, p])));
 
-  const NOTHING_LIVE: ReadonlyMap<number, unknown> = new Map();
-
-  /** Which lit corridors each building has, as text to compare. The walls that they use follow from the layout. */
-  const flowingAt = remember((corridors: SimState['corridors'], live: ReadonlyMap<number, unknown>): ReadonlyMap<number, string> => {
-    const at = new Map<number, string>();
-    for (const c of corridors) {
-      if (live.has(c.id)) for (const end of [c.from, c.to]) at.set(end, `${at.get(end) ?? ''}.${c.id}`);
-    }
-    return at;
-  });
-
   /** Names, numbers and states of buildings. */
   function drawStructures(current: SimState, detail: boolean) {
     const shares = shortShares(current.structures);
@@ -1556,7 +1573,7 @@ export function createRenderer(
       const center = hexToWorld(hex);
       if (!within(center)) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
-      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.38, 6.5 * markScale());
+      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.5, 6.5 * markScale());
       // What a yard stores, so that a route can be read off the map.
       if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8 * markScale());
       const share = shares.get(id);
@@ -1639,16 +1656,17 @@ export function createRenderer(
         ctx.setLineDash([]);
         const views = portViews(current, job.id, jobs);
         if (!picture && detail) drawRails(views, center);
-        drawPorts(views, NOTHING_LIVE, [], center, detail, views.map((v) => (v?.links.length ? 'joins' : undefined)));
+        drawPorts(views, [], center, detail, views.map((v) => (v?.links.length ? 'joins' : undefined)));
         ctx.setLineDash([3, 3]);
       }
     }
     ctx.setLineDash([]);
   }
 
-  function drawBot(at: Point, detail: boolean, isLoaded: boolean, sprite?: Sprite) {
+  function drawBot(at: Point, detail: boolean, isLoaded: boolean, sprite?: Sprite, step?: { readonly src: string; readonly frames: number; readonly pose: number }) {
     const scale = detail ? 1 : 1.5;
-    if (sprite) drawSprite(sprite, at, { isUnderLens: false });
+    if (sprite && step) drawStep(step, sprite.size, at);
+    else if (sprite) drawSprite(sprite, at, { isUnderLens: false });
     else drawBotShape(at, scale);
     if (!isLoaded) return;
     // A crate on its back while it carries materials (D31).
@@ -1693,7 +1711,7 @@ export function createRenderer(
     ctx.fill();
     const picture = pictureOf(site, 'working', detail);
     const [views, old] = [after, state!].map((s) => portViews(s, id, openJobs(s).filter((j) => !j.staged)));
-    if (!picture && detail) drawRails(views!, center);
+    if (needsRails(site.kind, picture) && detail) drawRails(views!, center);
     if (picture) {
       drawSprite(picture.sprite, center, picture.look);
       drawMotion(picture.sprite, center, picture.look, 0);
@@ -1705,7 +1723,7 @@ export function createRenderer(
     ctx.stroke();
     ctx.setLineDash([]);
     const cues = cuesOf(old!, views!, linkChanges(state!, after, id));
-    drawPorts(views!, NOTHING_LIVE, site.forced, center, detail, cues);
+    drawPorts(views!, site.forced, center, detail, cues);
   }
 
   function drawOverlay(_: SimState, detail: boolean, px: number) {
@@ -1771,12 +1789,11 @@ export function createRenderer(
   function looksOfFlows(current: SimState): Looks {
     const parts: [string, Point, string][] = [];
     const lineLook = new Map<number, string>();
-    const flowing = flowingAt(current.corridors, lit);
     for (const c of current.corridors) {
       if (c.pieces.length === 0) parts.push([`c${c.id}`, corridorAt(current, c), `${c.status} ${c.tier}`]);
       else for (const id of c.pieces) lineLook.set(id, c.status);
     }
-    for (const s of current.structures) parts.push([`s${s.id}`, hexToWorld(s.hex), `${hullKey(s, flowing.get(s.id))} ${artState(s)} ${isMoving(s)} ${isShown(s, lens)}`]);
+    for (const s of current.structures) parts.push([`s${s.id}`, hexToWorld(s.hex), `${hullKey(s)} ${artState(s)} ${isMoving(s)} ${isShown(s, lens)}`]);
     for (const p of current.pieces) parts.push([`p${p.id}`, hexToWorld(p.hex), `${lineLook.get(p.id) ?? ''} ${p.tier}`]);
     if (frontier && showsPrices()) {
       for (const { hex, eu, strain } of frontier.hexes) parts.push([`e${hexKey(hex)}`, hexToWorld(hex), `${eu} ${strain}`]);
@@ -1804,12 +1821,6 @@ export function createRenderer(
       if (!motion) continue;
       const at = hexToWorld(s.hex);
       parts.push([`s${s.id}`, at, `${state} ${isShown(s, lens)} ${isOnScreen(at) ? frameAt(motion, motionTick, state) : ''}`]);
-    }
-    for (const s of current.structures) {
-      const pulse = pulseOf(s, camera.zoom);
-      if (pulse === null) continue;
-      const at = hexToWorld(s.hex);
-      parts.push([`o${s.id}`, at, isOnScreen(at) ? String(pulse) : '']);
     }
     const pieceOf = piecesById(current.pieces);
     for (const corridor of current.corridors) {
@@ -1872,27 +1883,31 @@ export function createRenderer(
 
   const botPictures: { readonly canvas: HTMLCanvasElement; look: string }[] = [];
 
-  /** Moves the bots a bit closer to where they are. They are small pictures, so a walk paints nothing else. */
+  /** Takes the bots a bit closer to where they are. They are small pictures, so a walk paints nothing else. */
   function moveBots(current: SimState) {
-    botsAt = current.bots.map((bot, i) => {
+    const now = performance.now();
+    const seconds = (now - walkedAt) / 1000;
+    walkedAt = now;
+    walkers = current.bots.map((bot, i) => {
       const target = botPosition(current, bot);
-      const from = botsAt[i];
-      if (!from) return target;
-      const at = { x: from.x + (target.x - from.x) * 0.3, y: from.y + (target.y - from.y) * 0.3 };
-      if (Math.hypot(target.x - at.x, target.y - at.y) < 0.3) return target;
-      invalidate();
-      return at;
+      const from = walkers[i];
+      if (!from) return newWalker(target);
+      const walker = walk(from, target, seconds);
+      if (walker !== from) invalidate();
+      return walker;
     });
-    while (botPictures.length > botsAt.length) botPictures.pop()!.canvas.remove();
+    while (botPictures.length > walkers.length) botPictures.pop()!.canvas.remove();
     const scale = camera.zoom * ratio;
     // The robot has no tiers in the game yet, so it is always the first.
-    const robot = art?.robots[0]?.sprite;
-    const sprite = robot && camera.zoom >= DETAIL_ZOOM && isReady(robot) ? robot : undefined;
+    const robot = art?.robots[0];
+    const sprite = robot && camera.zoom >= DETAIL_ZOOM && isReady(robot.sprite) ? robot.sprite : undefined;
+    const steps = sprite && robot?.walk && !calm.matches && sprites.has(robot.walk.src) ? robot.walk : undefined;
     const reach = Math.ceil(Math.max(BOT_REACH, ((sprite?.size ?? 0) * HEX_SIZE) / 2) * scale);
     const corner = screenToWorld(camera, view, { x: 0, y: 0 });
     // Rounded like the layers, so that a bot never trembles over the ground.
     const [left, top] = [Math.round(-corner.x * scale), Math.round(-corner.y * scale)];
-    botsAt.forEach((at, i) => {
+    walkers.forEach((walker, i) => {
+      const { at, heading } = walker;
       let picture = botPictures[i];
       if (!picture) {
         picture = { canvas: document.createElement('canvas'), look: '' };
@@ -1901,16 +1916,22 @@ export function createRenderer(
         botPictures.push(picture);
       }
       const loaded = isLoaded(current.bots[i]);
-      const look = `${scale} ${loaded}`;
+      const pose = steps && strideFrame(walker, steps.stride * HEX_SIZE, steps.frames);
+      const look = `${scale} ${loaded} ${pose}`;
       if (look !== picture.look) {
         picture.look = look;
-        picture.canvas.width = picture.canvas.height = 2 * reach;
-        picture.canvas.style.width = picture.canvas.style.height = `${(2 * reach) / ratio}px`;
+        // A new size empties it too, but takes longer than wiping it for each step.
+        if (picture.canvas.width !== 2 * reach) {
+          picture.canvas.width = picture.canvas.height = 2 * reach;
+          picture.canvas.style.width = picture.canvas.style.height = `${(2 * reach) / ratio}px`;
+        }
         ctx = picture.canvas.getContext('2d')!;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, 2 * reach, 2 * reach);
         ctx.setTransform(scale, 0, 0, scale, reach, reach);
-        drawBot({ x: 0, y: 0 }, camera.zoom >= DETAIL_ZOOM, loaded, sprite);
+        drawBot({ x: 0, y: 0 }, camera.zoom >= DETAIL_ZOOM, loaded, sprite, pose === undefined ? undefined : { ...steps!, pose });
       }
-      picture.canvas.style.transform = `translate(${(left + at.x * scale - reach) / ratio}px, ${(top + at.y * scale - reach) / ratio}px)`;
+      picture.canvas.style.transform = `translate(${(left + at.x * scale - reach) / ratio}px, ${(top + at.y * scale - reach) / ratio}px) rotate(${heading - Math.PI / 2}rad)`;
     });
   }
 
@@ -2000,7 +2021,11 @@ export function createRenderer(
         const before = state?.bots[i];
         return !before || distance(b.hex, before.hex) > 1;
       });
-      if (jumped) botsAt = [];
+      if (jumped) walkers = [];
+      else walkers = walkers.map((w, i) => {
+        const { hex } = next.bots[i]!;
+        return equals(hex, state!.bots[i]!.hex) ? w : passes(w, hexToWorld(hex));
+      });
       if (!state || !sameLayout(state, next)) layout += 1;
       const botsMoved = next.bots !== state?.bots;
       const before = state;

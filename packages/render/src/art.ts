@@ -62,7 +62,15 @@ export interface CarrierArt {
 export interface RobotArt {
   /** How many hexes it covers, 1 to 3. */
   readonly hexes: number;
+  /** The robot as it stands, seen from above, with its head down. */
   readonly sprite: Sprite;
+  /** Its walk, as frames side by side, each as large as the sprite. Without one it glides. */
+  readonly walk?: {
+    readonly src: string;
+    readonly frames: number;
+    /** How far it gets in one round of its legs, in units of HEX_SIZE. */
+    readonly stride: number;
+  };
 }
 
 /** Which picture shows what. Null, or a file that does not load, falls back to the drawn shapes. */
@@ -70,7 +78,7 @@ export interface ArtManifest {
   readonly buildings: Readonly<Record<StructureKind, BuildingArt | null>>;
   /** One entry for each corridor tier. */
   readonly channels: readonly Readonly<Record<ChannelShape, Sprite | null>>[];
-  /** Who carries a good along corridors. Without one, the corridor has no track, and a light shows its way. */
+  /** Who carries a good along corridors. Without one, a line and a light on its belt show its way. */
   readonly carriers: Readonly<Record<ResourceId, CarrierArt | null>>;
   /** One entry for each robot tier. */
   readonly robots: readonly (RobotArt | null)[];
