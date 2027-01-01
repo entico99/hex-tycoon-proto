@@ -1,0 +1,83 @@
+#field {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+#field canvas {
+  position: absolute;
+  inset: 0;
+}
+
+#panel {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  box-sizing: border-box;
+  width: 300px;
+  max-height: calc(100vh - 130px);
+  overflow: auto;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgb(20 24 26 / 0.92);
+  color: #e6ebe4;
+  font: 14px/1.35 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+#panel h1,
+#panel h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+#panel h2 {
+  margin-top: 14px;
+}
+
+#panel p {
+  margin: 0 0 8px;
+}
+
+#panel .choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+#panel button {
+  padding: 6px 9px;
+  border: 1px solid #3b464a;
+  border-radius: 6px;
+  background: #232b2e;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#panel button:hover {
+  border-color: #8fa39f;
+}
+
+#panel button[aria-pressed='true'] {
+  border-color: #e08a3c;
+  background: #4a3322;
+}
+
+#panel .numbers {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  margin-bottom: 8px;
+}
+
+#panel .numbers b {
+  text-align: right;
+}
+
+.perf {
+  bottom: 8px;
+  color: #e6ebe4;
+}

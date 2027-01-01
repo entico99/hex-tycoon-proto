@@ -5,7 +5,7 @@ These hold for all of v1. Changing one is Marcin's decision.
 | # | Rule | Enforced by |
 |---|---|---|
 | 1 | No combat, raids, turrets or health bars. | Review |
-| 2 | Goods on their way are only drawn, as Cargo Mites (D64), never simulated or saved. The sim holds no item on a corridor. | Review |
+| 2 | Goods on their way are only drawn, as Cargo Mites (D64), never simulated or saved. The sim holds no item on a corridor. Marcin ended this on 2027-01-01 for the new economy, where mites are real units (D71). It holds for corridors until those are replaced. | Review |
 | 3 | No `Math.random()` or `Date.now()` in `packages/sim`. Seeded PRNG and explicit `dt` only. | `guardrails.test.ts`, `determinism.test.ts` |
 | 4 | Gameplay is data-driven. No hardcoded `if/else` chains in tick logic. | Review |
 | 5 | Two-List Rule: a feature is either in the current phase or in the Parking Lot in `PLAN.md`. Parked features get no code. | Review |
