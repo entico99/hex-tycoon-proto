@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D74 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D80 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -806,7 +806,8 @@ Discovery 2 of the locked table: 15 Ceramic Bricks and 10 Fiber Cord unlock the 
 
 - **The Thumper-Chisel Rig** stands on basalt, quartz, a grove or the clay shore and digs 20 a minute. One Peat lasts for 10 (Claude). On a grove it digs Peat and feeds itself. Rocky can no longer gather on the tile of a Rig.
 - **The Bio-Harvester** stands beside a burrow, for 4 wild mites or 20 Mite Silk a minute, or beside a grove, for 20 Resin or Peat (the last two rates are Claude's). The player picks one at a time (Claude). It needs no fuel (Claude).
-- **The Harness Loom** sews a Fiber Saddlebag from 3 Fiber Cord, and makes a Worker Mite from a saddlebag and a wild mite, one or the other.
+- **The Harness Loom** sews a Fiber Saddlebag from 3 Fiber Cord, and makes a Worker Mite from a saddlebag and a wild mite, one or the other. It also makes Fiber Cord (Marcin, 22:24): 2 Mite Silk or 2 Peat give 2 in 4 seconds, twice the yield by hand and as much as one sewing Loom uses (Claude). Both recipes by hand stay, because the first Loom costs cord.
+- **The Grinder also makes Basalt Blocks** (Marcin, 23:22): 2 from 1 Basalt in 3 seconds, like its grit (Claude). So a new one waits for a recipe (D79), and those in saved games keep their grit. Making blocks by hand stays, because the Lab and the Grinder cost blocks.
 - **Hoppers are in the walls** (D74), not on tiles of their own.
 - **Stone Track** costs 1 Basalt Block and 2 seconds for each tile. It turns by 60 degrees at most, needs bare ground, and finds its own way between two buildings. The player can add points that it has to pass.
 - **Mites** carry 2, and walk and queue as in D71. A mite takes only what the far end has room for, with all that is on its way there. Of several goods it takes the one that the far end needs for the most rounds, so one track can bring a Kiln both Clay and Peat (Claude).
@@ -827,6 +828,80 @@ Marcin, after seeing the hoppers of D73: a hopper takes a whole tile, which is t
 - **Peat** to eat comes from what lies ready at either end, such as a Stockpile of Peat, or Rocky brings it. Mites never take what a machine needs to go on, and eat nothing while they wait (Claude, after Marcin's mites had stopped without a reason in sight). The Peat for a Kiln comes on a second track or by hand.
 - **What waits says why** (Claude): a stopped machine shows the good that it needs, with a red ring, or that it is full of, with an orange one. The panel of a track says what its mites wait for.
 - Games saved with hoppers go on: where a hopper stood is track now, up to a building beside it. A track without one goes back into the pack.
+
+### D75. The wasteland, third step: brine, paste and breeding
+
+Discovery 3 of the locked table: 20 Ceramic Bricks and 10 Resin Sealant unlock the Brine Scoop-Wheel, the Brine Aqueduct, the Fungal Vat, the Mite Nursery and Nutrient Paste. Points marked (Claude) are Claude's readings, and recipes and costs are still drafts. Each building takes 25 seconds.
+
+- **The Brine Scoop-Wheel** stands on the shore and lifts 1 Brine in 3 seconds, which is enough for two Vats. It needs no fuel (Claude).
+- **Brine only flows.** Neither Rocky nor mites can carry it, until there are Glass Ampoules. It is lost when a building that holds it is taken down (Claude).
+- **A Brine Aqueduct** goes from a Scoop-Wheel to a Fungal Vat, for 1 Ceramic Brick and 2 seconds a tile. It is laid like a track: 60 degrees at most, bare ground, and it turns round by itself if it was drawn from the Vat. Brine arrives at once, and of several Vats the one with the least gets it first. Side by side, the two need no aqueduct. Tracks and aqueducts cross only underground (D77).
+- **The Fungal Vat** makes 2 Nutrient Paste from 1 Peat and 1 Brine in 6 seconds.
+- **The Mite Nursery** makes 3 Tamed Mites from 1 Wild Mite and 3 Nutrient Paste in 15 seconds. The Loom has a recipe of its own for tamed ones (Claude).
+- **Paste feeds mites** at full speed, Peat at half. One paste feeds one mite for 4 minutes, twice as long as Peat (Claude). A track holds 20 of each. Paste comes first, and mites switch to it at once. They take it from a Vat or a Stockpile at either end, or Rocky brings it.
+- **Discoveries come in order** (Claude). Before, the third could be made without the second.
+- **Three more badges** (Claude): feed a track with paste, breed tamed mites, put 12 mites to work on tracks or in crews, which count together. Goals that count show how far they are.
+- A scripted run on 20 seeds takes about 10.6 minutes from the first track to paste and the first tamed mites, without pauses. The plan said 10.8 for this step.
+
+### D76. The wasteland: machines that need a worker
+
+A trial that Marcin asked for on 2027-01-01 (21:13 to 21:25): mites do not only carry, they also work in machines. It covers the Kiln and the Harness Loom, and since 23:30 the Rig and the Bio-Harvester. All others work as before until Marcin has played it; later, every machine can have a crew.
+
+- **Two tiles, in at one end and out at the other** (Marcin). Tracks unload at the first and load at the last, on any free wall of that tile. R turns such a building while it is placed, and Swap ends turns it later, as long as no track ends at it.
+- **Nobody there, nothing happens** (Marcin). Both have 2 places for Worker Mites (`places`). One mite gives half speed, two give all of it.
+- **Rocky can work either of them** (Marcin), for 1, 5 or 10 rounds at full speed, and stays until the batch is done. Rocky first brings what is missing. This needs no mites, because the Loom makes the first ones. A walk in between only interrupts the work.
+- **A crew eats like carriers** (Marcin): Peat leaves half the speed, hunger a quarter, paste all of it. So two mites on Peat make a Kiln half as fast as Rocky does (Claude). Its larder holds 20 of each. Rocky fills it, or a track does, after the machine has all the Peat that it burns itself (Claude).
+- **Turning what stands** (Marcin, 21:53): R over it, the menu of a right click, or its panel. It turns round the end where goods go in, to the next free direction, at once and for free. Tracks that unload at it stay; one that begins at it has to be taken up first. Buildings of one tile have no direction, because tracks can use any wall (Claude).
+- **The Rig and the Bio-Harvester have one place** (Marcin, 23:29 and 23:30) and stay on one tile. One mite gives full speed, half on Peat. Rocky works them for a batch too, which is how the first wild mites are caught. A crew whose machine gives Peat eats from that. In saved games those that stand already get a mite (Claude).
+- **A Stockpile beside one of them** trades with it on any wall, because a machine of one tile has no ends (D79). One with Peat brings fuel and food (Claude).
+- **The start has 7 tiles a side**, 127 in all. That is the most that fits: the Spire stands right outside.
+- **Seen on the map**: the crew walks round inside, empty places are dashed rings, and a machine that has goods but no worker shows a mark (Claude).
+- **Saved games** of the wasteland start over, because the land and the machines changed (Claude).
+- A scripted run on 20 seeds takes about 10.4 minutes for the second step and 11.2 for the third (9 and 10.8 before Rigs and Harvesters needed a worker), without pauses, with Rocky firing all bricks.
+
+### D77. The wasteland: underpasses
+
+Marcin asked for a way over or under tracks on 2027-01-01 (21:32): straight only, of limited length and on one level. Marcin accepted the rest as a start to tune later (21:34). The numbers are `TUNNEL_TILES`, `TUNNEL_COST` and `TUNNEL_DETOUR` in `waste-data.ts`.
+
+- **Straight**: an entrance tile, 1 to 3 tiles underground, and an exit tile. The track may still bend by 60 degrees on the entrance or the exit, before it goes down or after it came up (Claude).
+- **Under what**: tracks, aqueducts, buildings and finds, but not brine or a rift (Claude).
+- **One level**: a tile holds one thing above the ground and one tunnel below, whichever line that belongs to. Something can be built on a tunnel later.
+- **Several on one line**, as long as a tile is not the exit of one and the entrance of the next (Claude).
+- **Price**: 6 Ceramic Bricks for each, and nothing for the tiles underground (Claude). It comes with the Stone Track, and with the Brine Aqueduct in discovery 3.
+- **Laid by itself** (Claude): a line goes underground where something is in its way and the way around would be more than 4 tiles longer. A click on something in the way takes the line under it.
+- **Mites keep their speed** and are out of sight. A dashed line joins the two mouths, and the one where they went in shows how many of them stand in a queue below.
+
+### D78. The wasteland: left click moves, right click opens a menu
+
+Marcin asked for it on 2027-01-01 (21:48), in short words. It is for the wasteland only; the old game keeps D65.
+
+- **A left click on open ground** sends Rocky there. On a building, a track, a resource or the shore it opens the panel, as before (Claude).
+- **A right click** opens a menu with what Rocky can do there: gather, work every recipe of a Kiln or a Loom, research, fill, take, store, add and feed mites, and Walk here. What is refused is dimmed and says why. Removing things stays in the panel (Claude).
+- **Work for any recipe can be ordered ahead.** The machine changes to it when Rocky begins, and keeps it (Claude).
+- A press elsewhere, Esc or the wheel closes the menu and does nothing else on the map. A right click still leaves what is being placed (Claude).
+
+### D79. The wasteland: Stockpiles beside machines, recipes and copied settings
+
+Marcin decided it on 2027-01-01 (22:31 to 22:35). It is for every machine with places for a crew: the Kiln, the Harness Loom, the Rig and the Bio-Harvester (D76).
+
+- **A Stockpile that touches an end of the machine trades with it without a track.** One at the entry supplies it, one at the exit takes what it makes. Several can supply one machine, each with its own good.
+- **The worker hands the goods over**, a crew or Rocky, at once. Without a worker nothing moves. Machines never pass goods to each other like this, so tracks keep their purpose.
+- **Where goods go**: first to a Stockpile that holds the good, then to an empty one at the exit alone, and last to an empty one that touches both ends. An empty one that a track fills waits for its track (Claude).
+- Food at the entry fills the larder of the crew, after what the machine itself burns. Rocky brings only what the Stockpiles at the entry lack. What a later order of Rocky needs stays in the machine (Claude).
+- Stockpiles at the exit come before tracks that begin there, which load what does not fit (Claude).
+- A chute in the shared wall shows that the two are joined. Its arrow shows the way, and without one they have nothing for each other now (Claude).
+- **A new machine waits for a recipe** if it has a choice, and sets itself if not. An order to Rocky to work a recipe sets it too (Claude). Machines in running games keep theirs.
+- **When the recipe changes**, what is left goes back to a Stockpile at the entry that holds that good. Otherwise it lies ready (Claude).
+- **Settings can be copied** to machines of the same kind, from the menu or with Ctrl+C and Ctrl+V. Today that is the recipe alone; goods, mites and direction are no settings (Claude).
+
+### D80. The wasteland: prices and routes of lines
+
+Marcin asked on 2027-01-01 (22:58) that each segment of a track has its own cost, and for a way to change the route by hand. It covers tracks and aqueducts.
+
+- **The prices stay** (Claude): a tile of track takes 1 Basalt Block, both ends together 4 bricks, an underpass 6, and a tile of aqueduct 1 brick. The build bar now names each part, and the running total stands at the mouse, with what is missing in red.
+- **Drawing by hand**: a click on open ground pins the route there. Holding the button and dragging lays it tile by tile, without looking for a way: going back takes tiles away, a sharp corner is cut, and what is in the way is passed underground. Backspace takes back the last point (Claude).
+- **Change route** (Claude), in the panel and the menu of a finished line: drag any tile elsewhere, as often as needed, and agree with Enter. The rest of the line stays where that makes sense.
+- Only the difference in price is paid or comes back. Rocky lays the new tiles, and the line runs on its old way until all of them are there. Mites, food and direction stay, and mites keep their share of the way (Claude).
 
 ## Rules and numbers
 

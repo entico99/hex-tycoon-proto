@@ -60,7 +60,7 @@ body {
 #tile {
   top: 8px;
   width: 290px;
-  max-height: calc(100vh - 130px);
+  max-height: calc(100vh - 190px);
   overflow: auto;
 }
 
@@ -76,6 +76,7 @@ body {
   bottom: 8px;
   left: 50%;
   width: max-content;
+  max-width: calc(100vw - 16px);
   padding: 6px 8px 8px;
   transform: translateX(-50%);
 }
@@ -115,6 +116,11 @@ body {
 .tools {
   display: flex;
   gap: 6px;
+}
+
+.tools > button {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* What the goal asks for. */
@@ -198,6 +204,7 @@ body {
 
 .chip {
   display: inline-flex;
+  vertical-align: middle;
   align-items: center;
   gap: 3px;
 }
@@ -241,4 +248,61 @@ body {
 
 #toast.on {
   opacity: 1;
+}
+
+/* The price of a line, beside the mouse. */
+#cost {
+  top: 0;
+  left: 0;
+  width: max-content;
+  min-width: 150px;
+  max-width: 250px;
+  padding: 7px 10px 3px;
+  pointer-events: none;
+}
+
+.card .bad {
+  margin-bottom: 4px;
+  color: #ff8a75;
+}
+
+#build .row button {
+  width: auto;
+  padding: 4px 9px;
+}
+
+#menu {
+  z-index: 1;
+  width: max-content;
+  max-width: 320px;
+  padding: 6px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+}
+
+#menu h2 {
+  margin: 2px 4px 5px;
+}
+
+#menu .row {
+  margin: 0 0 0 4px;
+  min-height: 34px;
+}
+
+#menu button.item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+}
+
+#menu button.item:hover {
+  border-color: #46535a;
+  background: #283135;
+}
+
+#menu button.item > span:nth-of-type(1) {
+  flex: 1;
 }

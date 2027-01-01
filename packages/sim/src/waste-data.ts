@@ -18,13 +18,20 @@ export const GOODS = [
   { id: 'wild', label: 'Wild Mite', stack: 20 },
   { id: 'saddlebag', label: 'Fiber Saddlebag', stack: 20 },
   { id: 'worker', label: 'Worker Mite', stack: 20 },
-] as const satisfies readonly { readonly id: string; readonly label: string; readonly stack: number }[];
+  { id: 'brine', label: 'Brine', stack: 20, isFluid: true },
+  { id: 'paste', label: 'Nutrient Paste', stack: 20 },
+  { id: 'tamed', label: 'Tamed Mite', stack: 20 },
+] as const satisfies readonly { readonly id: string; readonly label: string; readonly stack: number; readonly isFluid?: true }[];
 
 export type GoodId = (typeof GOODS)[number]['id'];
+/** Brine only flows: through an aqueduct, or to the machine next door. Neither Rocky nor mites can carry it. */
+export const isFluid = (id: GoodId): boolean => GOODS.some((g) => g.id === id && 'isFluid' in g);
+/** What mites and tracks can hold to eat. */
+export type FoodId = 'peat' | 'paste';
 export type Goods = Readonly<Partial<Record<GoodId, number>>>;
 
-export type DiscoveryId = 'kiln' | 'mites' | 'fluids';
-export type BuildingKind = 'lab' | 'stockpile' | 'kiln' | 'grinder' | 'rig' | 'harvester' | 'loom';
+export type DiscoveryId = 'kiln' | 'mites' | 'fluids' | 'revival';
+export type BuildingKind = 'lab' | 'stockpile' | 'kiln' | 'grinder' | 'rig' | 'harvester' | 'loom' | 'wheel' | 'vat' | 'nursery';
 export type FindKind = 'basalt' | 'quartz' | 'grove' | 'burrow' | 'rift' | 'brine';
 /** What lies under a building or beside it. `shore` is bare ground next to brine. */
 export type Place = FindKind | 'shore';
@@ -33,11 +40,15 @@ export interface Recipe {
   readonly id: string;
   /** `hand`: Rocky makes it wherever Rocky stands. */
   readonly madeIn: 'hand' | BuildingKind;
+  /** If the name of what it makes does not tell it from another recipe there. */
+  readonly label?: string;
   readonly needs: Goods;
   readonly gives: Goods;
   readonly ms: number;
   /** Only where the building has this under it or beside it. */
   readonly at?: Place;
+  /** The discovery that it waits for, if the building can come earlier. */
+  readonly after?: DiscoveryId;
   /** One Peat keeps it going for FUEL_ROUNDS rounds. */
   readonly isFuelled?: true;
 }
@@ -48,6 +59,7 @@ export const RECIPES: readonly Recipe[] = [
   { id: 'silk-cord', madeIn: 'hand', needs: { silk: 2 }, gives: { cord: 1 }, ms: 2000 },
   { id: 'grit', madeIn: 'hand', needs: { quartz: 1 }, gives: { grit: 1 }, ms: 3000 },
   { id: 'grind', madeIn: 'grinder', needs: { quartz: 1 }, gives: { grit: 2 }, ms: 3000 },
+  { id: 'cut-block', madeIn: 'grinder', needs: { basalt: 1 }, gives: { block: 2 }, ms: 3000 },
   { id: 'brick', madeIn: 'kiln', needs: { clay: 2, peat: 1 }, gives: { brick: 2 }, ms: 6000 },
   { id: 'sealant', madeIn: 'kiln', needs: { resin: 2 }, gives: { sealant: 1 }, ms: 4000, isFuelled: true },
   { id: 'dig-basalt', madeIn: 'rig', at: 'basalt', needs: {}, gives: { basalt: 1 }, ms: 3000, isFuelled: true },
@@ -61,6 +73,12 @@ export const RECIPES: readonly Recipe[] = [
   { id: 'cut', madeIn: 'harvester', at: 'grove', needs: {}, gives: { peat: 1 }, ms: 3000 },
   { id: 'sew', madeIn: 'loom', needs: { cord: 3 }, gives: { saddlebag: 1 }, ms: 6000 },
   { id: 'harness', madeIn: 'loom', needs: { wild: 1, saddlebag: 1 }, gives: { worker: 1 }, ms: 6000 },
+  { id: 'harness-tamed', madeIn: 'loom', label: 'Worker from a Tamed Mite', after: 'fluids', needs: { tamed: 1, saddlebag: 1 }, gives: { worker: 1 }, ms: 6000 },
+  { id: 'loom-cord', madeIn: 'loom', label: 'Cord from Silk', needs: { silk: 2 }, gives: { cord: 2 }, ms: 4000 },
+  { id: 'loom-cord-peat', madeIn: 'loom', label: 'Cord from Peat', needs: { peat: 2 }, gives: { cord: 2 }, ms: 4000 },
+  { id: 'scoop', madeIn: 'wheel', at: 'shore', needs: {}, gives: { brine: 1 }, ms: 3000 },
+  { id: 'paste', madeIn: 'vat', needs: { peat: 1, brine: 1 }, gives: { paste: 2 }, ms: 6000 },
+  { id: 'breed', madeIn: 'nursery', needs: { wild: 1, paste: 3 }, gives: { tamed: 3 }, ms: 15_000 },
 ];
 
 export interface BuildingDef {
@@ -73,16 +91,25 @@ export interface BuildingDef {
   readonly after: DiscoveryId | null;
   /** Where it works: with the right find under it, or beside it. Others stand on any bare ground. */
   readonly works?: 'on' | 'beside';
+  /** It covers two tiles: goods go in at one end and come out at the other (D76). */
+  readonly isLong?: true;
+  /** It runs only when it is worked: by so many Worker Mites for full speed, or by Rocky (D76). */
+  readonly places?: number;
+  /** Where it stands, in words. */
+  readonly stands?: string;
 }
 
 export const BUILDINGS: readonly BuildingDef[] = [
   { id: 'lab', label: 'Research Lab', about: 'Turns goods into discoveries.', cost: { block: 10 }, buildMs: 10_000, after: null },
-  { id: 'stockpile', label: 'Stockpile', about: 'Holds 200 of one good.', cost: { block: 5 }, buildMs: 10_000, after: null },
-  { id: 'kiln', label: 'Kiln', about: 'Fires bricks from clay, or boils resin into sealant.', cost: { block: 10, cord: 5 }, buildMs: 15_000, after: 'kiln' },
-  { id: 'grinder', label: 'Grinder', about: 'Makes twice as much grit as grinding by hand.', cost: { block: 10, cord: 2 }, buildMs: 15_000, after: 'kiln' },
-  { id: 'rig', label: 'Thumper-Chisel Rig', about: 'Digs basalt, quartz, clay or peat. Stands on the find, or on the shore.', cost: { grit: 4, brick: 8, cord: 2 }, buildMs: 20_000, after: 'mites', works: 'on' },
-  { id: 'harvester', label: 'Bio-Harvester', about: 'Beside a burrow it catches wild mites or spins silk. Beside a grove it gives resin or peat.', cost: { brick: 6, cord: 4 }, buildMs: 20_000, after: 'mites', works: 'beside' },
-  { id: 'loom', label: 'Harness Loom', about: 'Sews saddlebags, and puts them on wild mites.', cost: { brick: 10, cord: 5 }, buildMs: 20_000, after: 'mites' },
+  { id: 'stockpile', label: 'Stockpile', about: 'Holds 200 of one good. It trades without a track with a Rig or Harvester that it touches, and with the ends of a Kiln or Loom.', cost: { block: 5 }, buildMs: 10_000, after: null },
+  { id: 'kiln', label: 'Kiln', about: 'Fires bricks from clay, or boils resin into sealant.', cost: { block: 10, cord: 5 }, buildMs: 15_000, after: 'kiln', isLong: true, places: 2 },
+  { id: 'grinder', label: 'Grinder', about: 'Makes grit from quartz, or blocks from basalt, twice as much as by hand.', cost: { block: 10, cord: 2 }, buildMs: 15_000, after: 'kiln' },
+  { id: 'rig', label: 'Thumper-Chisel Rig', about: 'Digs basalt, quartz, clay or peat. Stands on the find, or on the shore.', cost: { grit: 4, brick: 8, cord: 2 }, buildMs: 20_000, after: 'mites', places: 1, works: 'on', stands: 'on basalt, quartz, a grove or the clay shore' },
+  { id: 'harvester', label: 'Bio-Harvester', about: 'Beside a burrow it catches wild mites or spins silk. Beside a grove it gives resin or peat.', cost: { brick: 6, cord: 4 }, buildMs: 20_000, after: 'mites', places: 1, works: 'beside', stands: 'beside a burrow or a grove' },
+  { id: 'loom', label: 'Harness Loom', about: 'Spins cord, sews saddlebags, and puts them on mites.', cost: { brick: 10, cord: 5 }, buildMs: 20_000, after: 'mites', isLong: true, places: 2 },
+  { id: 'wheel', label: 'Brine Scoop-Wheel', about: 'Lifts brine out of the pool, for two Fungal Vats. Stands on the shore.', cost: { brick: 8, sealant: 4 }, buildMs: 25_000, after: 'fluids', works: 'on', stands: 'on the shore of the brine pool' },
+  { id: 'vat', label: 'Fungal Vat', about: 'Grows Nutrient Paste from peat and brine. Mites that eat it walk at full speed.', cost: { brick: 10, sealant: 4 }, buildMs: 25_000, after: 'fluids' },
+  { id: 'nursery', label: 'Mite Nursery', about: 'Turns one wild mite and some paste into three tamed ones.', cost: { brick: 10, sealant: 4 }, buildMs: 25_000, after: 'fluids' },
 ];
 
 export interface DiscoveryDef {
@@ -99,7 +126,8 @@ export interface DiscoveryDef {
 export const DISCOVERIES: readonly DiscoveryDef[] = [
   { id: 'kiln', label: 'Kiln Firing', price: { block: 10, peat: 10 }, ms: 60_000, unlocks: 'Kiln, Grinder, Ceramic Brick and Resin Sealant' },
   { id: 'mites', label: 'Mite Husbandry & Extraction', price: { brick: 15, cord: 10 }, ms: 60_000, unlocks: 'Thumper-Chisel Rig, Bio-Harvester, Harness Loom and Stone Track' },
-  { id: 'fluids', label: 'Fluid Trenching & Breeding', price: { brick: 20, sealant: 10 }, ms: 60_000, unlocks: 'Brine, Nutrient Paste and tamed mites', isLater: true },
+  { id: 'fluids', label: 'Fluid Trenching & Breeding', price: { brick: 20, sealant: 10 }, ms: 60_000, unlocks: 'Brine Scoop-Wheel, Brine Aqueduct, Fungal Vat, Mite Nursery and Nutrient Paste' },
+  { id: 'revival', label: 'Carapace Revival', price: { brick: 25, grit: 15, paste: 10 }, ms: 60_000, unlocks: 'Revival Solvent, which frees the second Rocky', isLater: true },
 ];
 
 export interface FindDef {
@@ -122,8 +150,8 @@ export const FINDS: Readonly<Record<FindKind, FindDef>> = {
   brine: { label: 'Brine pool', about: 'Too deep to walk through. Clay lies along its shore.', gives: [], blocks: true, shoreGives: 'clay' },
 };
 
-/** The first land is a hexagon with this many tiles along each side: 91 in all. */
-export const LAND_SIDE = 6;
+/** The first land is a hexagon with this many tiles along each side: 127 in all (D76). The Spire stands right outside. */
+export const LAND_SIDE = 7;
 /** The Resonance Spire covers this tile and the six around it. */
 export const SPIRE: Axial = { q: 8, r: -4 };
 
@@ -149,22 +177,30 @@ export const FUEL_ROOM = 10;
 export const TILE_COST: Goods = { block: 1 };
 export const HOPPER_COST: Goods = { brick: 4 };
 export const TRACK_MS = 2000;
+/** Brine Aqueduct, for each tile (D75). */
+export const AQUEDUCT_COST: Goods = { brick: 1 };
 /** The speed of mites that eat Peat, and of those that eat nothing, in percent of what they do with paste. */
 export const PEAT_PERCENT = 50;
 export const HUNGRY_PERCENT = 25;
-/** One Peat feeds one mite for this long. */
+/** One Peat, or one Nutrient Paste, feeds one mite for this long. */
 export const PEAT_MS = 120_000;
-/** Peat in the larder of a track. */
+export const PASTE_MS = 240_000;
+/** The larder of a track, or of a crew, holds so much of each. */
 export const LARDER = 20;
 
-/** Small goals after Mite Husbandry. They block nothing. */
+/** Small goals after a discovery. They block nothing. */
 export const BADGES = [
-  { id: 'clay', label: 'Automate Clay to Kiln' },
-  { id: 'four', label: 'Deploy 4 Worker Mites' },
-  { id: 'store', label: 'Store 50 Ceramic Bricks' },
+  { id: 'clay', label: 'Automate Clay to Kiln', after: 'mites' },
+  { id: 'crew', label: 'Crew a Kiln', after: 'mites' },
+  { id: 'four', label: 'Put 4 mites on tracks or in machines', after: 'mites' },
+  { id: 'store', label: 'Store 50 Ceramic Bricks', after: 'mites' },
+  { id: 'paste', label: 'Feed a track with Paste', after: 'fluids' },
+  { id: 'bred', label: 'Breed Tamed Mites', after: 'fluids' },
+  { id: 'twelve', label: 'Put 12 mites on tracks or in machines', after: 'fluids' },
 ] as const;
 export type BadgeId = (typeof BADGES)[number]['id'];
 export const BADGE_MITES = 4;
+export const BADGE_MORE_MITES = 12;
 export const BADGE_BRICKS = 50;
 
 /** Orders that can wait at once. */
@@ -189,8 +225,20 @@ export const plus = (a: Goods, b: Goods, factor = 1): Goods =>
 /** Every good that a recipe uses up, fuel included. */
 export const usesOf = ({ needs, isFuelled }: Recipe): readonly GoodId[] => goodsIn(isFuelled ? { ...needs, peat: 1 } : needs).map(([id]) => id);
 
-/** The price of a track with so many tiles. */
-export const trackCost = (tiles: number): Goods => plus(HOPPER_COST, TILE_COST, tiles);
+/** What is laid tile by tile from one building to another. */
+export type LineKind = 'track' | 'aqueduct';
+export const LINES: Readonly<Record<LineKind, { readonly label: string; readonly about: string; readonly after: DiscoveryId }>> = {
+  track: { label: 'Stone Track', about: 'Goes from wall to wall of two buildings. Each further tile takes one more Basalt Block. It goes underground where something is in its way, for 6 bricks.', after: 'mites' },
+  aqueduct: { label: 'Brine Aqueduct', about: 'Brings brine from a Scoop-Wheel to a Fungal Vat. Each tile takes one brick. Side by side they need none. It goes underground too, for 6 bricks.', after: 'fluids' },
+};
+/** An underpass (D77): so many tiles at most lie underground between its two ends, and the two ends cost this much. */
+export const TUNNEL_TILES = 3;
+export const TUNNEL_COST: Goods = { brick: 6 };
+/** So many tiles longer may a way be before a line goes underground instead. */
+export const TUNNEL_DETOUR = 4;
+/** The price of a line with so many tiles above the ground, and so many underpasses. */
+export const lineCost = (kind: LineKind, tiles: number, tunnels = 0): Goods =>
+  plus(kind === 'track' ? plus(HOPPER_COST, TILE_COST, tiles) : plus({}, AQUEDUCT_COST, tiles), TUNNEL_COST, tunnels);
 
 /** What `has` lacks of `needs`. */
 export const lacks = (has: Goods, needs: Goods): Goods =>
