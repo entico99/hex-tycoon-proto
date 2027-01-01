@@ -663,8 +663,16 @@ describe('machines that need a worker', () => {
     for (const type of ['fill', 'work'] as const) expect(refusal(state, { type, building: first(state).id, count: 1 })).toBe('Choose what it makes first');
     const ordered = until(given(state, { type: 'work', building: first(state).id, recipe: 'brick', count: 1 }), idle);
     expect(first(ordered)).toMatchObject({ recipe: 'brick', stock: { brick: 2 } });
-    const grinder = until(given(holding({ block: 20, cord: 10 }, { discoveries: ['kiln'] }), { type: 'build', kind: 'grinder', hex: HOME }), idle);
-    expect(first(grinder).recipe).toBe('grind');
+    const vat = until(given(holding({ brick: 10, sealant: 4 }, { discoveries: ['kiln', 'mites', 'fluids'] }), { type: 'build', kind: 'vat', hex: HOME }), idle);
+    expect(first(vat).recipe).toBe('paste');
+  });
+
+  test('a Grinder makes grit or blocks, and one in a saved game keeps its grit', () => {
+    const grinder = { ...built('grinder', {}, { basalt: 2, quartz: 1 }) };
+    expect(w.load(JSON.stringify(grinder))!.buildings[0]!.recipe).toBe('grind');
+    const blocks = given(grinder, { type: 'recipe', building: 1, recipe: 'cut-block' });
+    expect(run(blocks, 6000).buildings[0]!.stock).toEqual({ quartz: 1, block: 4 });
+    expect(first(until(given(holding({ block: 10, cord: 2 }, { discoveries: ['kiln'] }), { type: 'build', kind: 'grinder', hex: HOME }), idle)).recipe).toBeNull();
   });
 
   test('tracks end at the end where goods go in and begin where they come out', () => {
