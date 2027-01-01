@@ -5,7 +5,7 @@ import { equals, FIXED_STEP_MS, wasteland as w, type Axial } from '@hex/sim';
 import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
 import { WASTE_ART } from './waste-art.ts';
-import { buildPanel, buildProblem, goalPanel, isLine, isOpenGround, menuPanel, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
+import { buildPanel, buildProblem, goalPanel, isLine, isOpenGround, menuPanel, pasteOrder, recipeName, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
 
 /** The new game in the wasteland (D72), at /wasteland.html, beside the old one until it can replace it. */
 
@@ -33,7 +33,7 @@ function save() {
   } catch { /* The game goes on without saves. */ }
 }
 
-const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, isRestarting: false };
+const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, copied: null, isRestarting: false };
 let state = restore();
 let view = NO_VIEW;
 let hover: Axial | null = null;
@@ -139,6 +139,12 @@ function act(asked: Act) {
       break;
     }
     case 'turn-ghost': view = { ...view, facing: (view.facing + 6 - asked.by) % 6 }; break;
+    case 'copy':
+    case 'paste': {
+      const building = state.buildings.find((b) => b.id === asked.building);
+      if (building) asked.type === 'copy' ? copy(building) : paste(building);
+      break;
+    }
     case 'choose': view = { ...view, chosen: asked.hex }; break;
     case 'ask-restart': view = { ...view, isRestarting: true }; break;
     case 'restart':
@@ -152,9 +158,21 @@ function act(asked: Act) {
   refresh();
 }
 
-/** Turns the building under the mouse, or else the chosen one. */
+function copy({ kind, recipe }: w.Building) {
+  if (!recipe) return say(`The ${w.buildingDef(kind).label} has no settings to copy`);
+  view = { ...view, copied: { kind, recipe } };
+  say(`Copied: ${w.buildingDef(kind).label}, ${recipeName(w.recipeDef(recipe)!)}`);
+}
+function paste(building: w.Building) {
+  const order = pasteOrder(building, view.copied);
+  if (typeof order === 'string') say(order);
+  else if (run(order)) say(`The ${w.buildingDef(building.kind).label} makes ${recipeName(w.recipeDef(view.copied!.recipe)!)} now`);
+}
+
+/** The building under the mouse, or else the chosen one. */
+const pointedAt = () => [hover, view.chosen].flatMap((hex) => (hex && w.buildingAt(state, hex)) || [])[0];
 function turnBuilding(isLeft: boolean) {
-  const building = [hover, view.chosen].flatMap((hex) => (hex && w.buildingAt(state, hex)) || [])[0];
+  const building = pointedAt();
   if (!building) return;
   if (building.facing === undefined) say(`The ${w.buildingDef(building.kind).label} has no direction. Tracks can use any of its walls`);
   else act(turnOf(state, building, isLeft));
@@ -166,6 +184,13 @@ document.addEventListener('click', (e) => {
 });
 
 addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'c' || e.key === 'v')) {
+    // Text that is selected, and fields, are for the browser.
+    const building = pointedAt();
+    if (!building || getSelection()?.isCollapsed === false || (e.target as Element).closest('input, textarea, [contenteditable]')) return;
+    e.preventDefault();
+    return act({ type: e.key === 'c' ? 'copy' : 'paste', building: building.id });
+  }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const pans: Readonly<Record<string, readonly [number, number]>> = {
     KeyW: [0, PAN], KeyA: [PAN, 0], KeyS: [0, -PAN], KeyD: [-PAN, 0], ArrowUp: [0, PAN], ArrowLeft: [PAN, 0], ArrowDown: [0, -PAN], ArrowRight: [-PAN, 0],
@@ -183,7 +208,7 @@ addEventListener('keydown', (e) => {
     if (view.placing) act({ type: 'turn-ghost', by: e.shiftKey ? -1 : 1 });
     else turnBuilding(e.shiftKey);
   } else if (e.code === 'Escape') {
-    view = view.placing ? { ...view, placing: null, points: [] } : NO_VIEW;
+    view = view.placing ? { ...view, placing: null, points: [] } : { ...NO_VIEW, copied: view.copied };
     refresh();
   }
 });

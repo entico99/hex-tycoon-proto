@@ -19,13 +19,16 @@ export interface View {
   readonly facing: number;
   /** The tile whose menu is open. */
   readonly menu: Axial | null;
+  /** What the player copied of a machine, to paste into others of its kind (D79). */
+  readonly copied: { readonly kind: w.BuildingKind; readonly recipe: string } | null;
   readonly isRestarting: boolean;
 }
 
 /** What a button does: an order to Rocky, or something on the page only. */
 export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'ask-restart' | 'restart' }
   /** Turns what is being placed, by sixths of a full turn to the right. */
-  | { readonly type: 'turn-ghost'; readonly by: number };
+  | { readonly type: 'turn-ghost'; readonly by: number }
+  | { readonly type: 'copy' | 'paste'; readonly building: number };
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (good: w.GoodId) => `<img class="icon" src="${GOOD_ICONS[good]}" alt="" />`;
@@ -66,8 +69,10 @@ export function goalOf(state: w.State): Goal {
   if (!has('kiln')) return { title: 'Build a Kiln', text: 'Twist Peat into Fiber Cord by hand.', needs: w.buildingDef('kiln').cost, build: 'kiln' };
   if (!state.discoveries.includes('mites')) {
     if (state.research) return { title: `Discovering ${mites.label}`, text: 'Meanwhile, fire more bricks. Each new machine needs some.', share: 1 - state.research.leftMs / mites.ms };
-    return { title: `Discover ${mites.label}`, text: 'Clay lies along the shore of the brine pool. The Kiln makes bricks of it with Peat as fuel, but only while somebody works it. Click it and let Rocky work.', needs: mites.price };
+    return { title: `Discover ${mites.label}`, text: 'Clay lies along the shore of the brine pool. The Kiln makes bricks of it with Peat as fuel, but only while somebody works it. Right-click it and let Rocky make Ceramic Bricks.', needs: mites.price };
   }
+  const idle = state.buildings.find((b) => w.statusOf(b) === 'needs-recipe' && !w.buildingDef(b.kind).places);
+  if (idle) return { title: `Choose what the ${w.buildingDef(idle.kind).label} makes`, text: 'Right-click it, or click it and choose in its panel. It waits until then.' };
   const fluids = w.discoveryDef('fluids');
   const canPay = w.goodsIn(w.lacks(w.owned(state), fluids.price)).length === 0;
   if (state.discoveries.includes('fluids')) return breedingGoal(state);
@@ -174,6 +179,7 @@ const madeBy = (building: w.Building) => named(w.goodsIn(w.recipeDef(building.re
 function statusText(state: w.State, building: w.Building): string {
   const status = w.statusNow(state, building);
   if (w.isByHand(state, building) && status === 'working') return 'Rocky works here';
+  if (status === 'needs-recipe') return 'Choose what it makes';
   if (status === 'needs-worker') return 'Stopped: nobody works here';
   return status === 'working' ? 'Working' : status === 'full' ? `Full of ${madeBy(building)}${building.kind === 'wheel' ? '' : ': take some out'}` : `Stopped: it needs ${named(w.missingIn(building))}`;
 }
@@ -235,6 +241,17 @@ function aqueductPanel(state: w.State, aqueduct: w.Aqueduct): string {
 <div class="row">${ask(state, { type: 'drain', aqueduct: id }, 'Take up')}<span class="quiet">Bricks come back</span></div>`;
 }
 
+/** What a machine can make now. */
+const choicesOf = (state: w.State, { kind, hex }: w.Building) => w.recipesAt(state.seed, kind, hex).filter((r) => !r.after || state.discoveries.includes(r.after));
+export const recipeName = (r: w.Recipe): string => r.label ?? w.goodDef(w.goodsIn(r.gives)[0]![0]).label;
+
+/** Pasting is the same as choosing the recipe by hand. Gives the order, or why there is none. */
+export function pasteOrder(building: w.Building, copied: View['copied']): w.Order | string {
+  if (!copied) return 'Copy the settings of a machine first';
+  if (copied.kind !== building.kind) return `These settings are for a ${w.buildingDef(copied.kind).label}`;
+  return { type: 'recipe', building: building.id, recipe: copied.recipe };
+}
+
 /** Turns what has a direction to the next one that is free, to the right or to the left. Directions count to the left. */
 export function turnOf(state: w.State, { id, facing = 0 }: w.Building, isLeft = false): w.Order {
   const all = [1, 2, 3, 4, 5].map((n): w.Order => ({ type: 'turn', building: id, facing: (facing + (isLeft ? n : 6 - n)) % 6 }));
@@ -255,14 +272,29 @@ function crewPanel(state: w.State, building: w.Building): string {
 ${crew.mites === 0 ? '' : `${food(crew.food, 'peat')}${state.discoveries.includes('fluids') || crew.paste > 0 ? food(crew.paste, 'paste') : ''}<p class="quiet">${eats === 100 ? 'They eat paste and work at full speed.' : eats === w.PEAT_PERCENT ? 'They eat Peat, which halves their speed.' : 'They are hungry, which leaves a quarter of their speed.'}</p>`}`;
 }
 
+/** The Stockpiles that touch a machine, or the machines that touch a Stockpile, and what passes between them. */
+function joinPanel(state: w.State, building: w.Building): string {
+  const row = (text: string, { good }: w.Join, hex: Axial) => `<div class="row">${good ? icon(good) : ''}<span class="grow">${text}</span>${button({ type: 'choose', hex }, 'Show')}</div>`;
+  const nameOf = (good: w.GoodId) => w.goodDef(good).label;
+  const rows = building.kind === 'stockpile'
+    ? state.buildings.flatMap((machine) => w.joinsOf(state, machine).filter((j) => j.pile === building).map((j) => {
+      const { label } = w.buildingDef(machine.kind);
+      return row(!j.good ? `Touches the ${label}, but has nothing for it` : j.way === 'in' ? `Supplies the ${label}` : `Takes ${nameOf(j.good)} from the ${label}`, j, machine.hex);
+    }))
+    : w.joinsOf(state, building).map((j) => row(!j.good ? 'A Stockpile with nothing for it' : j.way === 'in' ? `Gets ${nameOf(j.good)}` : `Puts out ${nameOf(j.good)}`, j, j.pile.hex));
+  if (rows.length === 0) return '';
+  return `<h2>${building.kind === 'stockpile' ? 'Machines beside it' : 'Stockpiles beside it'}</h2>${rows.join('')}`;
+}
+
 function buildingPanel(state: w.State, building: w.Building): string {
   const def = w.buildingDef(building.kind);
   const parts = [`<h2>${def.label}</h2><p class="quiet">${def.about}</p>`];
   const recipe = building.recipe ? w.recipeDef(building.recipe)! : undefined;
   const ready = w.readyIn(building);
+  const made = choicesOf(state, building);
+  if (!recipe && made.length > 0) parts.push(`<p><b>${statusText(state, building)}</b></p>`);
+  if (made.length > 1) parts.push(`<div class="row">${made.map((r) => button({ type: 'recipe', building: building.id, recipe: r.id }, recipeName(r), { isOn: r === recipe })).join('')}</div>`);
   if (recipe) {
-    const made = w.recipesAt(state.seed, building.kind, building.hex).filter((r) => !r.after || state.discoveries.includes(r.after));
-    if (made.length > 1) parts.push(`<div class="row">${made.map((r) => button({ type: 'recipe', building: building.id, recipe: r.id }, r.label ?? w.goodDef(w.goodsIn(r.gives)[0]![0]).label, { isOn: r === recipe })).join('')}</div>`);
     const uses = w.usesOf(recipe);
     const makes = `${w.inWords(recipe.gives)} in ${recipe.ms / 1000} s`;
     parts.push(`<p>${w.goodsIn(recipe.needs).length === 0 ? makes : `${w.inWords(recipe.needs)} become ${makes}`}.${recipe.isFuelled ? ` One Peat lasts for ${w.FUEL_ROUNDS}.` : ''}</p><p><b>${statusText(state, building)}</b></p>${bar(building.workedMs / recipe.ms)}`);
@@ -290,6 +322,7 @@ function buildingPanel(state: w.State, building: w.Building): string {
     parts.push(`<h2>Brine</h2><p>${names.length === 0 ? `No ${building.kind === 'wheel' ? 'Fungal Vat gets its' : 'Scoop-Wheel gives it'} brine yet. Lay an aqueduct.` : `${building.kind === 'wheel' ? 'Flows to' : 'Comes from'} ${names.length} ${w.buildingDef(names[0]!.kind).label}${names.length === 1 ? '' : 's'}.`}</p>`,
       ...lines.map((a) => `<div class="row"><span class="grow">Aqueduct, ${lengthOf(a)}</span>${button({ type: 'choose', hex: a.hexes[0]! }, 'Show')}</div>`));
   }
+  parts.push(joinPanel(state, building));
   const tracks = w.tracksOf(state, building.id);
   if (tracks.length > 0) parts.push('<h2>Tracks</h2>', ...tracks.map((track) => {
     const isSource = track.from.building === building.id;
@@ -297,7 +330,7 @@ function buildingPanel(state: w.State, building: w.Building): string {
     const count = w.mitesOn(track);
     return `<div class="row"><span class="grow">${isSource ? 'To' : 'From'} the ${w.buildingDef(other.kind).label}<small>${count} ${count === 1 ? 'mite' : 'mites'}</small></span>${button({ type: 'choose', hex: track.hexes[0]! }, 'Show')}</div>`;
   }));
-  if (building.facing !== undefined) parts.push(`<h2>Direction</h2><p class="quiet">Goods go in at one end and come out at the other, the way of its arrows. R turns it too.</p><div class="row">${ask(state, turnOf(state, building, true), '↺ Left')}${ask(state, turnOf(state, building), '↻ Right')}${ask(state, { type: 'turn', building: building.id }, 'Swap ends')}</div>`);
+  if (building.facing !== undefined) parts.push(`<h2>Direction</h2><p class="quiet">Goods pass the way of its arrows. A Stockpile that touches an end needs no track.</p><div class="row">${ask(state, turnOf(state, building, true), '↺ Left')}${ask(state, turnOf(state, building), '↻ Right (R)')}${ask(state, { type: 'turn', building: building.id }, 'Swap ends')}</div>`);
   parts.push(`<div class="row">${ask(state, { type: 'remove', building: building.id }, 'Take down')}<span class="quiet">${building.stock.brine ? 'All but the brine comes back' : 'All goods come back'}</span></div>`);
   return parts.join('');
 }
@@ -334,7 +367,7 @@ export const isOpenGround = (state: w.State, hex: Axial): boolean => {
 };
 
 /** The menu of a right click: in short words, what Rocky can do there. */
-export function menuPanel(state: w.State, { menu: hex }: View): string {
+export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
   if (!hex) return '';
   const item = (order: w.Order, label: string, more = '') => {
     const outcome = w.order(state, order);
@@ -354,17 +387,24 @@ export function menuPanel(state: w.State, { menu: hex }: View): string {
     const { id, kind } = building;
     const def = w.buildingDef(kind);
     title = def.label;
-    const recipes = w.recipesAt(state.seed, kind, building.hex).filter((r) => !r.after || state.discoveries.includes(r.after));
+    const recipes = choicesOf(state, building);
     const makes = (r: w.Recipe) => w.goodsIn(r.gives)[0]![0];
-    const nameOf = (r: w.Recipe) => r.label ?? w.goodDef(makes(r)).label;
     if (def.places) {
-      items.push(...recipes.map((r) => `<div class="row">${icon(makes(r))}<span class="grow">${nameOf(r)}</span>${[1, 5, 10].map((count) => ask(state, { type: 'work', building: id, recipe: r.id, count }, `×${count}`)).join('')}</div>`));
+      items.push(...recipes.map((r) => `<div class="row">${icon(makes(r))}<span class="grow">${recipeName(r)}</span>${[1, 5, 10].map((count) => ask(state, { type: 'work', building: id, recipe: r.id, count }, `×${count}`)).join('')}</div>`));
       if (hasMites) items.push(item({ type: 'staff', building: id, amount: 1 }, good('worker', 'Add'), `${building.crew?.mites ?? 0} / ${def.places}`));
       if (building.crew?.mites) items.push(...(hasPaste ? ['paste', 'peat'] as const : ['peat'] as const).map((food) => item({ type: 'serve', building: id, good: food, amount: 5 }, good(food, 'Feed 5'))));
-    } else if (recipes.length > 1) items.push(...recipes.map((r) => button({ type: 'recipe', building: id, recipe: r.id }, `${icon(makes(r))}<span>Make ${nameOf(r)}</span>`, { css: 'item', isOn: r.id === building.recipe })));
+    } else if (recipes.length > 1) items.push(...recipes.map((r) => button({ type: 'recipe', building: id, recipe: r.id }, `${icon(makes(r))}<span>Make ${recipeName(r)}</span>`, { css: 'item', isOn: r.id === building.recipe })));
     if (building.recipe && w.usesOf(w.recipeDef(building.recipe)!).some((g) => !w.isFluid(g))) items.push(item({ type: 'fill', building: id }, plain('Fill up')));
     items.push(...w.goodsIn(w.readyIn(building)).filter(([g]) => !w.isFluid(g)).map(([g, n]) => item({ type: 'take', building: id, good: g }, good(g, 'Take'), String(n))));
     if (kind === 'stockpile') items.push(...w.goodsIn(state.rocky.pack).filter(([g]) => w.stockpileRoom(building, g) > 0).map(([g, n]) => item({ type: 'stow', building: id, good: g }, good(g, 'Store'), String(n))));
+    if (recipes.length > 1) {
+      const refusal = building.recipe ? undefined : 'Choose what it makes first';
+      items.push(button({ type: 'copy', building: id }, `${plain('Copy settings')}<span>Ctrl C</span>`, { css: 'item', refusal }));
+      if (copied?.kind === kind) {
+        const outcome = w.order(state, pasteOrder(building, copied) as w.Order);
+        items.push(button({ type: 'paste', building: id }, `${plain(`Paste ${recipeName(w.recipeDef(copied.recipe)!)}`)}<span>Ctrl V</span>`, { css: 'item', refusal: outcome.ok ? undefined : outcome.reason }));
+      }
+    }
     if (building.facing !== undefined) items.push(item(turnOf(state, building), plain('Turn'), 'R'), item({ type: 'turn', building: id }, plain('Swap ends')));
     if (kind === 'lab') items.push(...w.DISCOVERIES.filter((d) => !d.isLater && !state.discoveries.includes(d.id)).map((d) => item({ type: 'research', discovery: d.id }, plain(d.label), chips(d.price))));
   } else if (track) {

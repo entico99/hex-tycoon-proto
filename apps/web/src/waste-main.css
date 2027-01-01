@@ -60,7 +60,7 @@ body {
 #tile {
   top: 8px;
   width: 290px;
-  max-height: calc(100vh - 130px);
+  max-height: calc(100vh - 190px);
   overflow: auto;
 }
 

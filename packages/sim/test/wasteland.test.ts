@@ -597,6 +597,76 @@ describe('machines that need a worker', () => {
     expect([first(fed).stock.peat, first(fed).crew!.food]).toEqual([10, w.LARDER]);
   });
 
+  describe('Stockpiles that touch it', () => {
+    const pile = (id: number, hex: Axial, stock: w.Goods = {}): w.Building => ({ id, kind: 'stockpile', hex, stock, recipe: null, workedMs: 0, heat: 0 });
+    // The machine lies on (0, 0) and (1, 0).
+    const [west, northwest, north, east, northeast] = [{ q: -1, r: 0 }, { q: -1, r: 1 }, { q: 1, r: -1 }, { q: 2, r: 0 }, { q: 2, r: -1 }];
+    const beside = (state: w.State, ...piles: w.Building[]): w.State => ({ ...state, nextId: 20, buildings: [...state.buildings, ...piles] });
+    const stocks = (state: w.State) => state.buildings.slice(1).map((b) => b.stock);
+
+    test('they supply it with one good each and take what it makes, through its crew', () => {
+      const state = beside(made('kiln', {}, {}, { mites: 2, paste: 20 }), pile(2, west, { clay: 50 }), pile(3, northwest, { peat: 60 }), pile(4, east));
+      const end = run(state, 60_000);
+      expect(stocks(end)[2]).toEqual({ brick: 20 });
+      expect(stocks(end)[0]).toEqual({ clay: 50 - 20 - (first(end).stock.clay ?? 0) });
+      expect(first(end).crew!.food).toBe(w.LARDER);
+      expect(w.joinsOf(end, first(end)).map(({ way, good }) => [way, good])).toEqual([['in', 'clay'], ['in', 'peat'], ['out', 'brick']]);
+    });
+
+    test('nothing moves without a worker', () => {
+      const state = beside(made('kiln', {}, { brick: 4 }), pile(2, west, { clay: 40 }), pile(3, east));
+      expect(run(state, 10_000).buildings).toEqual(state.buildings);
+    });
+
+    test('Rocky brings only what they lack, and leaves the bricks in them', () => {
+      const state = beside(made('kiln', { peat: 10 }), pile(2, west, { clay: 20 }), pile(3, east));
+      const begun = given(state, { type: 'work', building: 1, count: 10 });
+      expect(begun.jobs).toMatchObject([{ goods: { peat: 10 }, beside: { clay: 20 } }]);
+      expect(w.forecast(begun)).toEqual({ brick: 20 });
+      expect(refusal(begun, { type: 'work', building: 1, count: 1 })).toContain('Needs');
+      const end = until(begun, idle);
+      expect([first(end).stock, ...stocks(end), end.rocky.pack]).toEqual([{}, {}, { brick: 20 }, {}]);
+    });
+
+    test('one that holds the good comes first, then an empty one that touches only the exit', () => {
+      const crew = { mites: 2, paste: 20 };
+      const load = { clay: 2, peat: 1 };
+      const [held, free] = [beside(made('kiln', {}, load, crew), pile(2, east), pile(3, northeast, { brick: 5 })), beside(made('kiln', {}, load, crew), pile(2, north), pile(3, east))];
+      expect(stocks(run(held, 7000))).toEqual([{}, { brick: 7 }]);
+      expect(stocks(run(free, 7000))).toEqual([{}, { brick: 2 }]);
+    });
+
+    test('a full machine goes on once a Stockpile has room, and other goods stay out', () => {
+      const state = beside(made('kiln', {}, { brick: w.MACHINE_ROOM, clay: 20, peat: 10 }, { mites: 2, paste: 20 }), pile(2, east, { basalt: 3 }));
+      expect(w.statusOf(first(run(state, 1000)))).toBe('full');
+      expect(w.joinsOf(state, first(state))).toMatchObject([{ way: 'out', good: null }]);
+      const end = run(beside(state, pile(3, northeast)), 7000);
+      expect(stocks(end)).toEqual([{ basalt: 3 }, { brick: w.MACHINE_ROOM + 2 }]);
+    });
+
+    test('what the old recipe left goes back to the Stockpile that holds it', () => {
+      const state = beside(made('kiln', {}, { clay: 6 }, { mites: 1 }), pile(2, west, { clay: 10 }));
+      const changed = run(given(state, { type: 'recipe', building: 1, recipe: 'sealant' }), 100);
+      expect([first(changed).stock, stocks(changed)]).toEqual([{}, [{ clay: 16 }]]);
+    });
+
+    test('a saddlebag for a later order of Rocky stays in the Loom', () => {
+      const state = beside(made('loom', { cord: 3, wild: 1 }), pile(2, east));
+      const end = until(given(state, { type: 'work', building: 1, recipe: 'sew', count: 1 }, { type: 'work', building: 1, recipe: 'harness', count: 1 }), idle);
+      expect(stocks(end)).toEqual([{ worker: 1 }]);
+    });
+  });
+
+  test('a new machine waits for a recipe if it has a choice', () => {
+    const state = until(given(holding({ block: 20, cord: 10, peat: 1, clay: 2 }, { discoveries: ['kiln', 'mites'] }), { type: 'build', kind: 'kiln', hex: HOME }), idle);
+    expect([first(state).recipe, w.statusOf(first(state))]).toEqual([null, 'needs-recipe']);
+    for (const type of ['fill', 'work'] as const) expect(refusal(state, { type, building: first(state).id, count: 1 })).toBe('Choose what it makes first');
+    const ordered = until(given(state, { type: 'work', building: first(state).id, recipe: 'brick', count: 1 }), idle);
+    expect(first(ordered)).toMatchObject({ recipe: 'brick', stock: { brick: 2 } });
+    const grinder = until(given(holding({ block: 20, cord: 10 }, { discoveries: ['kiln'] }), { type: 'build', kind: 'grinder', hex: HOME }), idle);
+    expect(first(grinder).recipe).toBe('grind');
+  });
+
   test('tracks end at the end where goods go in and begin where they come out', () => {
     const state = made('kiln', { block: 40, brick: 8 });
     const pile: w.Building = { id: 7, kind: 'stockpile', hex: { q: 0, r: -4 }, stock: {}, recipe: null, workedMs: 0, heat: 0 };
@@ -645,7 +715,7 @@ function play(seed: number) {
   marks.discovered = state.tick * FIXED_STEP_MS;
   go(gather('basalt', seed), { type: 'craft', recipe: 'block', count: 10 }, { type: 'craft', recipe: 'cord', count: 5 });
   go({ type: 'build', kind: 'kiln', ...siteNear(state, 'kiln', HOME) }, gather('clay', seed), gather('peat', seed), gather('peat', seed));
-  go({ type: 'work', building: state.buildings.at(-1)!.id, count: 10 }, { type: 'craft', recipe: 'cord', count: 10 });
+  go({ type: 'work', building: state.buildings.at(-1)!.id, recipe: 'brick', count: 10 }, { type: 'craft', recipe: 'cord', count: 10 });
   const { price } = w.discoveryDef('mites');
   state = until(state, (s) => w.goodsIn(w.lacks(w.forecast(s), price)).length === 0);
   marks.priced = state.tick * FIXED_STEP_MS;
@@ -690,6 +760,7 @@ function playMites(seed: number) {
   go(craft('cord', 9));
   state = until(state, (s) => s.discoveries.includes('mites'));
   go({ type: 'build', kind: 'harvester', ...site('harvester', 'burrow') });
+  go({ type: 'recipe', building: of('harvester').id, recipe: 'catch' });
   bricks(10);
   go({ type: 'build', kind: 'loom', ...site('loom') });
   fetch('peat', 16);
@@ -699,7 +770,7 @@ function playMites(seed: number) {
   bricks(4);
   go({ type: 'discard', good: 'clay' }, dig('basalt'), craft('block', 20));
   fetch('peat', 10);
-  go({ type: 'fill', building: of('rig').id }, { type: 'work', building: of('loom').id, count: 1 });
+  go({ type: 'fill', building: of('rig').id }, { type: 'work', building: of('loom').id, recipe: 'sew', count: 1 });
   const { from, to, way } = w.lineThrough(state, 'track', [of('rig').hex, of('kiln').hex]);
   go({ type: 'track', from, to, ...way! });
   go({ type: 'recipe', building: of('loom').id, recipe: 'harness' }, { type: 'work', building: of('loom').id, count: 1 });

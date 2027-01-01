@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
-import { buildPanel, goalOf, isOpenGround, jobText, menuPanel, rockyPanel, slotsOf, tilePanel, toolsOf, turnOf, waitText, type View } from '../src/waste-panel.ts';
+import { buildPanel, goalOf, isOpenGround, jobText, menuPanel, pasteOrder, rockyPanel, slotsOf, tilePanel, toolsOf, turnOf, waitText, type View } from '../src/waste-panel.ts';
 
-const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, isRestarting: false };
+const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, copied: null, isRestarting: false };
 const start = w.newGame(1);
 const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind && w.isOnLand(f.hex))!.hex;
 const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
@@ -163,4 +163,24 @@ test('a long building turns to the next free direction, and says how while it is
   expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('↻ Right');
   expect(menuPanel(state, { ...view, menu: long.hex })).toContain('Turn');
   expect(buildPanel(state, { ...view, placing: 'kiln' })).toContain('↻ R');
+});
+
+test('settings go from one machine to another of its kind', () => {
+  const copied = { kind: 'kiln', recipe: 'sealant' } as const;
+  const state = { ...start, discoveries: ['kiln'] as const, buildings: [{ ...kiln, recipe: null }] };
+  expect(pasteOrder(kiln, copied)).toEqual({ type: 'recipe', building: kiln.id, recipe: 'sealant' });
+  expect(pasteOrder({ ...kiln, kind: 'loom' }, copied)).toBe('These settings are for a Kiln');
+  expect(pasteOrder(kiln, null)).toContain('Copy');
+  const menu = (view: View) => menuPanel(state, { ...view, menu: kiln.hex });
+  expect(menu(view)).not.toContain('Paste');
+  expect(menu({ ...view, copied })).toContain('Paste Resin Sealant');
+  expect(tilePanel(state, { ...view, chosen: kiln.hex })).toContain('Choose what it makes');
+});
+
+test('the panel names the Stockpiles that touch a machine', () => {
+  const long: w.Building = { ...kiln, hex: { q: 0, r: 0 }, facing: 0, crew: { mites: 0, ...w.EMPTY_LARDER } };
+  const pile: w.Building = { ...kiln, id: 9, kind: 'stockpile', recipe: null, hex: { q: -1, r: 0 }, stock: { clay: 5 } };
+  const state = { ...start, buildings: [long, pile] };
+  expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('Gets Clay');
+  expect(tilePanel(state, { ...view, chosen: pile.hex })).toContain('Supplies the Kiln');
 });

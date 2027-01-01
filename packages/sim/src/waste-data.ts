@@ -100,7 +100,7 @@ export interface BuildingDef {
 
 export const BUILDINGS: readonly BuildingDef[] = [
   { id: 'lab', label: 'Research Lab', about: 'Turns goods into discoveries.', cost: { block: 10 }, buildMs: 10_000, after: null },
-  { id: 'stockpile', label: 'Stockpile', about: 'Holds 200 of one good.', cost: { block: 5 }, buildMs: 10_000, after: null },
+  { id: 'stockpile', label: 'Stockpile', about: 'Holds 200 of one good. Touching an end of a Kiln or Loom, it trades with it without a track.', cost: { block: 5 }, buildMs: 10_000, after: null },
   { id: 'kiln', label: 'Kiln', about: 'Fires bricks from clay, or boils resin into sealant.', cost: { block: 10, cord: 5 }, buildMs: 15_000, after: 'kiln', isLong: true, places: 2 },
   { id: 'grinder', label: 'Grinder', about: 'Makes twice as much grit as grinding by hand.', cost: { block: 10, cord: 2 }, buildMs: 15_000, after: 'kiln' },
   { id: 'rig', label: 'Thumper-Chisel Rig', about: 'Digs basalt, quartz, clay or peat. Stands on the find, or on the shore.', cost: { grit: 4, brick: 8, cord: 2 }, buildMs: 20_000, after: 'mites', works: 'on', stands: 'on basalt, quartz, a grove or the clay shore' },

@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D78 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D79 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -876,6 +876,20 @@ Marcin asked for it on 2027-01-01 (21:48), in short words. It is for the wastela
 - **A right click** opens a menu with what Rocky can do there: gather, work every recipe of a Kiln or a Loom, research, fill, take, store, add and feed mites, and Walk here. What is refused is dimmed and says why. Removing things stays in the panel (Claude).
 - **Work for any recipe can be ordered ahead.** The machine changes to it when Rocky begins, and keeps it (Claude).
 - A press elsewhere, Esc or the wheel closes the menu and does nothing else on the map. A right click still leaves what is being placed (Claude).
+
+### D79. The wasteland: Stockpiles beside machines, recipes and copied settings
+
+Marcin decided it on 2027-01-01 (22:31 to 22:35). It is for the Kiln and the Harness Loom; machines of one tile follow when they get crews and ends of their own (Claude).
+
+- **A Stockpile that touches an end of the machine trades with it without a track.** One at the entry supplies it, one at the exit takes what it makes. Several can supply one machine, each with its own good.
+- **The worker hands the goods over**, a crew or Rocky, at once. Without a worker nothing moves. Machines never pass goods to each other like this, so tracks keep their purpose.
+- **Where goods go**: first to a Stockpile that holds the good, then to an empty one at the exit alone, and last to an empty one that touches both ends. An empty one that a track fills waits for its track (Claude).
+- Food at the entry fills the larder of the crew, after what the machine itself burns. Rocky brings only what the Stockpiles at the entry lack. What a later order of Rocky needs stays in the machine (Claude).
+- Stockpiles at the exit come before tracks that begin there, which load what does not fit (Claude).
+- A chute in the shared wall shows that the two are joined. Its arrow shows the way, and without one they have nothing for each other now (Claude).
+- **A new machine waits for a recipe** if it has a choice, and sets itself if not. An order to Rocky to work a recipe sets it too (Claude). Machines in running games keep theirs.
+- **When the recipe changes**, what is left goes back to a Stockpile at the entry that holds that good. Otherwise it lies ready (Claude).
+- **Settings can be copied** to machines of the same kind, from the menu or with Ctrl+C and Ctrl+V. Today that is the recipe alone; goods, mites and direction are no settings (Claude).
 
 ## Rules and numbers
 

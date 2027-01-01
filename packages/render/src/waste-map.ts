@@ -21,6 +21,8 @@ const SLAB = 9;
 const UNDER = 9;
 /** The hopper in the wall of a building where a track ends: how wide and deep it is. */
 const DOCK = { width: 36, depth: 13 };
+/** The chute between a machine and a Stockpile that touches it. */
+const CHUTE = { width: 22, depth: 8 };
 /** The mouth of an underpass: how wide it is, how long its ramp, and how deep the stone over it, which hides mites that go in or come out. */
 const MOUTH = { width: 37, ramp: 24, depth: 8 };
 /** Mites are out of sight this far before they are underground. */
@@ -91,9 +93,10 @@ export function progressOf({ rocky, jobs, buildings }: wasteland.State): number 
 }
 
 /** What holds a machine up: a good that is missing, one that it is full of, or a worker when all else is there. */
-function waitOf(state: wasteland.State, building: wasteland.Building): { readonly good: wasteland.GoodId | 'rocky'; readonly isFull: boolean } | null {
+function waitOf(state: wasteland.State, building: wasteland.Building): { readonly good: wasteland.GoodId | 'rocky' | 'recipe'; readonly isFull: boolean } | null {
   const status = wasteland.statusNow(state, building);
   const missing = wasteland.missingIn(building)[0];
+  if (status === 'needs-recipe') return { good: 'recipe', isFull: false };
   if (status === 'needs-goods') return { good: missing!, isFull: false };
   if (status === 'needs-worker') return missing ? null : { good: state.discoveries.includes('mites') ? 'worker' : 'rocky', isFull: false };
   return status === 'full' ? { good: wasteland.goodsIn(wasteland.recipeDef(building.recipe!)!.gives)[0]![0], isFull: true } : null;
@@ -369,6 +372,30 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     }
   };
 
+  /** The chute in the wall between a machine and a Stockpile that touches it. Its arrow shows which way goods pass. */
+  const drawJoin = (ctx: CanvasRenderingContext2D, { pile, end, way, good }: wasteland.Join) => {
+    const [from, to] = (way === 'in' ? [pile.hex, end] : [end, pile.hex]).map(hexToWorld) as [Point, Point];
+    ctx.save();
+    ctx.translate((from.x + to.x) / 2, (from.y + to.y) / 2);
+    ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
+    if (!good) ctx.globalAlpha = 0.45;
+    const { width, depth } = CHUTE;
+    for (const [edge, color] of [[0, COLORS.stoneEdge], [1, COLORS.dockRim], [2.5, COLORS.dockHole]] as const) {
+      ctx.fillStyle = color;
+      ctx.fillRect(edge - depth, edge - width / 2, 2 * (depth - edge), width - 2 * edge);
+    }
+    if (good) {
+      ctx.beginPath();
+      ctx.moveTo(-2, -4.5);
+      ctx.lineTo(2.5, 0);
+      ctx.lineTo(-2, 4.5);
+      ctx.strokeStyle = COLORS.place;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
   function drawStill(state: wasteland.State) {
     const { ctx, canvas } = still;
     const land = wasteland.landOf(state.seed);
@@ -469,6 +496,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       const held = kind === 'stockpile' && wasteland.goodsIn(stock)[0];
       if (held) picture(ctx, art.goods[held[0]], at, 0.95);
     }
+    for (const building of state.buildings) for (const join of wasteland.joinsOf(state, building)) drawJoin(ctx, join);
     for (const track of state.tracks) {
       drawDocks(ctx, laidOf(state, track));
       drawTunnels(ctx, laidOf(state, track), COLORS.below);
@@ -541,7 +569,13 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       ctx.strokeStyle = waits.isFull ? COLORS.ring : COLORS.bad;
       ctx.lineWidth = 2.5;
       ctx.stroke();
-      picture(ctx, waits.good === 'rocky' ? art.robot.sprite.src : art.goods[waits.good], at, (MARK_SIZE * 1.7) / HEX_SIZE);
+      if (waits.good === 'recipe') {
+        ctx.fillStyle = COLORS.chosen;
+        ctx.font = '700 17px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', at.x, at.y + 1);
+      } else picture(ctx, waits.good === 'rocky' ? art.robot.sprite.src : art.goods[waits.good], at, (MARK_SIZE * 1.7) / HEX_SIZE);
     }
     const share = progressOf(state);
     state.jobs.forEach((job, i) => {
@@ -699,7 +733,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         walker = newWalker(hexToWorld(next.rocky.hex));
         isStillStale = true;
       } else if (!equals(old.rocky.hex, next.rocky.hex)) walker = passes(walker, hexToWorld(next.rocky.hex));
-      const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}:${hexKey(b.hex)}:${b.facing ?? ''}:${b.crew?.mites ?? ''}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : ''}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()} ${s.aqueducts.map((a) => a.id).join()}`;
+      const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}:${hexKey(b.hex)}:${b.facing ?? ''}:${b.crew?.mites ?? ''}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : wasteland.joinsOf(s, b).map((j) => `${j.way}${j.good}`)}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()} ${s.aqueducts.map((a) => a.id).join()}`;
       if (old && looks(old) !== looks(next)) isStillStale = true;
       const jams = (s: wasteland.State) => JSON.stringify(jamsOf(s));
       if (old && old.tracks !== next.tracks && jams(old) !== jams(next)) isMovingStale = true;
