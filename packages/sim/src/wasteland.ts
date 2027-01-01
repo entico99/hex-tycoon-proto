@@ -205,7 +205,7 @@ export function packRoom(pack: Goods, good: GoodId): number {
 }
 
 /** The most that a machine holds of what it uses up. */
-function inputsOf({ recipe }: Pick<Building, 'recipe'>): Goods {
+export function inputsOf({ recipe }: Pick<Building, 'recipe'>): Goods {
   if (!recipe) return {};
   const { needs, isFuelled, isOnce } = recipeDef(recipe)!;
   return { ...plus({}, needs, isOnce ? 1 : MACHINE_ROUNDS), ...(isFuelled ? { peat: FUEL_ROOM } : {}) };

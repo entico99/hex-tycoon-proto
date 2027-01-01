@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D81 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D82 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -913,6 +913,15 @@ Discovery 4 of the locked table, Carapace Revival, costs 25 Ceramic Bricks, 15 Q
 - **Two build twice as fast** (locked): a Rocky without orders, within 2 tiles of where the other one builds, helps by itself. That goes for building, taking down, and laying or taking up lines, not for gathering or making things (Claude).
 - They can work two machines at once, but never one together (Claude).
 - Two small goals: free the second Rocky, and build something with both (Claude).
+
+### D82. The wasteland: where the panels are
+
+Marcin asked for it on 2027-01-01 (23:45). Only places and grouping change, no rules and no steps. Points marked (Claude) are readings.
+
+- **Rocky at the bottom**: the pack on the left, Make by hand in the middle, orders on the right (Claude).
+- **The build menu on the left**, as a list with prices and keys. New game stands in the corner below it (Claude).
+- **The panel of a machine** has two visible parts. Crew holds the mites, what they eat, and Rocky. Production holds materials, recipes and output, in this order. Name and state stand above both, and no part goes away when it is empty (Claude).
+- A Stockpile beside the machine is named at the good that it brings or takes (Claude).
 
 ## Rules and numbers
 

@@ -56,29 +56,108 @@ body {
   transform: translateX(-50%);
 }
 
-#rocky,
+/* What can be built on the left, the chosen tile on the right, and Rocky between them at the bottom. */
+#build {
+  top: 8px;
+  left: 8px;
+  width: 258px;
+  max-height: calc(100vh - 70px);
+  overflow: auto;
+  padding: 8px;
+}
+
+#game {
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+}
+
 #tile {
   top: 8px;
-  width: 290px;
-  max-height: calc(100vh - 190px);
+  right: 8px;
+  width: 300px;
+  max-height: calc(100vh - 16px);
   overflow: auto;
 }
 
 #rocky {
-  left: 8px;
-}
-
-#tile {
-  right: 8px;
-}
-
-#build {
+  right: 316px;
   bottom: 8px;
-  left: 50%;
-  width: max-content;
-  max-width: calc(100vw - 16px);
-  padding: 6px 8px 8px;
-  transform: translateX(-50%);
+  left: 274px;
+  display: grid;
+  grid-template-columns: minmax(190px, 250px) minmax(210px, 260px) minmax(170px, 1fr);
+  gap: 18px;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 10px 12px 4px;
+}
+
+#rocky .row {
+  margin-bottom: 3px;
+}
+
+#rocky .row button {
+  padding: 4px 8px;
+}
+
+.orders {
+  max-height: 138px;
+  overflow: auto;
+}
+
+/* The parts of a machine. */
+.part {
+  margin: 0 -4px 8px;
+  padding: 8px 9px 4px;
+  border: 1px solid #3d494d;
+  border-radius: 7px;
+  background: #1c2326;
+}
+
+.card h3 {
+  display: flex;
+  align-items: center;
+  min-height: 31px;
+  margin: 6px 0 4px;
+  border-top: 1px solid #333d40;
+  color: #c9b98f;
+  font-size: 13px;
+}
+
+.card h3 .grow {
+  flex: 1;
+}
+
+.card h3 button {
+  color: #e6ebe4;
+  font-weight: 400;
+}
+
+.part h2 + h3 {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.join {
+  color: #8ccf9a;
+  font-weight: 400;
+}
+
+.card .recipe {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  margin-bottom: 5px;
+  text-align: left;
+}
+
+.recipe small {
+  display: block;
+  color: #a3aeab;
 }
 
 .card button {
@@ -110,17 +189,12 @@ body {
 }
 
 #build h1 {
-  margin-bottom: 4px;
+  margin: 0 2px 6px;
 }
 
 .tools {
-  display: flex;
-  gap: 6px;
-}
-
-.tools > button {
-  flex: 0 1 auto;
-  min-width: 0;
+  display: grid;
+  gap: 4px;
 }
 
 /* What the goal asks for. */
@@ -138,19 +212,30 @@ body {
   color: #8ccf9a;
 }
 
-#build button {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 2px;
-  width: 118px;
-  padding: 5px 4px;
-  font-size: 13px;
+.tools button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px 3px 4px;
+  text-align: left;
 }
 
-#build button > img {
-  width: 46px;
-  height: 46px;
+.tools .grow {
+  flex: 1;
+}
+
+.tools small {
+  display: block;
+}
+
+.tools button > img {
+  width: 36px;
+  height: 36px;
+}
+
+.tools kbd {
+  color: #a3aeab;
+  font: inherit;
 }
 
 .slots {
@@ -234,7 +319,7 @@ body {
 
 #toast {
   position: fixed;
-  bottom: 178px;
+  bottom: 250px;
   left: 50%;
   margin: 0;
   padding: 9px 14px;
@@ -264,11 +349,6 @@ body {
 .card .bad {
   margin-bottom: 4px;
   color: #ff8a75;
-}
-
-#build .row button {
-  width: auto;
-  padding: 4px 9px;
 }
 
 #menu {

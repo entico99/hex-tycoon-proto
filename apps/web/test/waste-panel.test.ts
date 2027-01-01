@@ -75,7 +75,7 @@ describe('panels', () => {
     const state: w.State = { ...start, discoveries: ['kiln', 'mites', 'fluids'], buildings: [wheel, vat], aqueducts: [aqueduct] };
     const panel = (hex: w.Building['hex'], s = state) => tilePanel(s, { ...view, chosen: hex });
     expect(panel(aqueduct.hexes[0]!)).toMatch(/from the <b>Brine Scoop-Wheel<\/b> to the <b>Fungal Vat/);
-    expect(panel(shore)).toContain('3 Brine');
+    expect(panel(shore)).toMatch(/Output.*3 \/ 40/s);
     expect(panel(shore)).not.toContain('>Take<');
     expect(panel(vat.hex)).toContain('Comes from 1 Brine Scoop-Wheel');
     expect(panel(vat.hex, { ...state, aqueducts: [] })).toContain('Lay an aqueduct');
@@ -106,12 +106,12 @@ test('a machine that needs a worker says so, and offers Rocky and its places', (
   const crew = { mites: 0, ...w.EMPTY_LARDER };
   const at = (more: Partial<w.Building>, state: Partial<w.State> = {}) => tilePanel({ ...start, ...state, buildings: [{ ...kiln, facing: 0, crew, stock: { clay: 20, peat: 10 }, ...more }] }, { ...view, chosen: kiln.hex });
   expect(at({})).toContain('Stopped: nobody works here');
-  expect(at({})).toContain('Rocky works it');
+  expect(at({})).toMatch(/Crew.*Production.*Materials.*Recipes.*Output/s);
   expect(at({})).not.toContain('of 2 mites'); // nobody has seen a mite yet
   const discoveries = ['kiln', 'mites'] as const;
   expect(at({}, { discoveries })).toContain('0 of 2 mites');
-  expect(at({ crew: { ...crew, mites: 1, food: 5, fedMs: 1000 } }, { discoveries })).toContain('Work at 25% of full speed');
-  expect(at({ crew: { ...crew, mites: 2, fedMs: 1000, isOnPaste: true } }, { discoveries })).toContain('Work at 100% of full speed');
+  expect(at({ crew: { ...crew, mites: 1, food: 5, fedMs: 1000 } }, { discoveries })).toContain('Speed: 25%');
+  expect(at({ crew: { ...crew, mites: 2, fedMs: 1000, isOnPaste: true } }, { discoveries })).toContain('Speed: 100%');
   const working = { ...start, buildings: [{ ...kiln, facing: 0, crew, stock: { clay: 20, peat: 10 } }] };
   const job = w.order(working, { type: 'work', building: 1, count: 5 });
   expect(job.ok && jobText(job.state, job.state.jobs[0]!)).toBe('Work the Kiln: Ceramic Brick, 0 of 5 rounds');
@@ -181,7 +181,7 @@ test('the panel names the Stockpiles that touch a machine', () => {
   const long: w.Building = { ...kiln, hex: { q: 0, r: 0 }, facing: 0, crew: { mites: 0, ...w.EMPTY_LARDER } };
   const pile: w.Building = { ...kiln, id: 9, kind: 'stockpile', recipe: null, hex: { q: -1, r: 0 }, stock: { clay: 5 } };
   const state = { ...start, buildings: [long, pile] };
-  expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('Gets Clay');
+  expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('from the Stockpile beside it');
   expect(tilePanel(state, { ...view, chosen: pile.hex })).toContain('Supplies the Kiln');
 });
 

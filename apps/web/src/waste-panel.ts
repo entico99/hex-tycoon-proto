@@ -178,7 +178,7 @@ export const slotsOf = (pack: w.Goods): { readonly good: w.GoodId; readonly coun
     return Array.from({ length: Math.ceil(n / stack) }, (_, i) => ({ good, count: Math.min(stack, n - i * stack) }));
   });
 
-export function rockyPanel(state: w.State, { picked, isRestarting }: View): string {
+export function rockyPanel(state: w.State, { picked }: View): string {
   const slots = slotsOf(state.rocky.pack);
   const held = picked && state.rocky.pack[picked] ? picked : null;
   const cells = Array.from({ length: w.PACK_SLOTS }, (_, i) => {
@@ -197,12 +197,14 @@ export function rockyPanel(state: w.State, { picked, isRestarting }: View): stri
     const isHelping = w.isHelped(w.switched(s));
     return button(s === state ? { type: 'leave' } : { type: 'switch' }, `<b>Rocky ${s.rocky.id}</b><small>${first ? jobText(s, first) : isHelping ? 'Helps to build' : 'No orders'}</small>`, { isOn: s === state, css: 'who', ...(s === state ? {} : { title: 'Give orders to this one (Q)' }) });
   });
-  return `${rockies ? `<div class="whos">${rockies.join('')}</div>` : ''}<h2>${state.other ? `Pack of Rocky ${state.rocky.id}` : 'Rocky’s pack'}</h2><div class="slots">${cells.join('')}</div>
-${held ? `<div class="row"><span class="grow">${state.rocky.pack[held]} ${w.goodDef(held).label}</span>${button({ type: 'discard', good: held }, 'Throw away')}</div>` : ''}
-<h2>Make by hand</h2>${byHand.join('')}
-<h2>Orders</h2>${w.isHelped(state) ? '<p>Both work on it, twice as fast.</p>' : ''}${jobs.length > 0 ? jobs.join('') : '<p class="quiet">None. Left-click open ground to send Rocky there. Right-click anything for what Rocky can do.</p>'}
-<h2>Game</h2><div class="row">${isRestarting ? `<span class="grow">Lose this game?</span>${button({ type: 'restart' }, 'Start over')}` : button({ type: 'ask-restart' }, 'New game')}</div>`;
+  return `<div>${rockies ? `<div class="whos">${rockies.join('')}</div>` : ''}<h2>${state.other ? `Pack of Rocky ${state.rocky.id}` : 'Rocky’s pack'}</h2><div class="slots">${cells.join('')}</div>
+${held ? `<div class="row"><span class="grow">${state.rocky.pack[held]} ${w.goodDef(held).label}</span>${button({ type: 'discard', good: held }, 'Throw away')}</div>` : ''}</div>
+<div><h2>Make by hand</h2>${byHand.join('')}</div>
+<div><h2>Orders</h2><div class="orders">${w.isHelped(state) ? '<p>Both work on it, twice as fast.</p>' : ''}${jobs.length > 0 ? jobs.join('') : '<p class="quiet">None. Left-click open ground to send Rocky there. Right-click anything for what Rocky can do.</p>'}</div></div>`;
 }
+
+export const gamePanel = ({ isRestarting }: View): string =>
+  (isRestarting ? `<span>Lose this game?</span>${button({ type: 'restart' }, 'Start over')}${button({ type: 'leave' }, 'Keep it')}` : button({ type: 'ask-restart' }, 'New game'));
 
 const named = (goods: readonly w.GoodId[]) => goods.map((id) => w.goodDef(id).label).join(' and ');
 /** What a machine is full of when it cannot go on. */
@@ -290,18 +292,51 @@ export function turnOf(state: w.State, { id, facing = 0 }: w.Building, isLeft = 
   return all.find((order) => w.order(state, order).ok) ?? all[0]!;
 }
 
-/** Who works a machine, and what its crew eats. */
-function crewPanel(state: w.State, building: w.Building): string {
+/** Who works a machine: mites and what they eat, and Rocky. */
+function crewSection(state: w.State, building: w.Building): string {
   const { id, kind, crew } = building;
   const { places } = w.buildingDef(kind);
   if (!crew || !places) return '';
-  const byHand = `<div class="row"><span class="grow">Rocky works it<small>Rounds at full speed</small></span>${[1, 5, 10].map((count) => ask(state, { type: 'work', building: id, count }, String(count))).join('')}</div>`;
-  if (!state.discoveries.includes('mites')) return `<h2>Work</h2>${byHand}`;
-  const food = (held: number, good: w.FoodId) => `<div class="row">${icon(good)}<span class="grow">${held} ${w.goodDef(good).label}</span>${ask(state, { type: 'serve', building: id, good, amount: 5 }, '+5')}</div>`;
-  const speed = w.speedOf(building);
+  const byHand = `<div class="row">${ROCKY_ICON}<span class="grow">Rocky<small>Works rounds</small></span>${[1, 5, 10].map((count) => ask(state, { type: 'work', building: id, count }, String(count))).join('')}</div>`;
+  if (!state.discoveries.includes('mites')) return section('Crew', byHand);
+  const food = (held: number, good: w.FoodId) => `<div class="row">${icon(good)}<span class="grow">${w.goodDef(good).label}<small>${held} / ${w.LARDER} to eat${beside(state, building, good, crew.mites > 0 && !(building.recipe && w.usesOf(w.recipeDef(building.recipe)!).includes(good)))}</small></span>${ask(state, { type: 'serve', building: id, good, amount: 5 }, '+5')}</div>`;
   const eats = w.percentOf(crew);
-  return `<h2>Work</h2>${byHand}<div class="row">${icon('worker')}<span class="grow">${crew.mites} of ${places} ${places === 1 ? 'mite' : 'mites'}<small>${crew.mites === 0 ? (places === 1 ? 'It works all day' : 'One gives half speed, two full speed') : `Work at ${speed}% of full speed`}</small></span>${ask(state, { type: 'dismiss', building: id, amount: 1 }, '−1')}${ask(state, { type: 'staff', building: id, amount: 1 }, '+1')}</div>
-${crew.mites === 0 ? '' : `${food(crew.food, 'peat')}${state.discoveries.includes('fluids') || crew.paste > 0 ? food(crew.paste, 'paste') : ''}<p class="quiet">${eats === 100 ? 'They eat paste and work at full speed.' : eats === w.PEAT_PERCENT ? 'They eat Peat, which halves their speed.' : 'They are hungry, which leaves a quarter of their speed.'}</p>`}`;
+  const mood = crew.mites === 0 ? (places === 1 ? 'One mite works here all day.' : 'One mite gives half speed, two full speed.')
+    : `${eats === 100 ? 'They eat paste.' : eats === w.PEAT_PERCENT ? 'They eat Peat, which halves their speed.' : 'They are hungry, which leaves a quarter of their speed.'} Speed: ${w.speedOf(building)}%`;
+  return section('Crew', `<div class="row">${icon('worker')}<span class="grow">${crew.mites} of ${places} ${places === 1 ? 'mite' : 'mites'}</span>${ask(state, { type: 'dismiss', building: id, amount: 1 }, '−1')}${ask(state, { type: 'staff', building: id, amount: 1 }, '+1')}</div>
+${food(crew.food, 'peat')}${state.discoveries.includes('fluids') || crew.paste > 0 ? food(crew.paste, 'paste') : ''}<p class="quiet">${mood}</p>${byHand}`);
+}
+
+const ROCKY_ICON = `<img class="icon" src="${WASTE_ART.robots[0].sprite.src}" alt="" />`;
+const section = (title: string, body: string) => `<section class="part" aria-label="${title}"><h2>${title}</h2>${body}</section>`;
+
+/** Marks a good that a Stockpile beside the machine brings or takes. */
+function beside(state: w.State, building: w.Building, good: w.GoodId, isOn = true): string {
+  const join = isOn && w.joinsOf(state, building).find((j) => j.good === good);
+  return join ? `, <b class="join">${join.way === 'in' ? 'from' : 'to'} the Stockpile beside it</b>` : '';
+}
+
+/** What a machine has to work with, what it can make of it, and what it has made, always in this order. */
+function productionSection(state: w.State, building: w.Building): string {
+  const { id, stock } = building;
+  const recipe = building.recipe ? w.recipeDef(building.recipe)! : undefined;
+  const uses = recipe ? w.usesOf(recipe) : [];
+  const room = w.inputsOf(building);
+  const materials = uses.map((good) => `<div class="row">${icon(good)}<span class="grow">${w.goodDef(good).label}<small>${stock[good] ?? 0} / ${room[good]}${recipe!.isFuelled && good === 'peat' ? ', as fuel' : ''}${w.isFluid(good) ? ', over an aqueduct' : beside(state, building, good)}</small></span></div>`);
+  const isFillable = uses.some((good) => !w.isFluid(good));
+  const recipes = choicesOf(state, building).map((r) => {
+    const from = w.usesOf(r).length === 0 ? '' : `${w.goodsIn(r.needs).length === 0 ? '' : `${w.inWords(r.needs)} give `}`;
+    const about = `${from}${w.goodsIn(r.gives)[0]![1]} in ${r.ms / 1000} s${r.isFuelled ? `, 1 Peat for ${w.FUEL_ROUNDS}` : ''}`;
+    return `${button({ type: 'recipe', building: id, recipe: r.id }, `${icon(w.goodsIn(r.gives)[0]![0])}<span>${recipeName(r)}<small>${about}</small></span>`, { isOn: r === recipe, css: 'recipe' })}${r === recipe ? bar(building.workedMs / r.ms) : ''}`;
+  });
+  const ready = w.readyIn(building);
+  const made = recipe ? w.goodsIn(recipe.gives).map(([good]) => good) : [];
+  const outputs = [...made, ...w.goodsIn(ready).map(([good]) => good).filter((good) => !made.includes(good))].map((good) =>
+    `<div class="row">${icon(good)}<span class="grow">${w.goodDef(good).label}<small>${stock[good] ?? 0}${made.includes(good) ? ` / ${recipe!.isOnce ? 1 : w.MACHINE_ROOM}` : ' left over'}${beside(state, building, good)}</small></span>${w.isFluid(good) ? '' : ask(state, { type: 'take', building: id, good }, 'Take')}</div>`);
+  const none = (text: string) => `<p class="quiet">${text}</p>`;
+  return section('Production', `<h3><span class="grow">Materials</span>${isFillable ? ask(state, { type: 'fill', building: id }, 'Fill up') : ''}</h3>${materials.join('') || none(recipe ? 'It needs none.' : 'Choose a recipe first.')}
+<h3>${recipes.length === 1 ? 'Recipe' : 'Recipes'}</h3>${recipes.join('')}
+<h3>Output</h3>${outputs.join('') || none('Nothing yet.')}`);
 }
 
 /** The Stockpiles that touch a machine, or the machines that touch a Stockpile, and what passes between them. */
@@ -313,27 +348,17 @@ function joinPanel(state: w.State, building: w.Building): string {
       const { label } = w.buildingDef(machine.kind);
       return row(!j.good ? `Touches the ${label}, but has nothing for it` : j.way === 'in' ? `Supplies the ${label}` : `Takes ${nameOf(j.good)} from the ${label}`, j, machine.hex);
     }))
-    : w.joinsOf(state, building).map((j) => row(!j.good ? 'A Stockpile with nothing for it' : j.way === 'in' ? `Gets ${nameOf(j.good)}` : `Puts out ${nameOf(j.good)}`, j, j.pile.hex));
+    : w.joinsOf(state, building).filter((j) => !j.good).map((j) => row('A Stockpile with nothing for it', j, j.pile.hex));
   if (rows.length === 0) return '';
   return `<h2>${building.kind === 'stockpile' ? 'Machines beside it' : 'Stockpiles beside it'}</h2>${rows.join('')}`;
 }
 
 function buildingPanel(state: w.State, building: w.Building): string {
   const def = w.buildingDef(building.kind);
-  const parts = [`<h2>${def.label}</h2><p class="quiet">${def.about}</p>`];
-  const recipe = building.recipe ? w.recipeDef(building.recipe)! : undefined;
-  const ready = w.readyIn(building);
-  const made = choicesOf(state, building);
-  if (!recipe && made.length > 0) parts.push(`<p><b>${statusText(state, building)}</b></p>`);
-  if (made.length > 1) parts.push(`<div class="row">${made.map((r) => button({ type: 'recipe', building: building.id, recipe: r.id }, recipeName(r), { isOn: r === recipe })).join('')}</div>`);
-  if (recipe) {
-    const uses = w.usesOf(recipe);
-    const makes = `${w.inWords(recipe.gives)} in ${recipe.ms / 1000} s`;
-    parts.push(`<p>${w.goodsIn(recipe.needs).length === 0 ? makes : `${w.inWords(recipe.needs)} become ${makes}`}.${recipe.isFuelled ? ` One Peat lasts for ${w.FUEL_ROUNDS}.` : ''}</p><p><b>${statusText(state, building)}</b></p>${bar(building.workedMs / recipe.ms)}`);
-    if (uses.some((id) => !w.isFluid(id))) parts.push(`<div class="row"><span class="grow">${uses.map((id) => `<span class="chip" title="${w.goodDef(id).label}">${icon(id)}${building.stock[id] ?? 0}</span>`).join(' ')}</span>${ask(state, { type: 'fill', building: building.id }, 'Fill up')}</div>`);
-  }
-  parts.push(crewPanel(state, building));
-  for (const [good, n] of w.goodsIn(ready)) parts.push(`<div class="row">${icon(good)}<span class="grow">${n} ${w.goodDef(good).label}</span>${w.isFluid(good) ? '' : ask(state, { type: 'take', building: building.id, good }, 'Take')}</div>`);
+  const isMachine = w.recipesAt(state.seed, building.kind, building.hex).length > 0;
+  const parts = [`<h2>${def.label}</h2>${isMachine ? `<p><b>${statusText(state, building)}</b></p>` : ''}<p class="quiet">${def.about}</p>`];
+  if (isMachine) parts.push(crewSection(state, building), productionSection(state, building));
+  else for (const [good, n] of w.goodsIn(w.readyIn(building))) parts.push(`<div class="row">${icon(good)}<span class="grow">${n} ${w.goodDef(good).label}</span>${ask(state, { type: 'take', building: building.id, good }, 'Take')}</div>`);
   if (building.kind === 'stockpile') {
     const stowable = w.goodsIn(state.rocky.pack).filter(([good]) => w.stockpileRoom(building, good) > 0);
     parts.push(...stowable.map(([good, n]) => `<div class="row">${icon(good)}<span class="grow">${n} ${w.goodDef(good).label} in the pack</span>${ask(state, { type: 'stow', building: building.id, good }, 'Put in')}</div>`));
@@ -570,7 +595,7 @@ export function buildPanel(state: w.State, view: View): string {
   return `${title}<div class="tools">${toolsOf(state).map((tool, i) => {
     const { label, cost, about } = isLine(tool) ? { ...w.LINES[tool], cost: w.lineCost(tool, 1) } : w.buildingDef(tool);
     const src = isLine(tool) ? LINE_ICONS[tool] : WASTE_ART.buildings[tool].src;
-    return button({ type: 'place', kind: tool }, `<img src="${src}" alt="" /><span>${TOOL_KEYS[i]} ${label}</span>${isLine(tool) ? partsOf(tool).map(([goods, what]) => `<span>${chips(goods)} ${what}</span>`).join('') : `<span>${chips(cost)}</span>`}`, { refusal: buildProblem(state, tool), isOn: tool === placing, title: about, ...(tool === goal ? { css: 'next' } : {}) });
+    return button({ type: 'place', kind: tool }, `<img src="${src}" alt="" /><span class="grow">${label}<small>${isLine(tool) ? partsOf(tool).map(([goods, what]) => `${chips(goods)} ${what}`).join(', ') : chips(cost)}</small></span><kbd>${TOOL_KEYS[i]}</kbd>`, { refusal: buildProblem(state, tool), isOn: tool === placing, title: about, ...(tool === goal ? { css: 'next' } : {}) });
   }).join('')}</div>`;
 }
 

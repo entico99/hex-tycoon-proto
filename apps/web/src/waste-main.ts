@@ -5,7 +5,7 @@ import { distance, equals, FIXED_STEP_MS, wasteland as w, type Axial } from '@he
 import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
 import { WASTE_ART } from './waste-art.ts';
-import { buildPanel, buildProblem, costPanel, dragTo, goalPanel, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
+import { buildPanel, buildProblem, costPanel, dragTo, gamePanel, goalPanel, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
 
 /** The new game in the wasteland (D72), at /wasteland.html, beside the old one until it can replace it. */
 
@@ -354,6 +354,7 @@ function refresh() {
   show('rocky', rockyPanel(state, view));
   show('tile', tilePanel(state, view));
   show('build', buildPanel(state, view));
+  show('game', gamePanel(view));
   showMenu();
 }
 refresh();

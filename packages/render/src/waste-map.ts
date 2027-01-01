@@ -13,7 +13,7 @@ import { newWalker, passes, strideFrame, walk, type Walker } from './walker.ts';
 
 const MIN_ZOOM = 0.5;
 /** Above and below the land at the start, for the panels there, in pixels. */
-const MARGIN = 290;
+const MARGIN = 350;
 const SPIRE_SIZE = 6.4;
 /** Of a Stone Track, and how long one slab is, in world units. */
 const STONE_WIDTH = 27;
