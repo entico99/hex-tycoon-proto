@@ -99,6 +99,9 @@ const build = (kind: w.BuildingKind, text: string): Goal => ({ title: `Build a $
 
 /** After the discovery of brine and breeding. */
 function breedingGoal(state: w.State): Goal {
+  const next = w.discoveryDef('revival');
+  if (state.discoveries.includes('revival')) return rockyGoal(state);
+  if (state.research) return { title: `Discovering ${next.label}`, text: 'Meanwhile, make Nutrient Paste and Resin Sealant. The solvent takes 5 and 4.', share: 1 - state.research.leftMs / next.ms };
   const of = (kind: w.BuildingKind) => state.buildings.filter((b) => b.kind === kind);
   const has = (badge: w.BadgeId) => state.badges.includes(badge);
   if (of('wheel').length === 0) return build('wheel', 'It lifts brine out of the pool. Put it on the shore, where clay lies.');
@@ -110,9 +113,21 @@ function breedingGoal(state: w.State): Goal {
     return { title: 'Breed mites', text: 'Bring a wild mite and 3 Nutrient Paste to the Nursery. Beside the burrow, a Bio-Harvester catches wild ones.', needs: { wild: 1, paste: 3 } };
   }
   if (!has('twelve')) return { title: 'Grow the herd', text: 'The Loom makes workers from tamed mites too: switch what it makes. Right-click a track, or a machine with a free place, to add them. All of them count together, 12 in all.' };
-  const next = w.discoveryDef('revival');
-  if (w.goodsIn(w.lacks(w.owned(state), next.price)).length > 0) return { title: `Save up for ${next.label}`, text: 'A second Rocky lies somewhere in its shell.', needs: next.price };
-  return { title: 'You made it!', text: `This would pay for ${next.label}. The second Rocky comes with the next version.`, needs: next.price };
+  return { title: `Discover ${next.label}`, text: 'A second Rocky lies in its shell near the edge of the land. This discovery can free it. Research it in the Lab.', needs: next.price };
+}
+
+/** From the discovery of the solvent on, until two Rockies work. */
+function rockyGoal(state: w.State): Goal {
+  if (state.shell) {
+    if (w.owned(state).solvent) return { title: 'Free the second Rocky', text: 'Right-click its shell, near the edge of the land. Rocky fetches the solvent and pours it over the crust.', needs: { solvent: 1 } };
+    const vat = state.buildings.find((b) => b.recipe === 'solvent');
+    if (vat) return { title: 'Brew Revival Solvent', text: 'Right-click that Fungal Vat and fill it up. It takes 10 seconds.', needs: w.recipeDef('solvent')!.needs };
+    return { title: 'Brew Revival Solvent', text: 'Right-click the Fungal Vat and switch it to Revival Solvent. Paste that it holds is used for it, so Rocky only brings the sealant.', needs: w.recipeDef('solvent')!.needs };
+  }
+  if (!state.badges.includes('pair')) return { title: 'Build with both Rockies', text: `Q changes between them. Let one build something and send the other one there. Without orders, and within ${w.HELP_RANGE} tiles, it helps: twice as fast. They share goods through Stockpiles.` };
+  const next = w.discoveryDef('capping');
+  if (w.goodsIn(w.lacks(w.owned(state), next.price)).length > 0) return { title: `Save up for ${next.label}`, text: 'The heat of the rift can drive machines.', needs: next.price };
+  return { title: 'You made it!', text: `This would pay for ${next.label}. Steam comes with the next version.`, needs: next.price };
 }
 
 export function goalPanel(state: w.State): string {
@@ -140,6 +155,7 @@ export function jobText(state: w.State, job: w.Job): string {
     case 'staff': return `Put ${job.amount} ${job.amount === 1 ? 'mite' : 'mites'} into the ${at(job.building)}`;
     case 'dismiss': return `Take ${job.amount} ${job.amount === 1 ? 'mite' : 'mites'} out of the ${at(job.building)}`;
     case 'serve': return `Bring ${job.amount} ${w.goodDef(job.good).label} to the crew of the ${at(job.building)}`;
+    case 'revive': return 'Free the second Rocky';
     case 'research': return `Bring goods for ${w.discoveryDef(job.discovery).label}`;
     case 'stow': return `Put ${w.goodDef(job.good).label} into the ${at(job.building)}`;
     case 'take': return `Take ${w.goodDef(job.good).label} from the ${at(job.building)}`;
@@ -176,10 +192,15 @@ export function rockyPanel(state: w.State, { picked, isRestarting }: View): stri
   });
   const jobs = state.jobs.map((job, i) =>
     `<div class="row"><span class="grow">${jobText(state, job)}</span>${button({ type: 'cancel', job: job.id }, '×', { title: 'Cancel' })}</div>${i === 0 ? bar(progressOf(state) ?? 0) : ''}`);
-  return `<h2>Rocky’s pack</h2><div class="slots">${cells.join('')}</div>
+  const rockies = state.other && [state, w.switched(state)].sort((a, b) => a.rocky.id - b.rocky.id).map((s) => {
+    const [first] = s.jobs;
+    const isHelping = w.isHelped(w.switched(s));
+    return button(s === state ? { type: 'leave' } : { type: 'switch' }, `<b>Rocky ${s.rocky.id}</b><small>${first ? jobText(s, first) : isHelping ? 'Helps to build' : 'No orders'}</small>`, { isOn: s === state, css: 'who', ...(s === state ? {} : { title: 'Give orders to this one (Q)' }) });
+  });
+  return `${rockies ? `<div class="whos">${rockies.join('')}</div>` : ''}<h2>${state.other ? `Pack of Rocky ${state.rocky.id}` : 'Rocky’s pack'}</h2><div class="slots">${cells.join('')}</div>
 ${held ? `<div class="row"><span class="grow">${state.rocky.pack[held]} ${w.goodDef(held).label}</span>${button({ type: 'discard', good: held }, 'Throw away')}</div>` : ''}
 <h2>Make by hand</h2>${byHand.join('')}
-<h2>Orders</h2>${jobs.length > 0 ? jobs.join('') : '<p class="quiet">None. Left-click open ground to send Rocky there. Right-click anything for what Rocky can do.</p>'}
+<h2>Orders</h2>${w.isHelped(state) ? '<p>Both work on it, twice as fast.</p>' : ''}${jobs.length > 0 ? jobs.join('') : '<p class="quiet">None. Left-click open ground to send Rocky there. Right-click anything for what Rocky can do.</p>'}
 <h2>Game</h2><div class="row">${isRestarting ? `<span class="grow">Lose this game?</span>${button({ type: 'restart' }, 'Start over')}` : button({ type: 'ask-restart' }, 'New game')}</div>`;
 }
 
@@ -253,7 +274,7 @@ function aqueductPanel(state: w.State, aqueduct: w.Aqueduct): string {
 }
 
 /** What a machine can make now. */
-const choicesOf = (state: w.State, { kind, hex }: w.Building) => w.recipesAt(state.seed, kind, hex).filter((r) => !r.after || state.discoveries.includes(r.after));
+const choicesOf = (state: w.State, { kind, hex }: w.Building) => w.choicesAt(state, kind, hex);
 export const recipeName = (r: w.Recipe): string => r.label ?? w.goodDef(w.goodsIn(r.gives)[0]![0]).label;
 
 /** Pasting is the same as choosing the recipe by hand. Gives the order, or why there is none. */
@@ -357,10 +378,13 @@ export function tilePanel(state: w.State, { chosen }: View): string {
   if (track) return trackPanel(state, track);
   const aqueduct = w.aqueductAt(state, chosen);
   if (aqueduct) return aqueductPanel(state, aqueduct);
+  if (state.shell && equals(state.shell, chosen)) {
+    return `<h2>A Rocky in its shell</h2><p class="quiet">It has slept here for ages. Revival Solvent from a Fungal Vat would soften the crust.</p>${state.discoveries.includes('revival') ? `<div class="row"><span class="grow">${chips({ solvent: 1 }, w.owned(state))}</span>${ask(state, { type: 'revive' }, 'Free it')}</div>` : `<p>Needs the discovery ${w.discoveryDef('revival').label}.</p>`}`;
+  }
   const land = w.landOf(state.seed);
   const kind = land.findAt.get(hexKey(chosen));
   if (!kind && !w.isOnLand(chosen)) return '';
-  const site = state.jobs.find((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, chosen)));
+  const site = w.allJobs(state).find((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, chosen)));
   const gives = w.gatherable(land, chosen);
   const below = w.tunnelAt(state, chosen);
   const [title, about] = site?.type === 'build' ? [w.buildingDef(site.kind).label, 'Rocky will build it here.']
@@ -374,7 +398,7 @@ export function tilePanel(state: w.State, { chosen }: View): string {
 export const isOpenGround = (state: w.State, hex: Axial): boolean => {
   const land = w.landOf(state.seed);
   return w.canWalk(land, hex) && !land.findAt.has(hexKey(hex)) && w.gatherable(land, hex).length === 0 && !w.buildingAt(state, hex) && !w.trackAt(state, hex) && !w.aqueductAt(state, hex)
-    && !state.jobs.some((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, hex)));
+    && !(state.shell && equals(state.shell, hex)) && !w.allJobs(state).some((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, hex)));
 };
 
 /** The menu of a right click: in short words, what Rocky can do there. */
@@ -432,10 +456,15 @@ export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
   } else {
     const kind = land.findAt.get(hexKey(hex));
     const gives = w.gatherable(land, hex);
-    title = kind ? w.FINDS[kind].label : gives.length > 0 ? 'Shore' : '';
+    const isShell = state.shell && equals(state.shell, hex);
+    if (isShell) items.push(item({ type: 'revive' }, plain('Free this Rocky'), chips({ solvent: 1 })));
+    title = isShell ? 'A Rocky in its shell' : kind ? w.FINDS[kind].label : gives.length > 0 ? 'Shore' : '';
     items.push(...gives.map((g) => item({ type: 'gather', hex, good: g }, good(g, 'Gather'), String(w.GATHER_COUNT))));
   }
-  if (w.canWalk(land, hex)) items.push(item({ type: 'walk', hex }, plain('Walk here')));
+  if (state.other && equals(state.other.rocky.hex, hex)) items.unshift(item({ type: 'switch' }, plain(`Order Rocky ${state.other.rocky.id}`), 'Q'));
+  // A Rocky that stands there without orders helps.
+  const isSite = state.other?.jobs.some((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, hex)));
+  if (w.canWalk(land, hex)) items.push(item({ type: 'walk', hex }, plain(isSite ? 'Help to build' : 'Walk here')));
   return items.length === 0 ? '' : `${title ? `<h2>${title}</h2>` : ''}${items.join('')}`;
 }
 

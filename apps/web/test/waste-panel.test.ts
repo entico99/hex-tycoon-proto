@@ -11,7 +11,7 @@ const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind
 const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
 
 test('every picture is there', () => {
-  const files = [...Object.values(LINE_ICONS), WASTE_ART.clay, WASTE_ART.spire, ...Object.values(WASTE_ART.finds).flat(), ...Object.values(WASTE_ART.goods),
+  const files = [...Object.values(LINE_ICONS), WASTE_ART.clay, WASTE_ART.spire, WASTE_ART.shell, ...WASTE_ART.robots.flatMap(({ sprite, walk }) => [sprite.src, walk!.src]), ...Object.values(WASTE_ART.finds).flat(), ...Object.values(WASTE_ART.goods),
     ...Object.values(WASTE_ART.buildings).flatMap(({ src, glow, part }) => [src, glow, part].filter((f) => f !== undefined))];
   expect(files.filter((f) => !existsSync(join(import.meta.dirname, '../public', f)))).toEqual([]);
 });
@@ -209,4 +209,30 @@ test('goals that count mites say where they go and how many work already', () =>
   const state = { ...start, discoveries: ['kiln', 'mites', 'fluids'] as const, buildings: [crewed] };
   expect(goalPanel(state)).toMatch(/12 mites on tracks or in machines <b>2 \/ 12</);
   expect(goalPanel({ ...state, badges: ['twelve'] })).not.toContain('/ 12');
+});
+
+describe('two Rockies', () => {
+  const discoveries = ['kiln', 'mites', 'fluids', 'revival'] as const;
+  const asleep: w.State = { ...start, discoveries, buildings: [kiln] };
+  const awake: w.State = { ...asleep, shell: null, other: { rocky: { ...start.rocky, id: 2, hex: { q: 2, r: 0 } }, jobs: [] } };
+
+  test('the goals lead to the second one and to work together', () => {
+    const titles = [asleep, { ...asleep, rocky: { ...start.rocky, pack: { solvent: 1 } } }, awake, { ...awake, badges: ['freed', 'pair'] as const }].map((s) => goalOf(s).title);
+    expect(titles).toEqual(['Brew Revival Solvent', 'Free the second Rocky', 'Build with both Rockies', 'Save up for Rift Capping']);
+  });
+
+  test('the shell can be looked at and freed', () => {
+    expect(isOpenGround(start, start.shell!)).toBe(false);
+    expect(tilePanel(start, { ...view, chosen: start.shell })).toContain('Needs the discovery Carapace Revival');
+    expect(menuPanel({ ...asleep, rocky: { ...start.rocky, pack: { solvent: 1 } } }, { ...view, menu: start.shell })).toContain('Free this Rocky');
+  });
+
+  test('the panel shows what both do, and lets the player choose', () => {
+    expect(rockyPanel(start, view)).not.toContain('Rocky 2');
+    const site = w.LAND.find((h) => !w.siteProblem(awake, h, 'lab'))!;
+    const busy: w.State = { ...awake, other: { ...awake.other!, jobs: [{ id: 9, done: 0, type: 'build', kind: 'lab', hex: site }] } };
+    expect(rockyPanel(busy, view)).toMatch(/Rocky 1.*No orders.*Rocky 2.*Build the Research Lab/s);
+    expect(menuPanel(busy, { ...view, menu: site })).toContain('Help to build');
+    expect(menuPanel(busy, { ...view, menu: { q: 2, r: 0 } })).toContain('Order Rocky 2');
+  });
 });

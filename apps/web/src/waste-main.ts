@@ -48,7 +48,8 @@ const map = createWasteMap(part('field'), WASTE_ART, {
     // Open ground has nothing to look at, so a click there sends Rocky.
     const isWalk = isOpenGround(state, hex);
     view = { ...view, chosen: isWalk ? null : hex };
-    if (isWalk) run({ type: 'walk', hex });
+    // A click on the other Rocky chooses it.
+    if (isWalk) run(state.other && equals(state.other.rocky.hex, hex) ? { type: 'switch' } : { type: 'walk', hex });
     refresh();
   },
   onHover(hex, at) {
@@ -286,7 +287,9 @@ addEventListener('keydown', (e) => {
     map.panBy(...way);
   }
   else if (kind) act({ type: 'place', kind });
-  else if (e.code === 'KeyR') {
+  else if (e.code === 'KeyQ') {
+    if (state.other && !e.repeat) act({ type: 'switch' });
+  } else if (e.code === 'KeyR') {
     if (view.placing) act({ type: 'turn-ghost', by: e.shiftKey ? -1 : 1 });
     else turnBuilding(e.shiftKey);
   } else if (e.code === 'Backspace' && (view.route || view.points.length > 0)) act({ type: 'take-back' });

@@ -306,3 +306,25 @@ body {
 #menu button.item > span:nth-of-type(1) {
   flex: 1;
 }
+
+/* The two Rockies, and what each of them does. */
+.whos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.card .who {
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who small {
+  display: block;
+  overflow: hidden;
+  color: #a3aeab;
+  text-overflow: ellipsis;
+}

@@ -146,4 +146,15 @@ export function stepToward(land: Land, from: Axial, to: Axial): Axial | undefine
   return here === undefined ? undefined : neighbors(from).find((n) => steps.get(hexKey(n)) === here - 1);
 }
 
+/** Keeps the place of the shell apart from the rest of the land. */
+const SHELL = 77;
+/** Where the second Rocky lies in its shell (D81): on bare ground near the edge, away from finds if that is possible. */
+export function shellPlace(seed: number, isFree: (hex: Axial) => boolean = () => true): Axial {
+  const land = landOf(seed);
+  const open = LAND.filter((hex) => canWalk(land, hex) && !land.findAt.has(hexKey(hex)) && gatherable(land, hex).length === 0 && distance(MIDDLE, hex) >= 2 && isFree(hex));
+  const apart = open.filter((hex) => neighbors(hex).every((n) => !land.findAt.has(hexKey(n))));
+  const far = apart.filter((hex) => distance(MIDDLE, hex) >= RADIUS - 1);
+  return pick(createRng(mix32(mix32(seed) ^ SHELL)), [far, apart, open].find((tiles) => tiles.length > 0)!);
+}
+
 export const isSpire = (hex: Axial): boolean => distance(hex, SPIRE) <= 1;

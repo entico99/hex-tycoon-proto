@@ -29,5 +29,6 @@ export const WASTE_ART: WasteArt = {
   },
   mite: MITE_ART.empty,
   goods: GOOD_ICONS,
-  robot: ART.robots[0]!,
+  robots: [ART.robots[0]!, { ...ART.robots[0]!, sprite: { ...ART.robots[0]!.sprite, src: vector('robot-2') }, walk: { ...ART.robots[0]!.walk!, src: vector('robot-walk-2') } }],
+  shell: vector('waste-shell'),
 };

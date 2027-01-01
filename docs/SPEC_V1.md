@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D80 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D81 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -902,6 +902,17 @@ Marcin asked on 2027-01-01 (22:58) that each segment of a track has its own cost
 - **Drawing by hand**: a click on open ground pins the route there. Holding the button and dragging lays it tile by tile, without looking for a way: going back takes tiles away, a sharp corner is cut, and what is in the way is passed underground. Backspace takes back the last point (Claude).
 - **Change route** (Claude), in the panel and the menu of a finished line: drag any tile elsewhere, as often as needed, and agree with Enter. The rest of the line stays where that makes sense.
 - Only the difference in price is paid or comes back. Rocky lays the new tiles, and the line runs on its old way until all of them are there. Mites, food and direction stay, and mites keep their share of the way (Claude).
+
+### D81. The wasteland, fourth step: the second Rocky
+
+Discovery 4 of the locked table, Carapace Revival, costs 25 Ceramic Bricks, 15 Quartz Grit and 10 Nutrient Paste. Points marked (Claude) are readings, open to change.
+
+- **Revival Solvent** is made once, in a Fungal Vat: 5 Nutrient Paste and 4 Resin Sealant in 10 seconds. The Vat takes goods for one round only, and goes back to paste when the second Rocky is free. Then it is no choice any more (Claude).
+- **The second Rocky lies in its shell** from the start, on bare ground near the edge, away from finds. Nothing can be built there. Rocky pours the solvent over it in 5 seconds (Claude). Saved games get a shell where nothing stands.
+- **Each Rocky has its own pack and its own orders** (Claude). Q, a click on the other one, or the two buttons above the orders choose which one takes orders. They share goods through Stockpiles and machines. Goods that one has been promised from a building are not promised to the other.
+- **Two build twice as fast** (locked): a Rocky without orders, within 2 tiles of where the other one builds, helps by itself. That goes for building, taking down, and laying or taking up lines, not for gathering or making things (Claude).
+- They can work two machines at once, but never one together (Claude).
+- Two small goals: free the second Rocky, and build something with both (Claude).
 
 ## Rules and numbers
 
