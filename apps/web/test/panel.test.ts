@@ -3,7 +3,7 @@ import {
   applyCommand, buildingAt, claimHex, createInitialState, deserialize, depositAt, distance, hexesOf, newStructure, openJobs, reveal, tick, UNIT, type Command, type SimState, type StructureKind,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { inFrom, lit, opened, outTo, seamed, withSource } from '../../../packages/sim/test/helpers.ts';
+import { inFrom, lit, opened, outTo, seamed, small, withSource } from '../../../packages/sim/test/helpers.ts';
 import { asPlanned, cargoCount, describePanel, discoveryNote, modeTargets, NO_FOCUS, openingHint, seeksPower, shownState, stockItems, tapCommand, tapMode, type Focus, type Mode } from '../src/panel.ts';
 
 const SEED = 7;
@@ -953,7 +953,7 @@ test('a new game leads to the first power, then to storage, one step at a time',
   // The first vent lies on the player's own land (D59).
   const vent = { q: 0, r: -1 };
   const spot = at(vent.q, vent.r);
-  const name = 'Fumarole at (0,-1)';
+  const name = 'Thermal Rift at (0,-1)';
   expect(openingHint(state)).toBe(`Gather 40 Scrap by hand on a Scrap Field, then build a Vent Clamp on the ${name}: it gives the first power.`);
   expect(describePanel(state, spot).view!.lines).toContain(openingHint(state));
   for (let i = 0; i < 2; i++) state = wait(press(state, at(1, 0), 'Gather 20 Scrap by hand'), 300);
@@ -979,7 +979,7 @@ test('without a vent on the land, the hint leads to the next one', () => {
 });
 
 test('a tap that reaches no Scrap Field leads to a pylon first', () => {
-  const start = createInitialState(SEED);
+  const start = small(SEED);
   const holding = (metal: number): SimState => ({
     ...start, techs: ['power-network'], bots: [{ ...start.bots[0]!, cargo: { metal: metal * UNIT } }],
     structures: [{ ...newStructure(1, 'clamp', { q: 5, r: 0 }), source: 'seep' }],

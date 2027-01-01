@@ -14,17 +14,17 @@ import type {
 } from './state.ts';
 import { isStructureKind, PICKUP_MODES, structureDef, type StructureKind } from './structures.ts';
 import { isTechId, RESEARCH, techDef, type TechId } from './techs.ts';
-import { terrainByCode } from './terrain.ts';
-import { createInitialState, generateMap, inMap, ORIGIN, sourceAt } from './world.ts';
+import { terrainByCode, VOID } from './terrain.ts';
+import { createInitialState, generateMap, inMap, LAND_RADIUS, ORIGIN, sourceAt, START } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 28;
+export const SAVE_VERSION = 29;
 
 /**
  * Regions before version 24 have no sources of power (D58), and buildings before version 28 have sides
- * where there are plain walls now (D67). Those games still load, for tests and tools, but `loadGame` refuses them. Marcin wants no migration of old games for now.
+ * where there are plain walls now (D67). Before version 29 they are small (D68). Those games still load, for tests and tools, but `loadGame` refuses them. Marcin wants no migration of old games for now.
  */
-export const OLDEST_PLAYABLE = 28;
+export const OLDEST_PLAYABLE = 29;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -75,7 +75,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       throw new SaveError(DAMAGED);
     }
     const chunks = map['chunks'];
-    const deposits = generateDeposits(seed, { chunkSize: map['chunkSize'], chunks }, ORIGIN);
+    const deposits = generateDeposits(seed, { chunkSize: map['chunkSize'], chunks }, ORIGIN, { radius: LAND_RADIUS, rift: START.rift });
     return {
       ...save,
       state: {
@@ -547,6 +547,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   26: (save) => save,
   // Walls lost their ports, and the Basalt Extractor is gone (D67). `loadGame` refuses games from before, so nothing is fitted.
   27: (save) => save,
+  // Regions are large hexagons (D68). An older one keeps its shape, and `loadGame` refuses it.
+  28: (save) => save,
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -647,12 +649,12 @@ export function deserialize(json: string): SaveFile {
   return { format, version: SAVE_VERSION, seed: world, state: loaded };
 }
 
-/** Loads a game to play on. Throws SaveError on anything unusable, and on a game from before the sides of D67. */
+/** Loads a game to play on. Throws SaveError on anything unusable, and on a game from before the large regions of D68. */
 export function loadGame(json: string): SaveFile {
   // The version comes first: such a game may hold buildings that are gone.
   const { version } = parse(json);
   if (isCount(version) && version < OLDEST_PLAYABLE) {
-    throw new OutdatedError('That game is from before the new sides of buildings and cannot go on');
+    throw new OutdatedError('That game is from before the large map and cannot go on');
   }
   return deserialize(json);
 }
@@ -841,7 +843,7 @@ function isMap(map: unknown): map is GameMap {
     map['chunks'].every(
       (c: unknown) =>
         isChunkCoord(c) &&
-        isLayer(c['terrain'], (char) => terrainByCode(char) !== undefined) &&
+        isLayer(c['terrain'], (char) => char === VOID || terrainByCode(char) !== undefined) &&
         isLayer(c['deposits'], (char) => char === NO_DEPOSIT || depositByCode(char) !== undefined) &&
         isLayer(c['seen'], (char) => isFlag(char) || char === '2') && isLayer(c['claimed'], isFlag),
     )

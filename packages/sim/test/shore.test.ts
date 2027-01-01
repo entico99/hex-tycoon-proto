@@ -4,24 +4,23 @@ import {
   isSeen, neighbors, ORIGIN, reveal, survey, terrainAt, terrainByCode,
 } from '../src/index.ts';
 import type { Axial } from '../src/index.ts';
-import { island, play, reasonFor, run, settle, opened } from './helpers.ts';
+import { island, play, reasonFor, regions, run, settle } from './helpers.ts';
 
 const claim = (q: number, r = 0) => ({ type: 'claim', hex: { q, r } }) as const;
 const scout = (q: number, r = 0) => ({ type: 'scout', hex: { q, r } }) as const;
 
-test('water shows and can be claimed along the shore, and what lies further out stays in the fog', () => {
+test('a lake shows as a whole from its shore, and can be claimed only along it (D34, D70)', () => {
   const s = island({ 2: 'w', 3: 'w', 4: 'w' });
   expect(survey(s.map, { q: 2, r: 0 })).toMatchObject({ kind: 'known', terrain: { id: 'water' } });
   const own = settle(play(s, claim(2)));
   expect(isClaimed(own.map, { q: 2, r: 0 })).toBe(true);
-  expect(isSeen(own.map, { q: 3, r: 0 })).toBe(false);
-  expect(reasonFor(own, claim(3))).toBe('Not explored yet');
+  for (const q of [2, 3, 4]) expect(isSeen(s.map, { q, r: 0 })).toBe(true);
+  // The land on the other side stays in the fog.
+  expect(isSeen(s.map, { q: 5, r: 0 })).toBe(false);
+  expect(reasonFor(own, claim(3))).toBe('Only water along your own shore can be claimed');
   for (const state of [s, own]) {
     expect(reasonFor(state, scout(3))).toBe('Off the shore: bots explore only next to land they know');
   }
-  // The bot may go to the shore, and sees no further from there.
-  const visited = settle(play(own, scout(2)));
-  expect(isSeen(visited.map, { q: 3, r: 0 })).toBe(false);
 });
 
 test('water that an older save has seen can be claimed only from land, not from other water', () => {
@@ -52,16 +51,17 @@ test('a claim of water that counts on ordered land goes when that land is cancel
   expect(isClaimed(settle(ordered).map, { q: 3, r: 0 })).toBe(true);
 });
 
-test('a corridor out to sea is refused without saying what the fog hides', () => {
+test('a corridor out to sea is refused, and on unexplored land without saying what the fog hides', () => {
   const s = settle(play(island({ 2: 'w', 3: 'w' }), claim(2)));
   const lay = (q: number) => ({ type: 'lay', hex: { q, r: 0 }, in: 3, out: 0, channel: 'solids' }) as const;
   expect(reasonFor(s, lay(2))).toBe('Corridors cannot cross Water');
-  expect(reasonFor(s, lay(3))).toBe('Not explored yet');
+  expect(reasonFor(s, lay(3))).toBe('Corridors cannot cross Water');
+  expect(reasonFor(s, lay(6))).toBe('Not explored yet');
 });
 
 test('no water cuts land off, in any region', () => {
-  for (let seed = 0; seed < 150; seed++) {
-    let { map } = opened(seed);
+  for (const [name, start] of regions(150)) {
+    let { map } = start;
     const open: Axial[] = hexesOf(map).filter((h) => isClaimed(map, h));
     // Claims whatever the rules allow, with what each claim shows.
     for (const from of open) {
@@ -74,7 +74,7 @@ test('no water cuts land off, in any region', () => {
     }
     const cutOff = hexesOf(map).filter((h) =>
       !terrainAt(map, h)!.shoreOnly && !depositAt(map, h) && !isClaimed(map, h));
-    expect(cutOff.map(hexKey), `seed ${seed}`).toEqual([]);
+    expect(cutOff.map(hexKey), name).toEqual([]);
   }
 });
 

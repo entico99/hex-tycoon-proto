@@ -1,5 +1,6 @@
 import { HEX_SIZE, type Point } from './layout.ts';
 
+/** How far out the view always goes. In a region that is larger than the screen then, it goes on until all of it shows. */
 export const MIN_ZOOM = 0.25;
 /** Close enough that the edge of a hex is 200 pixels long, the size that art is made for (D56). */
 export const MAX_ZOOM = 200 / HEX_SIZE;
@@ -30,9 +31,13 @@ export const pan = (camera: Camera, dx: number, dy: number): Camera => ({
   y: camera.y - dy / camera.zoom,
 });
 
+/** The smallest zoom for a region of this size in world units: all of it fits on the screen, with some space around it (D68). */
+export const minZoomFor = (region: Size, view: Size): number =>
+  Math.min(MIN_ZOOM, (0.94 * view.width) / region.width, (0.94 * view.height) / region.height);
+
 /** Zooms while keeping the world point under `anchor` in place. */
-export function zoomAt(camera: Camera, view: Size, anchor: Point, factor: number): Camera {
-  const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, camera.zoom * factor));
+export function zoomAt(camera: Camera, view: Size, anchor: Point, factor: number, minZoom = MIN_ZOOM): Camera {
+  const zoom = Math.min(MAX_ZOOM, Math.max(minZoom, camera.zoom * factor));
   const before = screenToWorld(camera, view, anchor);
   const after = screenToWorld({ ...camera, zoom }, view, anchor);
   return { x: camera.x + before.x - after.x, y: camera.y + before.y - after.y, zoom };

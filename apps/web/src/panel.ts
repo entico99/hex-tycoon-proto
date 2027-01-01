@@ -1,6 +1,6 @@
 import {
   absorptionAt, addJob, applyCommand, autoConnect, linkChanges, reconnect, cutByTurn, type FixedSides, type AnyLink, bestBend, bestRotation, lineProblem, linesOf, neighbors, nextShape, pieceAt, piecesOf, shapeOf, turnBend, canRotate, outTaken, fixedSides, isStorage, SIDE_NAMES, blockedMove, buildingAt, canReadSignal, captureBlueprint, claimFrontier, clearances, CORRIDOR_TIERS, BACKPACK_SLOTS, HAND_GRIND, isHaulGround, ORIGIN, packBeside, slotsTaken, ECOLOGY, ecologyAt, entries,
-  distance, equals, funds, hasRoom, hexesOf, isClaimed, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
+  distance, equals, funds, claimedHexes, hasRoom, isClaimed, knownHexes, EU_VALUES, EXPANSION, euOf, JOB_TICK_MS, jobSite, jobTicks, loadOf, openJobs, orderedJobs, portsOf, quoteJob,
   amountOf, gives, homeFor, loadAmount, reservedAt, lacksRoom, leftOutNote, nextJob, packSlots, reliefFor, missingGoods, pickupMode, SOURCE_UNAVAILABLE, sourceList, UNPAID, type Quote,
   isShort, isThrottled, junctionCargo, powerRange, powerReports, reaches, refusedGoods, resourceDef, RESOURCES, scaleAmounts, siteById, storesOneGood, STRUCTURES, structureById, structureDef,
   canResearch, RESEARCH, researchProgress, workDef, type TechId,
@@ -263,7 +263,7 @@ export function modeTargets(state: SimState, mode: Mode, planning = false): Axia
   const candidates =
     mode.type === 'link'
       ? (tip ? neighbors(tip) : [])
-      : [...hexesOf(state.map).filter((h) => isClaimed(state.map, h)), ...hexesFor('claim')];
+      : [...claimedHexes(state.map), ...hexesFor('claim')];
   return candidates.filter((hex) => {
     const command = tapCommand(state, mode, hex, planning);
     if (!command) return false;
@@ -605,7 +605,7 @@ const canPay = (state: SimState, cost: Amounts): boolean =>
   entries(cost).every(([id, n]) => (funds(state)[id] ?? 0) >= n * UNIT);
 
 /** Vents that the player has found, the nearest to the start first. */
-const knownVents = ({ map }: SimState) => hexesOf(map).flatMap((hex) => {
+const knownVents = ({ map }: SimState) => knownHexes(map).flatMap((hex) => {
   const known = survey(map, hex);
   return known.kind === 'known' && known.deposit?.source?.tap === 'vent' ? [{ hex, label: known.deposit.label }] : [];
 }).sort((a, b) => distance(ORIGIN, a.hex) - distance(ORIGIN, b.hex));
@@ -628,7 +628,7 @@ function pylonHint(state: SimState): string | undefined {
   // Whoever has built something that uses power knows by now.
   if (state.structures.some((s) => structureDef(s.kind).power?.uses)) return undefined;
   const pylon = structureDef('pylon');
-  const fields = hexesOf(state.map).filter((hex) => isClaimed(state.map, hex) && terrainAt(state.map, hex)?.byHand);
+  const fields = claimedHexes(state.map).filter((hex) => terrainAt(state.map, hex)?.byHand);
   if (lockOf(state, pylon.id) || fields.length === 0 || fields.some((hex) => isPowered(state, hex))) return undefined;
   const so = `No power reaches your Scrap Fields yet. A ${pylon.label} carries it on`;
   return canPay(state, pylon.cost) ? `${so}, and there is enough to build one.` : `${so}. Grind ${price(pylon.cost)} from Scrap by hand for one.`;

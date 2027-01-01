@@ -7,6 +7,7 @@ export * from './terrain.ts';
 export * from './techs.ts';
 export * from './research.ts';
 export * from './deposits.ts';
+export * from './lakes.ts';
 export * from './recon.ts';
 export * from './eu.ts';
 export * from './structures.ts';

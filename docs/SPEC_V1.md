@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D70 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -40,7 +40,7 @@ Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The pr
 ### D4. Map: a finite region
 
 - v1 plays on one fixed region, chosen at the start. No new chunks open during play.
-- The size is data. The current 3 x 3 chunks is a placeholder.
+- The size is data. Since D68 it is a hexagon with 60 hexes a side, and the real game will have a much larger one.
 - Why: bounded saves, and predictable memory and frame rate on phones. It also leaves a clean hook for "Regional Charter" runs on a new seed, which are in the Parking Lot.
 
 ### D5. Corridor cargo: one channel per corridor
@@ -124,7 +124,7 @@ Every claim has a budget in Exploration Units (EU), paid from the EU bank that d
 - Seen without its technology, a deposit hex shows only "Unreadable Signal". The game never says what it is or what would read it. It has no price and cannot be claimed.
 - After the technology is unlocked, the signal turns white on the map and its panel offers "Re-scan the signal". This is a job (D18), and the slowest one. When it is done the hex becomes readable. The deposit is the one that was always there.
 - `SIGNAL_TIER` in `recon.ts` can hide signals until the sensors reach a tier (D20). A hidden signal stays in the fog, and scouting it again later finds it. It is 0, so signals always show.
-- Rules that keep a region readable: no deposit within 4 hexes of the start, at most 10% of the hexes at any distance, and never two side by side. Gated land can therefore never wall off other land.
+- Rules that keep a region readable: no deposit on the first land or beside it, none on a shore (D70), at most 10% of the hexes at any distance, and never two side by side. Gated land can therefore never wall off other land.
 - Uranium, read with Electricity, is the first deposit. No building uses it yet.
 
 ### D17. Scouting is free: volume counts claimed hexes
@@ -286,10 +286,10 @@ Marcin decided this on 2026-12-30. It replaces the earlier idea of sides that se
 
 - Water is a terrain that shows on the map. Nothing can stand on it, and no deposit lies under it.
 - A Water Pump stands on land next to water that the player has seen. This is checked when it is ordered, built, moved or copied. A refusal never gives away water in the fog.
-- Every region opens with two water tiles in sight, beside the first land. So a first pump always has a place. The first 9 hexes are always dry.
-- The rest of the water, 8% of a region (a placeholder), fills the lowest basins of the Basalt Rock. It is walked and priced like that rock.
-- **Only the shoreline is open (Marcin, 2026-12-29).** Water shows only next to land the player has explored, and can be claimed only next to land the player has claimed. Water next to other water does not count. What lies further out stays in the fog, and a bot is not sent there. Later research may open it (Parking Lot).
-- Claiming water one tile wide shows the land behind it, and that land can be claimed. Where a wider lake would cut land off for good, the region is made with less water, so every hex of land stays within reach of claims.
+- Every region opens with a lake beside the first land (D70). So a first pump always has a place. The first land is always dry.
+- Water covers 8% of a region (a placeholder). It is walked and priced like Basalt Rock.
+- **Only the shoreline is open (Marcin, 2026-12-29).** Water can be claimed only next to land the player has claimed. Water next to other water does not count, and a bot is not sent there. Until D70 what lay further out also stayed in the fog. Later research may open it (Parking Lot).
+- Claiming water one tile wide shows the land behind it, and that land can be claimed. Lakes never cut land off (D70), so every hex of land stays within reach of claims.
 - Corridors are physical, so none crosses water (Marcin, 2026-12-29). No piece can lie on it (D42).
 - No piece can lie on unexplored land either, whatever is there. The refusal does not give water away.
 - A corridor in an older save that crosses water is laid round it when the save loads, or cut if there is no way (D42).
@@ -599,22 +599,21 @@ Marcin decided this on 2026-12-31, after the concept art. It replaces the hexes 
 
 Marcin decided the direction on 2026-12-31: power comes from places on the map that the player scouts and taps, not from generators that can stand anywhere. Heat vents come early, crystal seams late. This is a trial to play and to tune. The points marked (open) are Claude's working assumptions, and Marcin has not decided them. All numbers and the points marked (Claude) are Claude's.
 
-- **A source lies on one hex**, in the deposit layer. It never runs dry (Claude). Only its own tap can stand there: a Vent Clamp on a vent, a Crystal Focus on a seam. A tap can stand nowhere else.
-- **What a tap makes comes from its source**, not from the building: Fumarole 2.0, Hot Seep 1.5, Warm Basalt Shelf 1.0, Crystal Seam 2.0 Power per second. The numbers are `makes` in `DEPOSITS`. A change counts at once, in running games too.
+- **A source lies on one hex**, in the deposit layer, and a Thermal Rift on 3 or 4 (D69). It never runs dry (Claude). Only its own tap can stand there: a Vent Clamp on a vent, a Crystal Focus on a seam. A tap can stand nowhere else.
+- **What a tap makes comes from its source**, not from the building: Thermal Rift 2.0 on each hex (the Fumarole until D69), Hot Seep 1.5, Warm Basalt Shelf 1.0, Crystal Seam 2.0 Power per second. The numbers are `makes` in `DEPOSITS`. A change counts at once, in running games too.
 - **The Vent Clamp** costs 40 Scrap, which can be gathered by hand, and needs no Components and no discovery. It gives power to 2 hexes around it, like a pylon.
 - **Power goes on by Power Pylons.** Channels carry goods, water and waste only (open).
 - **A new game starts with no EU and no goods** (Marcin, D59). The trial first gave 300 EU for the claims up to the first vent.
 - **The first finished tap discovers the Power Network**, which unlocks the Power Pylon (open). It stays known if the tap goes. This replaces the 5 claims.
-- **Where sources lie** (`SOURCES` in `deposits.ts`): a Fumarole on the first land and another just outside it (D59), 1 more vent at 4 to 5 hexes, and 9 from 6 hexes on, each at least 4 hexes from the next. Three seams of 3 hexes each: one with its middle at 6 to 7 hexes, two from 8 on. Every region gets the same amounts, and the seed picks the places.
+- **Where sources lie** (`SOURCES` in `deposits.ts`): counted in hexes beyond the first land. A rift on it and another 2 beyond it (D69), 1 more vent at 3 to 5, and from 6 on one for every 110 hexes of land, each at least 4 hexes from the next. Seams have 3 hexes each: one with its middle at 5 to 6, and from 7 on one for every 200 hexes. The seed picks the places.
 - **Vents hide in the fog**, except the first one (D59). **Seams glow through the fog** from the first minute, but the terrain under them stays hidden (open).
 - **A Crystal Focus** needs the technology Crystal Harness (100 Components in the Studio). One stands on each hex of a seam (open). The bonus for a seam that is tapped as a whole, Resonance, is not built.
 - Copying a block leaves taps out (Claude).
 - **Old games end.** A save from before version 24 has no sources. It is refused with a reason, an auto-save is kept as a copy, and a new game starts. Marcin wants no migrations for now.
 
-Vents within 5 hexes of the start give 5.0 to 6.0 Power together.
-
 ### D59. The first land holds the first vent
 
+D69 made the first land larger and turned both Fumaroles into rifts. What is below is how it was before.
 Marcin asked for this on 2026-12-31, after playing the trial of D58: the first land was too tight, and the first Fumarole lay outside it. Points marked (Claude) are Claude's readings.
 
 - **The first land has 15 hexes** instead of 9. All of it can be built on, and at least 3 hexes are Scrap Fields. The first loop fits without a claim: Vent Clamp, two Extractors, Grinder, Storage Yard, Basic Waste Processor and Exploration Depot, with 8 hexes left for corridors.
@@ -739,6 +738,40 @@ Marcin asked for it on 2026-12-31. Points marked (Claude) are Claude's readings.
 - A scripted new game with one vent, one Extractor and one Grinder knows Junctions after about 4 minutes.
 - **Games from before end** (save version 28), because their corridors end at walls that have no port now. An auto-save is kept as a copy, as in D58. Marcin wants no migrations for now.
 
+### D68. A large hexagonal region
+
+Marcin asked for it on 2027-01-01, and ultimately wants a much larger map in the real game. Points marked (Claude) are Claude's readings.
+
+- **A region is a hexagon with 60 hexes along each side**, 10,621 in all, where it was a rhombus of 24 by 24. The start lies in the middle. The size is `DEFAULT_MAP.side` in `world.ts`, and everything else follows from it.
+- Chunks stay parallelograms. Where the edge cuts through one, the places beyond it hold `VOID` instead of a terrain.
+- **Sources keep their density**, so a larger region has more of them. Close to the start the amounts stay fixed (Claude).
+- **You can zoom out until the whole region shows**, and further out than that is never possible (Claude).
+- **Work per tick and per frame follows from the base and the screen, not from the region.** Ecology works only on chunks that something disturbed, and those around them. Land is drawn and compared chunk by chunk. Claims look only at land beside what is claimed.
+- A region with 180 hexes a side, 96,661 in all, was measured too. A tick takes as long as in the normal one. Making it takes most of a second, and a save is 1.1 MB instead of 0.14 MB. So before the region grows that much, saves should leave out what follows from the seed (Parking Lot).
+- **Games from before end** (save version 29). An auto-save is kept as a copy, as in D58.
+
+### D69. A larger first land, and thermal rifts
+
+Marcin asked for it on 2027-01-01. Points marked (Claude) are Claude's readings, and the numbers are placeholders.
+
+- **The first land is a hexagon with 6 hexes along each side**, 91 in all instead of 15. The number is `START.side` in `world.ts`.
+- **A thermal rift is a crack with glowing lava**, 3 or 4 hexes in a row that bend by 60 degrees at most. A Vent Clamp fits on each of them. It takes the place of the Fumarole everywhere, and each clamp still gives 2.0 Power. Hot Seeps and Warm Basalt Shelves stay as small vents on one hex (Claude).
+- **One always lies on the first land.** It begins beside the robot and heads north or north-east, so nothing covers it (Claude).
+- **A second one begins 2 hexes beyond the first land**, just out of sight, with a dry way to it.
+- There are half as many vents per area as before, because a rift gives up to four times as much. So the power per area stays about the same (Claude).
+- **The price of land counts from the edge of the first land.** The first ring costs 50 EU, as before. Otherwise the cheapest claim would have cost 1,426 EU (Claude).
+- A rift shows only where the player has explored. Its lava is painted with the land, so it costs nothing per frame.
+- The first rift gives 6.0 to 8.0 Power. A full first loop with two Extractors, a Grinder and a Waste Processor uses 4.0, so Power is short only once a second loop stands. Before, one Fumarole gave 2.0, and the first loop was short at once.
+
+### D70. Water lies in lakes
+
+Marcin asked for it on 2027-01-01. Points marked (Claude) are Claude's readings, and the numbers are `LAKES` in `lakes.ts`.
+
+- **All water lies in lakes of 20 to 80 hexes.** There are no small ponds any more. The share of water in a region stays 8%.
+- **One lake always touches the first land**, with 24 hexes or more, at least 3 of them along its edge. No other lies within 6 hexes of it.
+- Lakes have no islands, keep 2 hexes apart and never reach the edge of the region, and no gated deposit lies on a shore. So no water cuts land off (Claude).
+- **From its shore the whole lake shows** (Claude). Until then only the water next to explored land did (D34), so a lake would have been a blue ring around a dark hole. Claims stay limited to the shoreline.
+
 ## Rules and numbers
 
 All numbers are placeholders for balancing. They live in `structures.ts`, `ecology.ts`, `corridors.ts`, `fleet.ts`, `recon.ts`, `expansion.ts`, `terrain.ts` and `deposits.ts` in `packages/sim/src`.
@@ -800,11 +833,11 @@ All numbers are placeholders for balancing. They live in `structures.ts`, `ecolo
 - The trickle (D11) removes 0.1 Waste per second on neutral land from every building that holds waste. A full Grinder there runs at 20% speed. One processor keeps 3 of them at full speed (D60).
 - Terrain sets the walking time and scales the claim price: Ash Flat 100%, Scrap Field 150%, Basalt Rock and Water 80%.
 - EU of one unit: Scrap 1, Components 10.
-- Distance curve, where x is the distance beyond 2: 50 + 86x² EU. That is 50 at distance 2, 136 at 3, 394 at 4, 824 at 5, 1,426 at 6, 2,200 at 7, 3,146 at 8 and 4,264 at 9.
+- Distance curve, where x is the number of rings beyond the first one around the first land (D69): 50 + 86x² EU. That is 50 at distance 6, 136 at 7, 394 at 8, 824 at 9, 1,426 at 10, 2,200 at 11, 3,146 at 12 and 4,264 at 13. Times and distances in D51 and D53 count from the old, smaller land: add 4.
 - Research (D54): Logistic Channel 40 Components, Waste Relief 60 (the trickle removes 0.15 instead of 0.1), Basalt Digging 80.
 - Volume factor: +300% x claims / (claims + 200). That is +33% after 25 claims, +100% after 100 and +214% after 500.
 - A Uranium deposit doubles the price of its hex. It covers up to 4% of the region.
-- Every region starts the same way: 9 claimed hexes (D40), no buildings and no goods (D45), at least three Scrap Fields, and two water tiles in sight.
+- Every region starts the same way: 91 claimed hexes with a thermal rift (D69), no buildings and no goods (D45), at least three Scrap Fields, and a lake beside the land (D70).
 - The bot walks a shortest path over the ground its job allows (D39), and the seeded generator picks between equal ones.
 - Removing a structure or cancelling a job refunds everything that was paid (D14 can delay a removal). Scrap can always be gathered by hand (D45, D46), and corridors are free (D41). Together these mean that a player cannot run out of moves.
 
@@ -834,7 +867,7 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 | Choice | Value | Where |
 |---|---|---|
 | Hex orientation | Flat top (D57), so bot legs point up, down and along the diagonals | `render/src/layout.ts` |
-| Map size | 3 x 3 chunks of 8 x 8 hexes, placeholder | `sim/src/world.ts` |
+| Map size | Hexagon with 60 hexes a side (D68), in chunks of 8 x 8 | `sim/src/world.ts` |
 | Tick rate | 10 per second, placeholder | `sim/src/tick.ts` |
 | Renderer | Canvas 2D, no PixiJS yet; enough for placeholder shapes and adds no dependency | `render/src/renderer.ts` |
 | Amounts | Whole micro-units, so sums are exact on every device | `sim/src/resources.ts` |
@@ -851,4 +884,4 @@ Marcin's direction from 2026-12-29. None of it is built, and none of it changes 
 
 ## Save format
 
-JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Version 20 adds the order to unload the robot (D50), and changes nothing in older saves. Version 21 turns the first research into the technologies of D53. Version 22 adds what the Studio works on and the Components used so far (D54). Version 23 adds the order to load, and an amount to the order to unload (D55); goods, orders and what they set aside stay as they are. Version 24 adds the source that a building taps (D58); older games are still read by tests, but cannot be played on. Version 25 adds the pairs that the player unlinked (D61), and turns Grinders and Extractors to fit their new sides (D62). Version 26 notes what each corridor moved in the last tick (D64). Version 27 adds the order to walk (D65), and changes nothing in older saves. Version 28 is the first with the ports of D67; older games are still read by tests, but cannot be played on. Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.
+JSON: `{ format, version, seed, state }`. Loading parses, migrates one version at a time, then validates. Saves from a newer build are refused. Version 2 is the first Phase 1 build. Version 3 adds deposits, technologies and purchase prices; a version 2 save gets deposits only under land it has not seen. Version 4 adds the job queue, bots, tools, expansion counts and corridor purchase prices; tasks that were already paid for are refunded and wait in the queue. Version 5 removes beacons, with a refund, and the beacon count. Version 6 adds the scouting range; scout jobs in older saves are dropped, which costs nothing. Version 7 adds the EU bank, which starts empty, and depot filters. Version 8 adds what a yard stores and the warning for a cut corridor. An old yard that holds Scrap stores Scrap from then on, and keeps its Metal to be spent. Version 9 adds ecology, which starts at 50 everywhere. Version 10 pays for jobs when they are ordered: jobs in an older save that waited for their price become a plan, and what the bot was working on stays paid. Version 11 adds what the robot carries: a job under way in an older save has its materials at the site already. Version 12 turns the Scrap Burner into the Crystal Focus (D30). Version 13 adds water tiles, only to land that has not been seen (D34). Version 14 adds rotation and forced sides (D33, D35): every side of storage starts on Auto. Version 15 adds the speed a building wants, from which demand for power follows (D38). Version 16 takes the price off corridors, and what they cost goes back to storage (D41). Version 17 turns long corridors into pieces (D42). Version 18 notes where goods for a job are set aside, what a backpack holds without a job, and the pickup switches (D45). Goods of a job in an older save that were not brought yet wait in the oldest storage for them. Version 19 takes the base core away and gives a base that used power the price of a Crystal Focus (D48). Version 20 adds the order to unload the robot (D50), and changes nothing in older saves. Version 21 turns the first research into the technologies of D53. Version 22 adds what the Studio works on and the Components used so far (D54). Version 23 adds the order to load, and an amount to the order to unload (D55); goods, orders and what they set aside stay as they are. Version 24 adds the source that a building taps (D58); older games are still read by tests, but cannot be played on. Version 25 adds the pairs that the player unlinked (D61), and turns Grinders and Extractors to fit their new sides (D62). Version 26 notes what each corridor moved in the last tick (D64). Version 27 adds the order to walk (D65), and changes nothing in older saves. Version 28 is the first with the ports of D67; older games are still read by tests, but cannot be played on. Version 29 is the first with the regions of D68; older games are still read by tests, but cannot be played on. Lines are not saved apart from the pieces of each corridor. Power grids are not saved, because they follow from where pylons and Focuses stand. A Phase 0 save keeps its clock and gets a new region from its seed.

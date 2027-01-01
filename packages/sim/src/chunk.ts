@@ -36,4 +36,25 @@ export function chunkHexes(chunk: ChunkCoord, size: number): Axial[] {
   return hexes;
 }
 
+/** One number per chunk, for chunks up to 32,767 away from the middle. */
+const chunkId = (cq: number, cr: number): number => cq * 0x10000 + cr;
+
+const places = new WeakMap<readonly ChunkCoord[], ReadonlyMap<number, number>>();
+
+/** Where a chunk is in a list of chunks, or undefined. Takes the same time however large the region is. */
+export function placeOf(chunks: readonly ChunkCoord[], cq: number, cr: number): number | undefined {
+  let known = places.get(chunks);
+  if (!known) places.set(chunks, (known = new Map(chunks.map((c, i) => [chunkId(c.cq, c.cr), i]))));
+  return known.get(chunkId(cq, cr));
+}
+
+/** A list with one chunk replaced by a newer version of itself. */
+export function withChunk<C extends ChunkCoord>(chunks: readonly C[], place: number, chunk: C): readonly C[] {
+  const next = [...chunks];
+  next[place] = chunk;
+  const known = places.get(chunks);
+  if (known) places.set(next, known);
+  return next;
+}
+
 export const chunkKey = (chunk: ChunkCoord): string => `${chunk.cq},${chunk.cr}`;

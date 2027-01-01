@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import {
-  createInitialState, depositAt, distance, hexesOf, neighbors, survey, isClaimed, isSeen, buildingAt, terrainAt, TERRAINS,
+  claimedHexes, claimHex, createInitialState, inMap, knownHexes, VOID, depositAt, distance, hexesOf, hexKey, LAND_RADIUS, neighbors, survey, type Axial, isClaimed, isSeen, buildingAt, terrainAt, TERRAINS,
 } from '../src/index.ts';
+import { regions } from './helpers.ts';
 
 const ORIGIN = { q: 0, r: 0 };
 
@@ -12,8 +13,8 @@ test('terrain shares add up to 100 and codes are unique', () => {
 
 test.each([0, 1, 7, 0xffffffff])('seed %s gives a full, playable region', (seed) => {
   const { map, structures } = createInitialState(seed);
-  const codes = map.chunks.map((c) => c.terrain).join('');
-  expect(codes).toHaveLength(9 * 64);
+  const codes = map.chunks.map((c) => c.terrain).join('').replaceAll(VOID, '');
+  expect(codes).toHaveLength(3 * 60 * 59 + 1);
   for (const { code, share } of TERRAINS) {
     const percent = (100 * codes.split(code).length) / codes.length;
     expect(Math.abs(percent - share)).toBeLessThan(2);
@@ -23,8 +24,7 @@ test.each([0, 1, 7, 0xffffffff])('seed %s gives a full, playable region', (seed)
 });
 
 test('every region has water in sight, with a dry place for a pump that the core powers', () => {
-  for (let seed = 0; seed < 200; seed++) {
-    const state = createInitialState(seed);
+  for (const [, state] of regions(200)) {
     const { map } = state;
     const isWater = (h: { q: number; r: number }) => {
       const known = survey(map, h);
@@ -45,16 +45,68 @@ test('the same seed gives the same region, another seed a different one', () => 
 
 test('fog covers everything beyond the opening', () => {
   const { map } = createInitialState(7);
-  for (const hex of [{ q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }, { q: -3, r: -3 }]) {
-    expect(isSeen(map, hex)).toBe(distance(ORIGIN, hex) <= 2);
-    expect(isClaimed(map, hex)).toBe(distance(ORIGIN, hex) <= 1);
+  for (const hex of hexesOf(map)) {
+    expect(isClaimed(map, hex)).toBe(distance(ORIGIN, hex) <= 5);
+    // Of the water only the shore shows.
+    if (terrainAt(map, hex)!.id !== 'water') expect(isSeen(map, hex)).toBe(distance(ORIGIN, hex) <= 6);
   }
 });
 
 test('hexes outside the region have no terrain, fog or owner', () => {
   const state = createInitialState(7);
-  const outside = { q: 16, r: 0 };
-  expect(terrainAt(state.map, outside)).toBeUndefined();
-  expect(isSeen(state.map, outside)).toBe(false);
-  expect(buildingAt(state, outside)).toBeUndefined();
+  // The second lies in a chunk that the edge cuts through, the last has no chunk at all.
+  for (const outside of [{ q: 60, r: 0 }, { q: 59, r: 1 }, { q: 999, r: 0 }]) {
+    expect(terrainAt(state.map, outside)).toBeUndefined();
+    expect(survey(state.map, outside)).toEqual({ kind: 'outside' });
+    expect(inMap(state.map, outside)).toBe(false);
+    expect(isSeen(state.map, outside)).toBe(false);
+    expect(buildingAt(state, outside)).toBeUndefined();
+  }
+});
+
+test('a region is a hexagon with 60 hexes along each side and the robot in the middle (D68)', () => {
+  const { map, bots } = createInitialState(7);
+  const hexes = hexesOf(map);
+  expect(bots[0]!.hex).toEqual(ORIGIN);
+  expect(hexes).toHaveLength(10_621);
+  expect(Math.max(...hexes.map((h) => distance(ORIGIN, h)))).toBe(59);
+  // Corner to corner along one edge.
+  const edge = hexes.filter((h) => h.q === 59);
+  expect(edge.map((h) => h.r).sort((a, b) => a - b)).toEqual(Array.from({ length: 60 }, (_, i) => i - 59));
+  // No chunk is kept for nothing.
+  expect(map.chunks.every((c) => /[^ ]/.test(c.terrain))).toBe(true);
+});
+
+test('the size of a region is one number', () => {
+  for (const side of [1, 5, 20, 90]) expect(hexesOf(createInitialState(3, { chunkSize: 8, side }).map)).toHaveLength(3 * side * (side - 1) + 1);
+  expect(() => createInitialState(3, { chunkSize: 8, side: 0 })).toThrow(RangeError);
+});
+
+test('lists of hexes follow every change of the map', () => {
+  const { map } = createInitialState(7);
+  expect(claimedHexes(map)).toHaveLength(91);
+  expect(claimedHexes(map)).toEqual(hexesOf(map).filter((h) => isClaimed(map, h)));
+  const more = claimHex(map, { q: 6, r: 0 }, []);
+  expect(claimedHexes(more)).toHaveLength(92);
+  expect(claimedHexes(map)).toHaveLength(91);
+  expect(knownHexes(more)).toEqual(hexesOf(more).filter((h) => survey(more, h).kind === 'known'));
+});
+
+test('water lies in large lakes only, and one of them touches the first land (D70)', () => {
+  for (const [name, { map }] of regions(150)) {
+    const water = new Map(hexesOf(map).filter((h) => terrainAt(map, h)!.id === 'water').map((h) => [hexKey(h), h]));
+    const lakes: Axial[][] = [];
+    for (const [key, hex] of water) {
+      water.delete(key);
+      const lake = [hex];
+      for (const h of lake) for (const n of neighbors(h)) if (water.delete(hexKey(n))) lake.push(n);
+      lakes.push(lake);
+    }
+    expect(Math.min(...lakes.map((l) => l.length)), name).toBeGreaterThanOrEqual(20);
+    const close = lakes.filter((l) => l.some((h) => distance(ORIGIN, h) === LAND_RADIUS + 1));
+    expect(close, name).toHaveLength(1);
+    expect(close[0]!.filter((h) => distance(ORIGIN, h) === LAND_RADIUS + 1).length, name).toBeGreaterThanOrEqual(3);
+    // No lake reaches the edge of the region, where it could cut land off.
+    for (const h of lakes.flat()) expect(neighbors(h).every((n) => inMap(map, n))).toBe(true);
+  }
 });

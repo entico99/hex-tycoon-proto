@@ -3,7 +3,7 @@ import {
   buildingAt, createInitialState, distance, funds, haulReach, hexesOf, isClaimed, ORIGIN, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, networked, play, reasonFor, run, settle, units, outTo } from './helpers.ts';
+import { banked, base, networked, play, reasonFor, regions, run, settle, units, outTo } from './helpers.ts';
 
 // No building is free, and still no base can get stuck (D46)
 
@@ -16,20 +16,19 @@ const grind = (hex: Axial) => ({ type: 'grind', hex }) as const;
 const idAt = (s: SimState, hex: Axial) => buildingAt(s, hex)!.id;
 
 test('every region starts with three Scrap Fields that the robot reaches over its own land', () => {
-  for (let seed = 0; seed < 200; seed++) {
-    const { map, ...rest } = createInitialState(seed);
+  for (const [name, { map, ...rest }] of regions(200)) {
     const reach = haulReach({ map, ...rest }, ORIGIN);
     const fields = hexesOf(map).filter((h) => isClaimed(map, h) && terrainAt(map, h)!.byHand && reach(h));
-    expect(fields.length, `seed ${seed}`).toBeGreaterThanOrEqual(3);
+    expect(fields.length, name).toBeGreaterThanOrEqual(3);
     // One pylon in the middle powers an Extractor on each of the first three.
-    expect(fields.filter((h) => distance(ORIGIN, h) <= 1).length, `seed ${seed}`).toBeGreaterThanOrEqual(3);
+    expect(fields.filter((h) => distance(ORIGIN, h) <= 1).length, name).toBeGreaterThanOrEqual(3);
   }
 });
 
 test('from nothing to a running Grinder and a Waste Processor on the first land, in any region (D59)', () => {
   const [VENT, YARD, FIELD, GRINDER, WASTE] = [{ q: 0, r: -1 }, HOME, FIELDS[0]!, FIELDS[1]!, { q: -1, r: 1 }];
-  for (let seed = 0; seed < 20; seed++) {
-    let s = createInitialState(seed);
+  for (const [name, start, seed] of regions(20)) {
+    let s = start;
     // The robot gathers what the first tap costs, and needs no storage, no claim and no pylon for it.
     for (let i = 0; i < 2; i++) s = settle(play(s, gather(FIELD)), seed);
     s = settle(play(s, build('clamp', VENT)), seed);
@@ -42,7 +41,7 @@ test('from nothing to a running Grinder and a Waste Processor on the first land,
     s = run(settle(play(s, { type: 'link', from: idAt(s, YARD), to: idAt(s, GRINDER) }), seed), 200, seed);
     // Its first Components come straight from the Grinder.
     s = settle(play(s, build('processor', WASTE)), seed);
-    expect(buildingAt(s, WASTE)?.kind, `seed ${seed}`).toBe('processor');
+    expect(buildingAt(s, WASTE)?.kind, name).toBe('processor');
     expect(s.expansion.claims).toBe(0);
   }
 });

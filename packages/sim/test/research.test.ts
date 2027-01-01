@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, autoConnect, blockersOf, buildingAt, claimFrontier, CORRIDOR_TIERS, clearances, deserialize, DIRECTIONS, distance, distanceBudget, funds, goodsTotals, IMPROVEMENTS, ORIGIN, powerReports, RESEARCH, researchProgress,
+  applyCommand, autoConnect, blockersOf, buildingAt, claimFrontier, CORRIDOR_TIERS, clearances, createInitialState, deserialize, DIRECTIONS, distance, distanceBudget, funds, goodsTotals, IMPROVEMENTS, ORIGIN, powerReports, RESEARCH, researchProgress,
   serialize, STRUCTURES, structureById, structureDef, newStructure, techDef, tick, UNIT, workDef,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, TechId } from '../src/index.ts';
-import { banked, base, link, facing, lit, litBase, opened, outTo, play, reasonFor, researched, run, settle, turned, units } from './helpers.ts';
+import { banked, base, link, facing, lit, litBase, opened, outTo, play, reasonFor, regions, researched, run, settle, turned, units } from './helpers.ts';
 
 // The pace of the slice (D51) and the Research Studio (D53, D54)
 
@@ -264,16 +264,15 @@ test('an Extractor stands on Basalt Rock once that is researched, and works ther
   expect(structureById(short, id)!.speed).toBeLessThan(1000);
 });
 
-test('the price of land by distance: 50 at the edge of the start, 1426 at 6 hexes, 4264 at 9', () => {
-  expect([1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => distanceBudget(d) / 100)).toEqual([50, 50, 136, 394, 824, 1426, 2200, 3146, 4264]);
+test('the price of land by distance: 50 along the first land, 1426 four rings further out, 4264 after seven', () => {
+  expect([5, 6, 7, 8, 9, 10, 11, 12, 13].map((d) => distanceBudget(d) / 100)).toEqual([50, 50, 136, 394, 824, 1426, 2200, 3146, 4264]);
 });
 
-/** Far off, on the side where the region goes on. North-west and north of the start it ends 8 hexes out. */
-const EAST = { q: 14, r: 0 };
+const EAST = { q: 40, r: -20 };
 
 /** Claims straight outwards whenever the bank can pay, at a steady income. Returns the minutes to reach each distance. */
 function straightRun(euPerMinute: number, minutes: number): Map<number, number> {
-  let s = banked(opened(1), 0);
+  let s = banked(createInitialState(1), 0);
   const reached = new Map<number, number>();
   for (let second = 0; second < minutes * 60; second++) {
     s = { ...s, expansion: { ...s.expansion, bankedEu: s.expansion.bankedEu + Math.round((euPerMinute * UNIT) / 60) } };
@@ -294,24 +293,24 @@ function straightRun(euPerMinute: number, minutes: number): Map<number, number> 
   return reached;
 }
 
-test('a base on Scrap alone settles around 6 hexes, and a better one gets on to 9 within the hour', () => {
+test('a base on Scrap alone settles around 10 hexes from the start, and a better one gets on to 13 within the hour', () => {
   const [scrap, better] = [straightRun(180, 60), straightRun(1000, 60)];
-  expect(scrap.get(6)).toBeLessThan(25);
-  expect(scrap.get(7)! - scrap.get(6)!).toBeGreaterThan(9);
-  expect(scrap.has(9)).toBe(false);
-  expect(better.get(9), 'the way to 9 hexes').toBeLessThan(30);
+  expect(scrap.get(10)).toBeLessThan(25);
+  expect(scrap.get(11)! - scrap.get(10)!).toBeGreaterThan(9);
+  expect(scrap.has(13)).toBe(false);
+  expect(better.get(13), 'the way to 13 hexes').toBeLessThan(30);
 });
 
 test('the cheapest land stays cheap, so five claims come quickly in every region', () => {
-  for (let seed = 0; seed < 200; seed++) {
-    let s = banked(opened(seed), 100_000);
+  for (const [name, start] of regions(100)) {
+    let s = banked(start, 100_000);
     const before = s.expansion.bankedEu;
     for (let i = 0; i < 5; i++) {
       const { hex } = claimFrontier(s).reduce((a, b) => (b.eu < a.eu ? b : a));
       s = play(s, { type: 'claim', hex });
     }
     // About two minutes of a single Extractor and depot.
-    expect((before - s.expansion.bankedEu) / UNIT, `seed ${seed}`).toBeLessThanOrEqual(350);
+    expect((before - s.expansion.bankedEu) / UNIT, name).toBeLessThanOrEqual(350);
   }
 });
 

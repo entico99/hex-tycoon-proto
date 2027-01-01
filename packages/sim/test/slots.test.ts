@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  BACKPACK_SLOTS, buildingAt, createInitialState, deserialize, funds, HAND_GRIND, jobTicks, openJobs, packBeside, roomFor, serialize,
+  BACKPACK_SLOTS, buildingAt, deserialize, funds, HAND_GRIND, jobTicks, openJobs, packBeside, roomFor, serialize,
   slotsTaken, stacksOf, structureDef, UNIT, waitOf, YARD_SLOTS,
 } from '../src/index.ts';
 import type { Amounts, Axial, SimState, StructureKind } from '../src/index.ts';
-import { base, opened, play, reasonFor, run, SEED, settle, units, seamed, plain } from './helpers.ts';
+import { base, opened, play, reasonFor, run, SEED, settle, small, units, seamed, plain } from './helpers.ts';
 
 // Slots of the backpack and the yard, and grinding by hand (D48)
 
@@ -33,7 +33,7 @@ test('a yard has as many slots as the robot, and still keeps one good', () => {
 });
 
 test('without storage the robot gathers until its four slots are full', () => {
-  let s = plain(createInitialState(SEED));
+  let s = plain(small(SEED));
   for (let i = 1; i <= 10; i++) {
     s = settle(play(s, gather));
     expect(cargo(s)).toEqual({ scrap: i * 20 * UNIT });
@@ -47,7 +47,7 @@ test('without storage the robot gathers until its four slots are full', () => {
 
 test('goods set aside in the backpack keep their slots, so a cancel never overfills it', () => {
   // The hex lies out of reach for now, so the yard waits while the robot goes on.
-  let s = holding(plain(createInitialState(SEED)), { scrap: 200 });
+  let s = holding(plain(small(SEED)), { scrap: 200 });
   s = { ...s, jobs: play(s, build('yard', YARD)).jobs, bots: [{ ...s.bots[0]!, cargo: { scrap: 180 * UNIT } }], nextId: s.nextId + 1 };
   expect(packBeside(s, s.bots[0]!)).toEqual({ scrap: 200 * UNIT });
   const more = play(s, gather);

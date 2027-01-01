@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { banked, base, link, lit, opened, play, run, settle, seamed, withSource, outTo } from './helpers.ts';
+import { banked, base, link, lit, opened, play, run, settle, small, seamed, withSource, outTo } from './helpers.ts';
 import {
-  createInitialState,
+  createInitialState, generateDeposits, generateMap, LAND_RADIUS, ORIGIN, START,
   credit,
   deserialize,
   funds,
@@ -201,7 +201,7 @@ const fixture = (version: number) => {
   const json = readFileSync(join(import.meta.dirname, `fixtures/save-v${version}.json`), 'utf8');
   const { state: old, seed } = JSON.parse(json);
   // Water came with version 13, and only to land that was still in the fog.
-  const fresh = createInitialState(seed).map.chunks;
+  const fresh = generateMap(seed, 8, old.map.chunks).chunks;
   const flood = (chunk: { terrain: string; seen: string }, c: number) => ({
     ...chunk,
     terrain: [...chunk.terrain].map((x, i) => (chunk.seen[i] === '0' && fresh[c]!.terrain[i] === 'w' ? 'w' : x)).join(''),
@@ -230,11 +230,11 @@ test('a version 2 save gets deposits, but never under land that was already seen
   expect(state.structures.map((s) => s.paid)).toEqual([{}, {}, { scrap: 30 * UNIT }]);
   expect(state).toMatchObject({ tick: old.tick, nextId: old.nextId + 1 });
   expect(state.pieces).toMatchObject([{ hex: { q: 0, r: 0 }, in: 0, out: 3 }]); // the long corridor (D42)
-  const fresh = createInitialState(seed).map;
+  const fresh = generateDeposits(seed, { chunkSize: 8, chunks: old.map.chunks }, ORIGIN, { radius: LAND_RADIUS, rift: START.rift });
   state.map.chunks.forEach((chunk, c) => {
     expect(chunk).toMatchObject(old.map.chunks[c]);
     [...chunk.deposits].forEach((code, i) => {
-      expect(code).toBe(chunk.seen[i] === '0' ? fresh.chunks[c]!.deposits[i] : NO_DEPOSIT);
+      expect(code).toBe(chunk.seen[i] === '0' ? fresh[c]![i] : NO_DEPOSIT);
     });
   });
 });
@@ -280,7 +280,7 @@ test('a version 5 save drops scouts, which now have a range, and keeps the rest'
   const { state } = deserialize(json);
   expect(bare(state, old)).toEqual(credited({
     ...withPieces(old, state),
-    ecology: createInitialState(7).ecology,
+    ecology: small(7).ecology,
     structures: old.structures.map((x: { kind: string }) => ({
       ...x, refuses: [], stores: x.kind === 'yard' ? 'scrap' : null, cutOff: false,
     })),
@@ -324,7 +324,7 @@ test('a version 8 save starts with neutral land and keeps everything else', () =
   const { json, old } = fixture(8);
   const { state } = deserialize(json);
   expect(bare(state, old)).toEqual(credited({
-    ...withPieces(paidBack(old), state, { 4: '0,0' }), ecology: createInitialState(7).ecology,
+    ...withPieces(paidBack(old), state, { 4: '0,0' }), ecology: small(7).ecology,
     jobs: old.jobs.map((j: object) => withLoad({ ...j, staged: true })),
     bots: old.bots.map((b: { job: object | null }) => ({ ...b, job: b.job && withLoad(b.job) })),
   }));
@@ -631,13 +631,13 @@ test('a version 21 save: what was bought stays known, EU and all, and the Studio
   expect(run(picked, 1).structures.find((x) => x.id === studio.id)!.status).toBe('short-input');
 });
 
-test('a game from before the new sides of buildings still loads, but cannot be played on (D67)', () => {
-  expect(OLDEST_PLAYABLE).toBe(28);
-  expect(() => loadGame(fixture(22).json)).toThrow('before the new sides of buildings');
+test('a game from before the large regions still loads, but cannot be played on (D68)', () => {
+  expect(OLDEST_PLAYABLE).toBe(29);
+  expect(() => loadGame(fixture(22).json)).toThrow('before the large map');
   const now = serialize(createInitialState(7), 7);
   // Also one with a building that is gone.
   const gone = JSON.parse(serialize(opened(7), 7));
-  gone.version = 27;
+  gone.version = 28;
   gone.state.structures[0].kind = 'basalt';
   expect(() => loadGame(JSON.stringify(gone))).toThrow(OutdatedError);
   expect(loadGame(now)).toEqual(deserialize(now));

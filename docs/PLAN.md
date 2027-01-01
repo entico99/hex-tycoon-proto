@@ -93,7 +93,7 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] Research Studio (D53, D54): a building with power that uses up Components for one of three technologies: Logistic Channel, Waste Relief, Basalt Extractor
 - [x] First concept art (D56): pictures of the Salvage Extractor and the Grinder on the map and on buttons, and a manifest with a place for all others
 - [x] Load and Unload at any building that has or takes the good (D55)
-- [ ] Trial (D58): power from heat vents and crystal seams that are tapped, and a first land of 15 hexes with a Fumarole on it (D59). Merged, waits for Marcin to play it and to tune the numbers
+- [ ] Trial (D58): power from heat vents and crystal seams that are tapped, and a first land with a vent on it (D59, larger since D69). Merged, waits for Marcin to play it and to tune the numbers
 - [x] One Basic Waste Processor for 3 Grinders, and one side for each neighbour (D60)
 - [x] Turning a building drops the corridors that do not fit and joins those that do, shown first (D61)
 - [x] Port-free hulls, port collars on the walls, one OUT for the Extractor, and a shared set of status marks (D62)
@@ -103,6 +103,7 @@ One pull request each, in this order. Step 1 starts after the corridor pieces ar
 - [x] Vector pictures of the first four buildings (D56), and plain rails instead of icons on the gates (D66)
 - [x] Vector pictures of everything else: buildings, Junction, tracks, Cargo Mites, goods and the robot (D56)
 - [x] Fewer ports: one way into a Waste Processor, one out of a Water Pump, two opposite ways into a Recycler. A Junction joins 2 or splits into 2. No Basalt Extractor: the Salvage Extractor digs basalt (D67)
+- [x] A hexagonal region with 60 hexes a side (D68), a first land of 91 hexes, thermal rifts for 3 or 4 Vent Clamps (D69), and water in lakes only (D70)
 - [ ] Step 5, goal: one goal with visible progress, hints for the first loop, an end summary and "play on"
 - [ ] Marcin has played it for 30 to 60 minutes and approved it
 
@@ -116,7 +117,7 @@ Proposed limits on a base of 400 buildings at 1920 x 1080. Every step keeps them
 
 A working assumption that Marcin has not confirmed:
 
-- Claiming a hex at distance 9 ends the slice (step 5, not built yet). The other option is 600 EU per minute for 5 minutes. North-west and north of the start the region ends 8 hexes out, so 34 of the 54 hexes at distance 9 exist. Step 5 has to say which way to go, or the region has to grow.
+- Claiming a hex at distance 13 ends the slice (step 5, not built yet). That was 9 before the first land grew (D69), and costs the same. The other option is 600 EU per minute for 5 minutes.
 
 Still open, waiting for Marcin: how the game is packaged for Steam (after the slice).
 
@@ -132,6 +133,8 @@ Still open, waiting for Marcin: how the game is packaged for Steam (after the sl
 - Tiers of buildings, and robots that cover 2 or 3 hexes. The art manifest has places for them (D56)
 - Transmission Tunnel: an entrance and an exit piece, up to 3 hexes apart, that pass under buildings and corridors
 - Basalt as a good of its own
+- Saves that leave out what follows from the seed, before regions grow much beyond D68. A region with 180 hexes a side takes 1.1 MB now
+- Terrain that differs from place to place, such as a scrap belt or a basalt ridge. A large region looks much the same everywhere (D68)
 - Larger Junctions: 3 into 1 or 1 into 3, perhaps from research (D67)
 - More research, including the unlock for ranked splits (D6)
 - Valves and counters on nodes or corridors

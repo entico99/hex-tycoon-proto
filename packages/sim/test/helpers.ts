@@ -1,11 +1,29 @@
 import { expect } from 'vitest';
 import {
-  applyCommand, chunkOf, claimHex, createInitialState, depositDef, DEPOSITS, localIndex, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal, sideToward,
+  applyCommand, chunkOf, claimHex, createInitialState, depositDef, DEPOSITS, localIndex, distance, FIXED_STEP_MS, neighbors, newStructure, NO_DEPOSIT, ORIGIN, reveal, sideToward, startOn,
   tick, UNIT,
 } from '../src/index.ts';
-import type { Amounts, Axial, ChannelId, Command, DepositId, GameMap, MapConfig, ResourceId, SimState, StructureKind, TechId } from '../src/index.ts';
+import { SMALL_REGIONS } from './fixtures/small-regions.ts';
+import type { Amounts, Axial, ChannelId, Command, DepositId, GameMap, ResourceId, SimState, StructureKind, TechId } from '../src/index.ts';
 
 export const SEED = 7;
+
+/**
+ * A recorded region of 24 by 24 hexes with 15 claimed, as all were before D68. Tests of everything but the
+ * making of regions play here, so that a change of how regions are made does not move the ground under them.
+ */
+export function small(seed: number): SimState {
+  const chunks = SMALL_REGIONS[seed]!.map(([terrain, deposits, seen, claimed], i) => ({
+    cq: (i % 3) - 1, cr: Math.floor(i / 3) - 1, terrain: terrain!, deposits: deposits!, seen: seen!, claimed: claimed!,
+  }));
+  return startOn({ chunkSize: 8, chunks }, []);
+}
+
+/** Many regions as they are made now, smaller ones to be quick and a few of the full size, each with its name. */
+export function* regions(count: number): Generator<readonly [name: string, start: SimState, seed: number]> {
+  for (let seed = 0; seed < count; seed++) yield [`region ${seed} with side 20`, createInitialState(seed, { chunkSize: 8, side: 20 }), seed];
+  for (let seed = 0; seed < 8; seed++) yield [`region ${seed}`, createInitialState(seed), seed];
+}
 
 const codeOf = (id: DepositId): string => depositDef(id).code;
 const SOURCE_CODES = DEPOSITS.filter((d) => 'source' in d).map((d) => d.code).join('');
@@ -29,8 +47,8 @@ export const seamed = (state: SimState, ...hexes: Axial[]): SimState =>
   hexes.reduce((s, hex) => withSource(s, hex, 'seam'), researched(state, 'crystal-harness'));
 
 /** A new region after its first steps: a yard with 60 Scrap stands. Until D45 every game began like this. */
-export function opened(seed: number, config?: MapConfig): SimState {
-  const start = banked(plain(createInitialState(seed, config)), 0);
+export function opened(seed: number): SimState {
+  const start = banked(plain(small(seed)), 0);
   return { ...start, nextId: 2, structures: [newStructure(1, 'yard', { q: 0, r: -1 }, { scrap: 60 })] };
 }
 
@@ -60,7 +78,7 @@ export function reasonFor(state: SimState, command: Command): string {
  * and with enough EU in the bank to claim a few hexes.
  */
 export function base(...list: [StructureKind, Axial, Amounts?][]): SimState {
-  const start = plain(createInitialState(SEED));
+  const start = plain(small(SEED));
   return {
     ...start,
     expansion: { claims: 0, bankedEu: 1000 * UNIT },
