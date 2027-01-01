@@ -43,6 +43,7 @@ Packages are consumed as TypeScript source, so there is no per-package build ste
 - A piece turns by 60 degrees at most (D64): ask `bendReason` in `lines.ts`. `pieceWay` finds only ways that keep to it.
 - A right click is a `walk` job (D65): `walkTo` puts it first and pauses the job of the robot without losing its goods, but never work that has begun (`isAtWork`).
 - Goods on their way are only drawn (D64): `mites.ts` in `packages/render` makes Cargo Mites from `Corridor.moved`, on a canvas of their own that is painted in every frame. Never put them into the sim or a save.
+- The walk of the robot is only drawn (Marcin, D56): `walker.ts` in `packages/render` lets it turn on the spot and walk head first a little behind the sim. Never slow the robot down in the sim for it.
 - Corridors join and split only at a Junction (`relay`, D63), a building that `runCorridors` treats like any other. It may stand on a piece: `splitAt` cuts the corridor there, for orders (`linksOf`) and when it is built. What it carries comes from its corridors (`junctionCargo`) and is never saved.
 - A Junction joins up to `relay.branches` corridors into one or splits one into as many (D67): only `relayFull` in `jobs.ts` decides it. Ground that takes research to build on is `terrainTech` of a building.
 - What fits in storage comes only from `roomFor`, and which side a corridor uses from `portsOf`. Neither is saved. Saved are only `facing` and the sides the player `forced`.

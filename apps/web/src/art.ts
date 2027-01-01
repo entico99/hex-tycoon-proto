@@ -73,7 +73,8 @@ export const ART: ArtManifest = {
   },
   channels: [TRACK, TRACK, TRACK], // Haul, Belt, Trunk
   carriers: { scrap: mite('scrap'), metal: mite('metal'), slag: mite('slag'), water: null },
-  robots: [{ hexes: 1, sprite: { src: vector('robot'), size: 1.9 } }, null, null], // for 1, 2 and 3 hexes. The game has only the first so far.
+  // For 1, 2 and 3 hexes. The game has only the first so far.
+  robots: [{ hexes: 1, sprite: { src: vector('robot'), size: 1.9 }, walk: { src: vector('robot-walk'), frames: 8, stride: 0.75 } }, null, null],
 };
 
 /** Buildings whose files have another name than their id. */
