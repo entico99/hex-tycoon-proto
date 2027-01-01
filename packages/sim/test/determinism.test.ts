@@ -6,7 +6,7 @@ import { lit, play, run, via, opened, inFrom, outTo, takesAt } from './helpers.t
 
 const TICKS = 10_000;
 const SEED = 0xc0ffee;
-const GOLDEN = 99318682;
+const GOLDEN = 3758116487;
 
 /** A small factory with work for every system: bot, production, corridors, claims. */
 function scenario(seed: number): SimState {

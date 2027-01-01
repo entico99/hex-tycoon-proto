@@ -19,13 +19,16 @@ export interface TerrainDef {
   readonly noHauling?: true;
   /** Whole units that a bot gathers here by hand in one job, at most a backpack (D45). It never runs out. */
   readonly byHand?: Amounts;
-  /** Only where it touches land can it be seen and claimed. What lies further out stays in the fog (D34). */
+  /** Only where it touches land can it be claimed (D34). All of it shows once land beside it is explored (D70). */
   readonly shoreOnly?: true;
 }
 
-/** Listed from the lowest to the highest value of the terrain noise. Numbers are placeholders. */
+/** In place of a terrain: this place in a chunk lies beyond the edge of the region. Chunks are parallelograms, regions need not be. */
+export const VOID = ' ';
+
+/** Water lies in lakes (`LAKES`, D70). The others are listed from the lowest to the highest value of the terrain noise. Numbers are placeholders. */
 export const TERRAINS = [
-  // Fills the lowest basins of the rock, so it is walked and priced like rock.
+  // Walked and priced like rock.
   {
     id: 'water', label: 'Water', code: 'w', share: 8, stepTicks: 9, claimPercent: 80,
     noBuilding: true, noCorridor: true, noHauling: true, shoreOnly: true,

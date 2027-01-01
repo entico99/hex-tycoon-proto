@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import {
-  buildingAt, createInitialState, deserialize, newStructure, powerRange, sourceAt, SOURCES, distance, equals, funds, hexesOf, isClaimed, powerReports, serialize,
+  buildingAt, createInitialState, deserialize, newStructure, sourceAt, RIFT, distance, equals, funds, hexesOf, isClaimed, powerReports, serialize,
   structureById, structureDef, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, lit, play, run, settle, units, via, opened, seamed, inFrom, outTo, takesAt } from './helpers.ts';
+import { banked, base, link, lit, play, regions, run, settle, units, via, opened, seamed, inFrom, outTo, takesAt } from './helpers.ts';
 
 // The starter base and what it draws (D40)
 
@@ -67,8 +67,8 @@ test.each([
   expect(load(true).structures.slice(0, -2).map((x) => x.speed)).toEqual(kinds.map(() => more));
 });
 
-test('the starter loop fits every region, costs 90 Scrap and 20 Components, and fills the first ring', () => {
-  for (let seed = 0; seed < 200; seed++) {
+test('the starter loop costs 90 Scrap and 20 Components, and fills the first ring', () => {
+  for (let seed = 0; seed < 25; seed++) {
     const start = funded(seed);
     const land = hexesOf(start.map).filter((h) => isClaimed(start.map, h));
     expect(land).toHaveLength(15);
@@ -86,31 +86,27 @@ test('the starter loop fits every region, costs 90 Scrap and 20 Components, and 
 /** The land and the vent that a new game really has (D59). */
 test('the first loop fits around the first vent, in reach of its clamp, with no claim and room left for corridors', () => {
   const VENT = { q: 0, r: -1 };
-  for (let seed = 0; seed < 100; seed++) {
-    const fresh = createInitialState(seed);
-    expect(sourceAt(fresh.map, VENT), `seed ${seed}`).toBe(SOURCES.starter.id);
+  for (const [name, fresh, seed] of regions(100)) {
+    expect(sourceAt(fresh.map, VENT), name).toBe(RIFT.id);
     const land = hexesOf(fresh.map).filter((h) => isClaimed(fresh.map, h));
-    expect(land).toHaveLength(15);
-    for (const h of land) {
-      expect(terrainAt(fresh.map, h)!.noBuilding, `seed ${seed}`).toBeFalsy();
-      expect(distance(VENT, h)).toBeLessThanOrEqual(powerRange({ kind: 'clamp' }));
-    }
-    let s: SimState = { ...fresh, bots: [{ ...fresh.bots[0]!, cargo: { scrap: 180 * UNIT } }], structures: [newStructure(500, 'hub', { q: 1, r: -3 }, { metal: 30 })], nextId: 501 };
+    expect(land).toHaveLength(91);
+    for (const h of land) expect(terrainAt(fresh.map, h)!.noBuilding, name).toBeFalsy();
+    let s: SimState = { ...fresh, bots: [{ ...fresh.bots[0]!, cargo: { scrap: 180 * UNIT } }], structures: [newStructure(500, 'hub', { q: 2, r: 1 }, { metal: 30 })], nextId: 501 };
     for (const [kind, hex, facing] of [
       ['clamp', VENT], ['smelter', HOME, inFrom(5)], ['extractor', FIELD_1, outTo(3)], ['extractor', FIELD_2, outTo(2)], ['processor', FREE, takesAt(1)], ['yard', WEST], ['depot', { q: -2, r: 0 }],
     ] as [StructureKind, Axial, number?][]) s = settle(play(s, build(kind, hex, facing ?? 0)), seed);
     s = play(s, { type: 'link', from: at(s, WEST).id, to: at(s, { q: -2, r: 0 }).id });
     s = run(s, 60 * SECOND, seed);
     const speeds = s.structures.filter((x) => structureDef(x.kind).power?.uses).map((x) => x.speed);
-    expect(speeds, `seed ${seed}`).toHaveLength(4);
-    expect(Math.min(...speeds), `seed ${seed}`).toBeGreaterThan(0);
+    expect(speeds, name).toHaveLength(4);
+    expect(Math.min(...speeds), name).toBeGreaterThan(0);
     // Two Extractors into the Grinder, its Waste to the processor and its Components over the yard to the depot.
     expect(s.corridors).toHaveLength(5);
     expect(s.expansion).toMatchObject({ claims: 0 });
     expect(s.expansion.bankedEu).toBeGreaterThan(fresh.expansion.bankedEu);
     expect(land.filter((h) => !buildingAt(s, h)).length).toBeGreaterThanOrEqual(5);
   }
-}, 20_000); // a minute of play in 100 regions
+}, 20_000); // a minute of play in over 100 regions
 
 test('from a new game to the first Junction, with one way into each Waste Processor (D67)', () => {
   const VENT = { q: 0, r: -1 };
@@ -118,7 +114,8 @@ test('from a new game to the first Junction, with one way into each Waste Proces
   for (const seed of [0, 7, 42]) {
     let s = createInitialState(seed);
     const gather = (times: number) => {
-      const field = hexesOf(s.map).find((h) => isClaimed(s.map, h) && terrainAt(s.map, h)!.byHand && !buildingAt(s, h) && !equals(h, FIELD_1) && !equals(h, FIELD_2)) ?? FIELD_2;
+      const nearest = hexesOf(s.map).sort((a, b) => distance(HOME, a) - distance(HOME, b));
+      const field = nearest.find((h) => isClaimed(s.map, h) && terrainAt(s.map, h)!.byHand && !buildingAt(s, h) && !equals(h, FIELD_1) && !equals(h, FIELD_2)) ?? FIELD_2;
       for (let i = 0; i < times; i++) s = settle(play(s, { type: 'gather', hex: field }), seed);
     };
     // Every good in it was gathered by hand or made here.

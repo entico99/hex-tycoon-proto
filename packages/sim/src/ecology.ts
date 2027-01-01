@@ -1,8 +1,9 @@
-import { chunkOf, localIndex } from './chunk.ts';
+import { chunkOf, localIndex, placeOf } from './chunk.ts';
 import { DIRECTIONS, type Axial } from './hex.ts';
 import { mix32 } from './prng.ts';
 import type { GameMap, SimState, Structure } from './state.ts';
 import { structureDef } from './structures.ts';
+import { VOID } from './terrain.ts';
 
 /**
  * Ecology is a field, not cargo (D3, D8): one whole number per hex, in milli-points. The numbers
@@ -33,8 +34,8 @@ export const neutralEcology = ({ chunks, chunkSize }: GameMap): EcologyField =>
 /** Ecology of a hex in milli-points. Neutral outside the region. */
 export function ecologyAt({ map, ecology }: Pick<SimState, 'map' | 'ecology'>, hex: Axial): number {
   const { cq, cr } = chunkOf(hex, map.chunkSize);
-  const chunk = map.chunks.findIndex((c) => c.cq === cq && c.cr === cr);
-  return ecology[chunk]?.[localIndex(hex, map.chunkSize)] ?? ECOLOGY.neutral;
+  const chunk = placeOf(map.chunks, cq, cr);
+  return ecology[chunk ?? -1]?.[localIndex(hex, map.chunkSize)] ?? ECOLOGY.neutral;
 }
 
 /** A rate of absorption in land of this ecology. Never zero for a rate of 2 or more. */
@@ -56,7 +57,20 @@ export function driftOf(seed: number): Drift {
   return { direction: random % 6, perMille: min + ((random >>> 8) % (max - min + 1)) };
 }
 
-/** One second of ecology. All hexes see the field from before, so their order gives no advantage. */
+const neutralLists = new WeakMap<readonly number[], boolean>();
+
+/** Whether every level of a chunk is neutral. Lists never change, so each is looked through once. */
+function isNeutral(levels: readonly number[]): boolean {
+  let known = neutralLists.get(levels);
+  if (known === undefined) neutralLists.set(levels, (known = levels.every((n) => n === ECOLOGY.neutral)));
+  return known;
+}
+
+/**
+ * One second of ecology. All hexes see the field from before, so their order gives no advantage.
+ * Nothing happens where all is neutral, so only chunks that something disturbed are worked on, and
+ * those around them. The time this takes follows from the base, not from the size of the region (D68).
+ */
 export function stepEcology(
   map: GameMap,
   field: EcologyField,
@@ -65,21 +79,40 @@ export function stepEcology(
 ): EcologyField {
   const { max, neutral, spreadPart, recoveryPart } = ECOLOGY;
   const { chunkSize: size, chunks } = map;
-  const chunkIndex = new Map(chunks.map((c, i) => [`${c.cq},${c.cr}`, i]));
-  const next = field.map((levels) => [...levels]);
+  const effects = structures.flatMap(({ kind, hex, speed }) => {
+    const effect = Math.trunc(((structureDef(kind).ecology ?? 0) * speed) / 1000);
+    const { cq, cr } = chunkOf(hex, size);
+    return effect === 0 ? [] : [{ effect, c: placeOf(chunks, cq, cr)!, i: localIndex(hex, size) }];
+  });
+  const disturbed = [...field.flatMap((levels, c) => (isNeutral(levels) ? [] : [c])), ...effects.map(({ c }) => c)];
+  if (disturbed.length === 0) return field;
+  // What leaves a chunk in one step gets no further than the chunks beside it.
+  const active = new Set(disturbed.flatMap((c) => {
+    const { cq, cr } = chunks[c]!;
+    return [c, ...DIRECTIONS.flatMap((d) => placeOf(chunks, cq + d.q, cr + d.r) ?? [])];
+  }));
+  const next = field.map((levels, c) => (active.has(c) ? [...levels] : levels)) as number[][];
 
-  chunks.forEach((chunk, c) => {
+  for (const c of active) {
+    const chunk = chunks[c]!;
     /** The chunk and index of the neighbour in a direction, or undefined off the map. */
     const toward = (i: number, direction: number): readonly [number, number] | undefined => {
       const d = DIRECTIONS[direction]!;
       const [q, r] = [(i % size) + d.q, Math.floor(i / size) + d.r];
-      if (q >= 0 && q < size && r >= 0 && r < size) return [c, r * size + q];
-      const hex = { q: chunk.cq * size + q, r: chunk.cr * size + r };
-      const { cq, cr } = chunkOf(hex, size);
-      const other = chunkIndex.get(`${cq},${cr}`);
-      return other === undefined ? undefined : [other, localIndex(hex, size)];
+      let to: readonly [number, number];
+      if (q >= 0 && q < size && r >= 0 && r < size) to = [c, r * size + q];
+      else {
+        const hex = { q: chunk.cq * size + q, r: chunk.cr * size + r };
+        const { cq, cr } = chunkOf(hex, size);
+        const other = placeOf(chunks, cq, cr);
+        // A chunk that is not active is neutral, and so is this one then: nothing passes between them.
+        if (other === undefined || !active.has(other)) return undefined;
+        to = [other, localIndex(hex, size)];
+      }
+      return chunks[to[0]]!.terrain[to[1]] === VOID ? undefined : to;
     };
     field[c]!.forEach((level, i) => {
+      if (chunk.terrain[i] === VOID) return;
       // Three of the six directions reach every pair of neighbours once.
       for (const direction of [0, 1, 2]) {
         const to = toward(i, direction);
@@ -89,6 +122,7 @@ export function stepEcology(
         next[to[0]]![to[1]]! += flow;
       }
       const away = level - neutral;
+      if (away === 0) return;
       const carried = Math.trunc((away * drift.perMille) / 1000);
       const downwind = toward(i, drift.direction);
       next[c]![i]! -= carried;
@@ -97,15 +131,14 @@ export function stepEcology(
       // Rounded away from zero, so land does not stop just short of neutral.
       next[c]![i]! -= Math.sign(away) * Math.ceil(Math.abs(away) / recoveryPart);
     });
-  });
-
-  for (const { kind, hex, speed } of structures) {
-    const effect = structureDef(kind).ecology ?? 0;
-    if (effect === 0 || speed === 0) continue;
-    const { cq, cr } = chunkOf(hex, size);
-    next[chunkIndex.get(`${cq},${cr}`)!]![localIndex(hex, size)]! += Math.trunc((effect * speed) / 1000);
   }
-  return next.map((levels) => levels.map((n) => Math.max(0, Math.min(max, n))));
+
+  for (const { effect, c, i } of effects) next[c]![i]! += effect;
+  for (const c of active) {
+    const levels = next[c]!.map((n) => Math.max(0, Math.min(max, n)));
+    next[c] = isNeutral(levels) && isNeutral(field[c]!) ? field[c] as number[] : levels;
+  }
+  return next;
 }
 
 /** Runs the steps that fall between two points in game time, however the ticks are cut. */

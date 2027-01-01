@@ -91,8 +91,8 @@ export interface Layer {
  */
 export function createLayer(
   parent: HTMLElement,
-  /** Draws whatever lies within, in world units. The rest is cut off. */
-  paint: (ctx: CanvasRenderingContext2D, zoom: number, within: Within) => void,
+  /** Draws whatever lies within, in world units. The rest is cut off. `near` says the same as boxes, to look only at what may lie there. */
+  paint: (ctx: CanvasRenderingContext2D, zoom: number, within: Within, near: readonly Box[]) => void,
   { background, isEmpty = () => false, reach = REACH }: {
     background?: string;
     isEmpty?: () => boolean;
@@ -156,7 +156,7 @@ export function createLayer(
         top: (b.top - on.y) / scale - reach.height, bottom: (b.bottom - on.y) / scale + reach.height,
       }));
       ctx.setTransform(scale, 0, 0, scale, on.x, on.y);
-      paint(ctx, on.zoom, ({ x, y }) => near.some((b) => x > b.left && x < b.right && y > b.top && y < b.bottom));
+      paint(ctx, on.zoom, ({ x, y }) => near.some((b) => x > b.left && x < b.right && y > b.top && y < b.bottom), near);
     }
     ctx.restore();
   }

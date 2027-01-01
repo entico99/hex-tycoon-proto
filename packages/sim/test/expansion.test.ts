@@ -43,13 +43,13 @@ const UNITS = (scrap: number, metal: number) => ({ scrap: scrap * UNIT, metal: m
 // Layer 1: distance
 
 test('distance: the first ring costs the base price, and it rises smoothly from there', () => {
-  const budgets = Array.from({ length: 14 }, (_, i) => claimEu(flat(), east(i + 2)));
+  const budgets = Array.from({ length: 14 }, (_, i) => claimEu(flat(), east(i + 6)));
   expect(budgets[0]).toBe(50);
   const steps = budgets.slice(1).map((p, i) => p - budgets[i]!);
   // Smooth, not buckets: every step is larger than the one before it by the same amount.
   expect(steps[0]).toBe(86);
   steps.slice(1).forEach((step, i) => expect(step - steps[i]!).toBe(172));
-  expect(distanceBudget(0)).toBe(distanceBudget(2));
+  expect(distanceBudget(0)).toBe(distanceBudget(6));
 });
 
 test('distance: the direction does not matter', () => {
@@ -219,7 +219,7 @@ test.each(SEEDS)('seed %s: deposits are fixed, sparse, and never near the start'
   for (let ring = 0; ring <= 30; ring++) {
     const size = hexes.filter((h) => distance(ORIGIN, h) === ring).length;
     const count = deposits.filter((h) => distance(ORIGIN, h) === ring).length;
-    const most = ring <= DEPOSIT_LIMITS.clearRadius ? 0 : DEPOSIT_LIMITS.maxPercentPerRing;
+    const most = ring <= 4 ? 0 : DEPOSIT_LIMITS.maxPercentPerRing;
     expect(count * 100).toBeLessThanOrEqual(size * most);
   }
   for (const h of deposits) {

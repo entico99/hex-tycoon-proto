@@ -30,7 +30,7 @@ import { STRUCTURES, structureDef, type PortWay, type StructureKind } from './st
 import { terrainDef } from './terrain.ts';
 import { discover, techDef, type TechId } from './techs.ts';
 import {
-  allowsTerrain, buildingAt, claimHex, depositAt, hexesOf, inMap, isClaimed, isKnownLand, isNearClaim, isOffshore, isSeen,
+  allowsTerrain, buildingAt, claimedHexes, claimHex, depositAt, inMap, isClaimed, isKnownLand, isNearClaim, isOffshore, isSeen,
   newStructure, ORIGIN, readSignal, revealAround, sourceAt, structureById, survey, terrainAt, touchesTerrain,
 } from './world.ts';
 
@@ -1373,7 +1373,10 @@ export function claimFrontier(state: SimState): FrontierHex[] {
   const ordered = claimsIn(others.filter((j) => !j.staged));
   const purse = purseOf(state);
   const job = { ...UNPAID, id: 0, type: 'claim', staged: false } as const;
-  return hexesOf(state.map).flatMap((hex) => {
+  // A claim has to touch land that is claimed or ordered, so nothing else of the region is looked at.
+  const land = [...claimedHexes(state.map), ...others.flatMap((j) => (j.type === 'claim' ? [j.hex] : []))];
+  const beside = new Map(land.flatMap(neighbors).map((hex) => [hexKey(hex), hex]));
+  return [...beside.values()].flatMap((hex) => {
     if (checkJob(state, { ...job, hex }, others) !== undefined) return [];
     const eu = claimEu(state, hex, ordered);
     return [{ hex, eu, strain: strainOf(settle(eu, purse), purse) }];

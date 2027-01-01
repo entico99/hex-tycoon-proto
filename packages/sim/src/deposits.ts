@@ -1,5 +1,5 @@
 import { chunkHexes } from './chunk.ts';
-import { distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
+import { add as plus, DIRECTIONS, distance, hexKey, neighbors, type Axial } from './hex.ts';
 import { mix32 } from './prng.ts';
 import type { GameMap } from './state.ts';
 import type { TechId } from './techs.ts';
@@ -24,6 +24,8 @@ export interface DepositDef {
   readonly ground?: TerrainId;
   /** A source of power that never runs dry: what taps it, and what one tap makes in milli-units per second. */
   readonly source?: { readonly tap: TapKind; readonly makes: number };
+  /** It lies across several hexes as one crack (D69). */
+  readonly crack?: true;
   /** It glows through the fog from the first minute. */
   readonly landmark?: true;
 }
@@ -31,7 +33,8 @@ export interface DepositDef {
 /** Numbers are placeholders. To rebalance power, change `makes`: it counts at once, in running games too. */
 export const DEPOSITS = [
   { id: 'uranium', label: 'Uranium', code: 'u', tech: 'electricity', share: 4, claimPercent: 200 },
-  { id: 'fumarole', label: 'Fumarole', code: 'f', claimPercent: 100, ground: 'ash', source: { tap: 'vent', makes: 2000 } },
+  // A crack of several hexes, each for a clamp of its own (D69). The id is older than the name.
+  { id: 'fumarole', label: 'Thermal Rift', code: 'f', claimPercent: 100, ground: 'ash', source: { tap: 'vent', makes: 2000 }, crack: true },
   { id: 'seep', label: 'Hot Seep', code: 'h', claimPercent: 100, ground: 'ash', source: { tap: 'vent', makes: 1500 } },
   { id: 'shelf', label: 'Warm Basalt Shelf', code: 'b', claimPercent: 100, ground: 'rock', source: { tap: 'vent', makes: 1000 } },
   { id: 'seam', label: 'Crystal Seam', code: 'c', claimPercent: 100, source: { tap: 'seam', makes: 2000 }, landmark: true },
@@ -43,8 +46,8 @@ export const NO_DEPOSIT = '.';
 
 /** Keep a region readable, so that gated hexes never look like a broken map. Sources are not gated and have rules of their own. */
 export const DEPOSIT_LIMITS = {
-  /** No deposits this close to the start. */
-  clearRadius: 4,
+  /** No deposits on the first land, nor this close to it. */
+  clear: 1,
   /** Of the hexes at any one distance from the start, at most this share has a deposit. */
   maxPercentPerRing: 10,
 } as const;
@@ -62,31 +65,33 @@ export const depositDef = (id: DepositId) => byId.get(id)!;
 /** Whether a deposit cannot be read, or claimed, before a technology is known. */
 export const isGated = (deposit: DepositDef | undefined): boolean => deposit?.tech !== undefined;
 
+/** A thermal rift is a crack: a row of hexes that bends by 60 degrees at most from one to the next (D69). */
+export const RIFT = { id: 'fumarole', least: 3, most: 4 } as const satisfies { id: DepositId; least: number; most: number };
+
 /**
- * Where sources of power lie (D58), in hexes from the start. Every region gets the same amounts, and
- * the seed decides on the places. A source that finds no place is left out, which only happens on tiny maps.
+ * Where sources of power lie (D58), in hexes beyond the first land. Close to it every region gets the same
+ * amounts. Further out there is one for so many hexes (`per`), so a larger region has more of them (D68).
+ * The seed decides on the places. A source that finds no place is left out, which only happens on tiny maps.
+ *
+ * The first rift lies on the first land. Where it begins is part of the opening (`START` in world.ts, D59).
  */
 export const SOURCES = {
-  /** The first vent, on the player's own land. Where it lies is part of the opening (`START` in world.ts, D59). */
-  starter: { id: 'fumarole' },
-  /** The second one: just out of sight when the game begins, so that it is the first thing to scout for. */
-  next: { ring: 3, id: 'fumarole' },
+  /** The second rift: just out of sight when the game begins, so that it is the first thing to scout for. */
+  next: 2,
   /** What other vents can be. Each is as likely. */
   vents: ['fumarole', 'seep', 'shelf'],
-  near: { count: 1, from: 4, to: 5 },
-  far: { count: 9, from: 6, to: Infinity },
+  near: { count: 1, from: 3, to: 5 },
+  far: { per: 110, from: 6, to: Infinity },
   /** Between any two vents, and between vents and seams. */
   ventGap: 4,
   seamGap: 3,
-  /** Seams of three hexes that touch each other, by the distance of their middle. */
-  seams: [{ from: 6, to: 7 }, { from: 8, to: Infinity }, { from: 8, to: Infinity }],
+  /** Seams of three hexes that touch each other, by the place of their middle. */
+  seams: [{ count: 1, from: 5, to: 6 }, { per: 200, from: 7, to: Infinity }],
   betweenSeams: 6,
-} as const satisfies {
-  starter: { id: DepositId };
-  next: { ring: number; id: DepositId };
-  vents: readonly DepositId[];
-  [other: string]: unknown;
-};
+} as const satisfies { vents: readonly DepositId[]; [other: string]: unknown };
+
+/** Rings around the first land, and how much lies in them: a fixed number, or one for so many hexes. */
+type Band = { readonly from: number; readonly to: number } & ({ readonly count: number } | { readonly per: number });
 
 interface Cell {
   readonly c: number;
@@ -96,46 +101,84 @@ interface Cell {
   readonly order: number;
 }
 
-/** What the opening says about vents: where the first one lies, and where the second one may. */
-export interface VentStart {
-  readonly vent: Axial;
-  readonly canLieNext: (hex: Axial) => boolean;
+/** What the opening says about sources. */
+export interface SourceStart {
+  /** How far the first land reaches from the start. */
+  readonly radius: number;
+  /** Where the first rift begins, and the ways that it may head from there, as indexes in DIRECTIONS. */
+  readonly rift: { readonly hex: Axial; readonly headings: readonly number[] };
 }
 
 /** Picks the places for all sources from cells in their random order. */
-function placeSources(queue: readonly Cell[], { vent, canLieNext }: VentStart): Map<Cell, DepositId> {
+function placeSources(queue: readonly Cell[], { radius, rift }: SourceStart): Map<Cell, DepositId> {
   const placed = new Map<Cell, DepositId>();
   const cellAt = new Map(queue.map((cell) => [hexKey(cell.hex), cell]));
+  /** Every hex of a vent or a rift. */
   const vents: Axial[] = [];
+  /** The middle of each seam, and every hex of them. */
   const seams: Axial[] = [];
+  const seamHexes: Axial[] = [];
   const isApart = (hex: Axial, others: readonly Axial[], gap: number) => others.every((o) => distance(o, hex) >= gap);
-  const isIn = ({ ring }: Cell, { from, to }: { from: number; to: number }) => ring >= from && ring <= to;
-  const addVent = (cell: Cell | undefined, id: DepositId) => {
-    if (!cell) return;
-    placed.set(cell, id);
-    vents.push(cell.hex);
+  const canLie = (cell: Cell | undefined, from: number): cell is Cell => cell !== undefined && cell.ring >= from &&
+    isApart(cell.hex, vents, SOURCES.ventGap) && isApart(cell.hex, seamHexes, SOURCES.seamGap);
+  const add = (cells: readonly Cell[], id: DepositId) => {
+    for (const cell of cells) {
+      placed.set(cell, id);
+      vents.push(cell.hex);
+    }
+    return true;
   };
-  const kindOf = ({ order }: Cell): DepositId => SOURCES.vents[(order >>> 3) % SOURCES.vents.length]!;
-  const addVents = ({ count, ...where }: { count: number; from: number; to: number }) => {
-    for (let n = 0; n < count; n++) {
-      const cell = queue.find((x) => isIn(x, where) && isApart(x.hex, vents, SOURCES.ventGap) &&
-        isApart(x.hex, [...placed.keys()].map((p) => p.hex), SOURCES.seamGap));
-      if (cell) addVent(cell, kindOf(cell));
+  /** A rift that begins on this cell and stays this far from the start, if there is room for one. */
+  const placeRift = (first: Cell | undefined, from: number, headings: readonly number[] = [0, 1, 2, 3, 4, 5]): boolean => {
+    if (!canLie(first, from)) return false;
+    const { order } = first;
+    const length = RIFT.least + ((order >>> 8) % (RIFT.most - RIFT.least + 1));
+    return headings.some((_, i) => {
+      let heading = headings[((order >>> 10) + i) % headings.length]!;
+      const cells = [first];
+      for (let n = 1; n < length; n++) {
+        const cell = cellAt.get(hexKey(plus(cells.at(-1)!.hex, DIRECTIONS[heading]!)));
+        if (!canLie(cell, from)) return false;
+        cells.push(cell);
+        heading = (heading + 5 + ((order >>> (12 + 3 * n)) % 3)) % 6;
+      }
+      return add(cells, RIFT.id);
+    });
+  };
+  const placeVent = (cell: Cell, from: number): boolean => {
+    const id = SOURCES.vents[(cell.order >>> 3) % SOURCES.vents.length]!;
+    return id === RIFT.id ? placeRift(cell, from) : canLie(cell, from) && add([cell], id);
+  };
+  const placeSeam = (middle: Cell): boolean => {
+    const around = neighbors(middle.hex);
+    if (!isApart(middle.hex, vents, SOURCES.seamGap) || !isApart(middle.hex, seams, SOURCES.betweenSeams) ||
+      !around.every((n) => cellAt.has(hexKey(n)))) return false;
+    seams.push(middle.hex);
+    const side = (middle.order >>> 5) % 6;
+    for (const hex of [middle.hex, around[side]!, around[(side + 1) % 6]!]) {
+      placed.set(cellAt.get(hexKey(hex))!, 'seam');
+      seamHexes.push(hex);
+    }
+    return true;
+  };
+  /** Places as many as belong in a band. What does not fit once never fits later, so one look at each cell is enough. */
+  const fill = (band: Band, place: (cell: Cell, from: number) => boolean) => {
+    const from = radius + band.from;
+    const inside = queue.filter(({ ring }) => ring >= from && ring <= radius + band.to);
+    let left = 'count' in band ? band.count : Math.round(inside.length / band.per);
+    for (const cell of inside) {
+      if (left === 0) return;
+      if (place(cell, from)) left--;
     }
   };
 
-  addVent(cellAt.get(hexKey(vent)), SOURCES.starter.id);
-  addVent(queue.find((x) => x.ring === SOURCES.next.ring && isApart(x.hex, vents, SOURCES.ventGap) && canLieNext(x.hex)), SOURCES.next.id);
-  addVents(SOURCES.near);
-  for (const where of SOURCES.seams) {
-    const middle = queue.find((x) => isIn(x, where) && isApart(x.hex, vents, SOURCES.seamGap) &&
-      isApart(x.hex, seams, SOURCES.betweenSeams) && neighbors(x.hex).every((n) => cellAt.has(hexKey(n))));
-    if (!middle) continue;
-    seams.push(middle.hex);
-    const [around, side] = [neighbors(middle.hex), (middle.order >>> 5) % 6];
-    for (const hex of [middle.hex, around[side]!, around[(side + 1) % 6]!]) placed.set(cellAt.get(hexKey(hex))!, 'seam');
-  }
-  addVents(SOURCES.far);
+  placeRift(cellAt.get(hexKey(rift.hex)), 0, rift.headings);
+  const next = radius + SOURCES.next;
+  // Dry land has to lead there from the border.
+  queue.some((cell) => cell.ring === next && neighbors(cell.hex).some((n) => cellAt.get(hexKey(n))?.ring === next - 1) && placeRift(cell, next));
+  fill(SOURCES.near, placeVent);
+  for (const band of SOURCES.seams) fill(band, placeSeam);
+  fill(SOURCES.far, placeVent);
   return placed;
 }
 
@@ -149,40 +192,45 @@ export function generateDeposits(
   seed: number,
   { chunkSize, chunks }: Pick<GameMap, 'chunkSize'> & { chunks: readonly { cq: number; cr: number }[] },
   origin: Axial,
-  start: VentStart = { vent: origin, canLieNext: () => true },
+  start: SourceStart,
+  /** What is dry land. Nothing lies beyond the edge of the region or under water. */
+  isLand: (hex: Axial) => boolean = () => true,
+  isWater: (hex: Axial) => boolean = () => false,
 ): string[] {
   const cells = chunks.flatMap((chunk, c) =>
-    chunkHexes(chunk, chunkSize).map((hex, i) => ({
+    chunkHexes(chunk, chunkSize).flatMap((hex, i) => (!isLand(hex) ? [] : [{
       c, i, hex, ring: distance(origin, hex),
       // The salt keeps deposits independent of the terrain noise.
       order: mix32(mix32(mix32(seed ^ 0x5ca1ab1e) + hex.q) + hex.r),
-    })),
+    }])),
   );
   const ringSize = new Map<number, number>();
   for (const { ring } of cells) ringSize.set(ring, (ringSize.get(ring) ?? 0) + 1);
   const ringRoom = new Map(
     [...ringSize].map(([ring, size]) => [
       ring,
-      ring <= DEPOSIT_LIMITS.clearRadius
+      ring <= start.radius + DEPOSIT_LIMITS.clear
         ? 0
         : Math.floor((size * DEPOSIT_LIMITS.maxPercentPerRing) / 100),
     ]),
   );
   const queue = cells.sort((a, b) => a.order - b.order || a.c - b.c || a.i - b.i);
   const codes = chunks.map(() => Array<string>(chunkSize * chunkSize).fill(NO_DEPOSIT));
-  const placed: Axial[] = [];
+  const placed = new Set<string>();
+  const isOnShore = (hex: Axial) => neighbors(hex).some((n) => isWater(n));
   for (const [{ c, i, hex }, id] of placeSources(queue, start)) {
     codes[c]![i] = depositDef(id).code;
-    placed.push(hex);
+    placed.add(hexKey(hex));
   }
   for (const { code, share } of DEPOSITS.filter((d) => 'share' in d)) {
     let wanted = Math.round((queue.length * share) / 100);
     for (const { c, i, hex, ring } of queue) {
       if (wanted === 0) break;
-      const crowded = [hex, ...neighbors(hex)].some((n) => placed.some((p) => equals(p, n)));
-      if (ringRoom.get(ring)! === 0 || crowded) continue;
+      const crowded = [hex, ...neighbors(hex)].some((n) => placed.has(hexKey(n)));
+      // Beside water it could close the only way between two lakes, or along the edge.
+      if (ringRoom.get(ring)! === 0 || crowded || isOnShore(hex)) continue;
       codes[c]![i] = code;
-      placed.push(hex);
+      placed.add(hexKey(hex));
       ringRoom.set(ring, ringRoom.get(ring)! - 1);
       wanted--;
     }

@@ -3,14 +3,14 @@ import { distance, type Axial } from './hex.ts';
 import { funds } from './economy.ts';
 import { entries, UNIT, type Amounts, type ResourceId } from './resources.ts';
 import type { SimState } from './state.ts';
-import { depositAt, ORIGIN, terrainAt } from './world.ts';
+import { depositAt, ORIGIN, START, terrainAt } from './world.ts';
 
 /**
  * What a claim costs (D15): a budget in Exploration Units (EU), paid from the bank that depots fill (D22).
  * Three layers multiply:
  *
- * 1. Distance from the start is the main ramp. It is steep, so that a small base settles about 6
- *    hexes out, and better goods and research carry it further (D51).
+ * 1. Distance from the first land is the main ramp. It is steep, so that a small base settles about 4
+ *    hexes beyond it, and better goods and research carry it further (D51).
  * 2. Volume rises with every hex ever claimed. It keeps rising, but ever more slowly. Scouting
  *    does not count, so looking around is free.
  * 3. The land itself, terrain and deposit. A deposit can also be gated (D16).
@@ -43,7 +43,8 @@ export const EXPANSION: ExpansionConfig = {
   values: EU_VALUES,
   storagePays: false,
   heavyPercent: 50,
-  distance: { from: 2, base: 5000, linear: 0, quadratic: 8600 },
+  // The first ring around the first land costs the base price, however large that land is (D69).
+  distance: { from: START.side, base: 5000, linear: 0, quadratic: 8600 },
   volume: { max: 3000, half: 200 },
 };
 

@@ -1,7 +1,7 @@
 import { isBank } from './economy.ts';
 import { distance, hexKey, neighbors, type Axial } from './hex.ts';
 import type { GameMap, Job, SimState } from './state.ts';
-import { hexesOf, inMap, isClaimed, ORIGIN, terrainAt } from './world.ts';
+import { claimedHexes, inMap, isClaimed, ORIGIN, terrainAt } from './world.ts';
 
 /** Why a job waits, or is refused, when bots cannot get there with goods (D39). */
 export const NO_CLAIMED_PATH = 'No claimed path';
@@ -39,7 +39,7 @@ function haulAreas(map: GameMap): ReadonlyMap<string, number> {
   const known = areasByMap.get(map);
   if (known) return known;
   const areas = new Map<string, number>();
-  for (const hex of hexesOf(map)) {
+  for (const hex of claimedHexes(map)) {
     if (areas.has(hexKey(hex)) || !isHaulGround(map, hex)) continue;
     const area = areas.size;
     for (const key of haulSteps(map, hex).keys()) areas.set(key, area);

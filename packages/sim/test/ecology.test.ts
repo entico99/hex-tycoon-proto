@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  absorptionAt, driftOf, ECOLOGY, ecologyAt, hexesOf, newStructure, stepEcology,
+  absorptionAt, createInitialState, driftOf, ECOLOGY, ecologyAt, hexesOf, newStructure, stepEcology,
   structureById, structureDef, WASTE_ABSORPTION, tick,
 } from '../src/index.ts';
 import type { EcologyField, SimState } from '../src/index.ts';
@@ -111,4 +111,18 @@ test('ecology runs once per second of game time, whatever the step', () => {
   for (let i = 0; i < 20; i++) fine = tick(fine, 100, SEED);
   expect(coarse.ecology).toEqual(fine.ecology);
   expect(structureById(coarse, 1)!.stock).toEqual(structureById(fine, 1)!.stock);
+});
+
+test('only the chunks that something disturbs are worked on, however large the region is (D68)', () => {
+  const { map, ecology } = createInitialState(SEED);
+  expect(stepEcology(map, ecology, [], still)).toBe(ecology);
+  let field = ecology;
+  for (let i = 0; i < 200; i++) field = stepEcology(map, field, [working('smelter')], driftOf(SEED));
+  const touched = field.filter((levels, c) => levels !== ecology[c]).length;
+  expect(touched).toBeGreaterThan(1);
+  expect(touched).toBeLessThan(20);
+  // Once the Grinder is gone and all has recovered, nothing is left to do.
+  for (let i = 0; i < 5000; i++) field = stepEcology(map, field, [], driftOf(SEED));
+  expect(field.flat().every((n) => n === ECOLOGY.neutral)).toBe(true);
+  expect(stepEcology(map, field, [], still)).toBe(field);
 });

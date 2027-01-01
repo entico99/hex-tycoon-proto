@@ -1,18 +1,18 @@
 import {
-  botStepTicks, canReadSignal, chunkHexes, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals, hexKey,
-  isClaimed, isSeen, isShort, lineProblem, linesOf, neighbors, resourceDef, structureDef, survey,
+  botStepTicks, CORRIDOR_TIERS, DIRECTIONS, distance, ecologyAt, equals, hexKey,
+  isSeen, isShort, lineProblem, linesOf, resourceDef, structureDef,
   canRotate, FIXED_STEP_MS, hasPorts, isRelay, jobSite, linkChanges, openJobs, portViews, siteById, totalOf,
-  type AnyLink, type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type DepositDef, type Drift, type SimState, type Strain, type StructureKind,
+  type AnyLink, type Axial, type Bot, type ChannelId, type Corridor, type CorridorStatus, type Drift, type SimState, type Strain, type StructureKind,
   type Bend, type PortView, type PortWay, type Sides, type Structure, 
   RESOURCES, type ResourceId, type TerrainId,
 } from '@hex/sim';
 import {
   artState, channelPiece, spriteOf, type ArtManifest, type ArtState, type Motion, type Sprite,
 } from './art.ts';
-import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
+import { HOME, MIN_ZOOM, minZoomFor, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
 import { badgeStyle, compactEu, updateFrontier, type BadgeStyle, type Frontier } from './frontier.ts';
 import { attachCameraInput } from './input.ts';
-import { changedAt, createLayer, type Layer, type Part, type Within } from './layers.ts';
+import { changedAt, createLayer, type Box, type Layer, type Part, type Within } from './layers.ts';
 import {
   BLOCKER_MARKS, ecologyPoints, ecologyTint, flowPrefix, powerRing, powerWires, isShown, litCorridors, reportsOf, shortShares, shownFlow, shownSpeed, showsFlow, type Lens, type RingHex,
 } from './lens.ts';
@@ -23,7 +23,9 @@ import { frameOf, turn as turnMachine, type Machine } from './machines.ts';
 import { newWalker, passes, strideFrame, walk, type Walker } from './walker.ts';
 import { advance, gaitFrame, MITE_LENGTH, newTraffic, pathOf, type Path, type Traffic } from './mites.ts';
 import { createPortCache, sameLayout } from './ports.ts';
+import { cellAt, cellsIn, openCells, sizeOf, updateRegion, type Cell, type Region } from './region.ts';
 import { remember } from './remember.ts';
+import { riftOutline, riftShape, type RiftLayer } from './rift.ts';
 import { createSprites, filesOf, type Look } from './sprites.ts';
 
 /** Colours are the hook for cosmetic themes later. Themes never touch the sim. */
@@ -39,6 +41,8 @@ export interface Theme {
   readonly waves: string;
   /** Heat vents: their steam, and the crack that it comes from. */
   readonly vent: { readonly steam: string; readonly crack: string };
+  /** A thermal rift, from the outside in: scorched ground, crust and lava. */
+  readonly rift: readonly RiftLayer[];
   /** Crystal seams, which also glow through the fog. */
   readonly seam: string;
   readonly grid: string;
@@ -84,6 +88,14 @@ export const DEFAULT_THEME: Theme = {
   terrain: { ash: '#444b47', scrap: '#6b5138', rock: '#2c3438', water: '#1f4a63' },
   waves: '#5f97b5',
   vent: { steam: '#e4efec', crack: '#14191a' },
+  rift: [
+    { width: 3.4, color: '#ff4a1c', alpha: 0.13 },
+    { width: 2.5, color: '#ff4a1c', alpha: 0.17 },
+    { width: 1.75, color: '#1d100d', alpha: 1 },
+    { width: 1.25, color: '#a8200c', alpha: 1 },
+    { width: 0.85, color: '#f4561a', alpha: 1 },
+    { width: 0.34, color: '#ffcf5a', alpha: 1 },
+  ],
   seam: '#f08bd0',
   grid: '#1b2122',
   border: '#6fc3b2',
@@ -228,6 +240,9 @@ const LIGHT_TICKS = 3;
 /** A picture of a building that is only ordered. */
 const GHOST_ALPHA = 0.55;
 const MAX_PIXEL_RATIO = 2;
+const RUNS_PER_PATH = 40;
+/** From the middle of a hex to its upper and lower edge. */
+const HALF = (HEX_SIZE * Math.sqrt(3)) / 2;
 /** Space between a corridor's end and the centre of its structure. */
 const END_GAP = HEX_SIZE * 0.45;
 /** Where a corridor ends at a side of a building, as a share of the way from its centre to the edge. */
@@ -296,41 +311,8 @@ export interface Renderer {
   destroy(): void;
 }
 
-interface Cell {
-  readonly hex: Axial;
-  readonly center: Point;
-  /** What the player may see here: a terrain, or why there is none. */
-  readonly ground: TerrainId | 'fog' | 'unreadable' | 'readable';
-  /** A source of power that the player can see, also through the fog if it is a landmark (D58). None under its tap, which covers it. */
-  readonly source: DepositDef['source'];
-  /** Edges between claimed and unclaimed land. */
-  readonly borders: readonly (readonly [Point, Point])[];
-}
-
 /** The hexes where a tap stands on its source. */
-const tappedHexes = (state: SimState): string[] => state.structures.filter((s) => structureDef(s.kind).taps).map((s) => hexKey(s.hex));
-
-const buildCells = (state: SimState): Cell[] => {
-  const { map } = state;
-  const tapped = new Set(tappedHexes(state));
-  return map.chunks.flatMap((chunk) =>
-    chunkHexes(chunk, map.chunkSize).map((hex) => {
-      const known = survey(map, hex);
-      const around = isClaimed(map, hex) ? neighbors(hex) : [];
-      return {
-        hex,
-        center: hexToWorld(hex),
-        ground:
-          known.kind === 'known' ? known.terrain.id
-          : known.kind === 'unreadable' ? (canReadSignal(state, hex) ? 'readable' : 'unreadable')
-          : 'fog',
-        source: tapped.has(hexKey(hex)) ? undefined
-          : (known.kind === 'known' ? known.deposit : known.kind === 'fog' ? known.landmark : undefined)?.source,
-        borders: around.flatMap((n, i) => (isClaimed(map, n) ? [] : [EDGES[i]!])),
-      };
-    }),
-  );
-};
+const tappedHexes = (state: SimState): Axial[] => state.structures.filter((s) => structureDef(s.kind).taps).map((s) => s.hex);
 
 /** The jobs that show on the map, as far as they are drawn. Their progress is not. */
 const jobsLook = (state: SimState, fromId = 0): string =>
@@ -376,11 +358,12 @@ export function createRenderer(
   let ctx: CanvasRenderingContext2D;
   let zoom = 1;
   let within: Within = () => true;
+  let near: readonly Box[] = [];
   const ports = createPortCache();
 
   let camera: Camera = HOME;
   let state: SimState | undefined;
-  let cells: readonly Cell[] = [];
+  let region: Region | undefined;
   /** Goes up whenever a building, a corridor or a piece is added, moved, turned or removed. */
   let layout = 0;
   let selection: Selection = { hex: null, targets: [], claiming: false, rings: false };
@@ -404,9 +387,9 @@ export function createRenderer(
 
   /** Draws on a layer with the functions below. */
   const layer = (draw: (current: SimState, detail: boolean, px: number) => void, options?: Parameters<typeof createLayer>[2]): Layer =>
-    createLayer(stack, (context, layerZoom, isWithin) => {
+    createLayer(stack, (context, layerZoom, isWithin, boxes) => {
       if (!state) return;
-      [ctx, zoom, within] = [context, layerZoom, isWithin];
+      [ctx, zoom, within, near] = [context, layerZoom, isWithin, boxes];
       draw(state, zoom >= DETAIL_ZOOM, 1 / zoom);
     }, options);
   const land = layer(drawLand, { background: theme.background });
@@ -464,6 +447,7 @@ export function createRenderer(
   let hasMoving = false;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
+  const minZoom = () => (region ? minZoomFor(sizeOf(region), view) : MIN_ZOOM);
   const hexUnder = (point: Point) => worldToHex(screenToWorld(camera, view, point));
   let isDragging = false;
   const reportHover = () => {
@@ -515,30 +499,83 @@ export function createRenderer(
     ctx.fillText(value, x, y);
   }
 
-  function drawLand(_: SimState, detail: boolean, px: number) {
-    const visible = cells.filter((c) => within(c.center));
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = theme.grid;
-    for (const { center, ground } of visible) {
-      tracePolygon(center, HEX_CORNERS);
-      const fill =
-        ground === 'fog' ? theme.fog
-        : ground === 'unreadable' || ground === 'readable' ? theme.unreadable
-        : theme.terrain[ground];
-      ctx.fillStyle = fill;
-      ctx.fill();
-      // Without a grid, a stroke in the fill colour hides the seams between hexes.
-      if (!detail) ctx.strokeStyle = fill;
-      ctx.stroke();
+  const fillOf = (ground: Cell['ground']): string =>
+    ground === 'fog' ? theme.fog
+    : ground === 'unreadable' || ground === 'readable' ? theme.unreadable
+    : theme.terrain[ground];
+
+  /** Land from far away, where thousands of hexes show: all of one colour in one go, without a grid. */
+  function drawOverview(visible: readonly Cell[]) {
+    const byFill = new Map<string, Cell[]>();
+    for (const cell of visible) {
+      const fill = fillOf(cell.ground);
+      const same = byFill.get(fill);
+      if (same) same.push(cell);
+      else byFill.set(fill, [cell]);
     }
-    if (detail) drawWaves(visible);
+    for (const [fill, same] of byFill) {
+      ctx.beginPath();
+      // Hexes of a column touch, so a run of them is one shape: down its right side and up its left.
+      same.sort((a, b) => a.hex.q - b.hex.q || a.hex.r - b.hex.r);
+      let runs = 0;
+      let from = same[0]!;
+      let last = from;
+      const close = () => {
+        const [a, b] = [from.center, last.center];
+        ctx.moveTo(a.x - HEX_SIZE / 2, a.y - HALF);
+        ctx.lineTo(a.x + HEX_SIZE / 2, a.y - HALF);
+        for (let y = a.y; y <= b.y + 1; y += 2 * HALF) {
+          ctx.lineTo(a.x + HEX_SIZE, y);
+          ctx.lineTo(a.x + HEX_SIZE / 2, y + HALF);
+        }
+        for (let y = b.y; y >= a.y - 1; y -= 2 * HALF) {
+          ctx.lineTo(a.x - HEX_SIZE / 2, y + HALF);
+          ctx.lineTo(a.x - HEX_SIZE, y);
+        }
+        ctx.closePath();
+        // A path of very many shapes takes longer than the same shapes in a few.
+        if (++runs % RUNS_PER_PATH === 0) paintRuns();
+      };
+      const paintRuns = () => {
+        ctx.fill();
+        // A stroke in the same colour hides the seams between hexes.
+        ctx.stroke();
+        ctx.beginPath();
+      };
+      ctx.fillStyle = ctx.strokeStyle = fill;
+      for (const cell of same.slice(1)) {
+        if (cell.hex.q !== last.hex.q || cell.hex.r !== last.hex.r + 1) {
+          close();
+          from = cell;
+        }
+        last = cell;
+      }
+      close();
+      paintRuns();
+    }
+  }
+
+  function drawLand(_: SimState, detail: boolean, px: number) {
+    const visible = cellsIn(region!, near, within);
+    ctx.lineWidth = 1;
+    if (detail) {
+      ctx.strokeStyle = theme.grid;
+      for (const { center, ground } of visible) {
+        tracePolygon(center, HEX_CORNERS);
+        ctx.fillStyle = fillOf(ground);
+        ctx.fill();
+        ctx.stroke();
+      }
+      drawWaves(visible);
+    } else drawOverview(visible);
     drawSources(visible, detail);
     drawSignals(visible, 'unreadable', detail, theme.unreadableMark);
     drawSignals(visible, 'readable', detail, theme.readableMark);
 
     ctx.beginPath();
     for (const { center, borders } of visible) {
-      for (const [a, b] of borders) {
+      for (const side of borders) {
+        const [a, b] = EDGES[side]!;
         ctx.moveTo(center.x + a.x, center.y + a.y);
         ctx.lineTo(center.x + b.x, center.y + b.y);
       }
@@ -566,11 +603,39 @@ export function createRenderer(
     ctx.stroke();
   }
 
-  /** Steam over a crack for a heat vent, with more plumes the more power it gives, and crystals for a seam. */
+  /** A crack with glowing lava (D69). It is part of the land, so it costs nothing until the land is painted again. */
+  function drawRift(hex: Axial, center: Point, sides: readonly number[]) {
+    const shape = riftShape(hex, sides);
+    for (const { width, color, alpha } of theme.rift) {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      tracePolygon(center, riftOutline(shape, width, alpha < 1));
+      ctx.fill();
+      // Thin cracks around it: dark, with a little of the glow.
+      if (alpha < 1 || width < 1) continue;
+      for (const twig of shape.twigs) {
+        tracePolygon(center, twig);
+        ctx.fill();
+        if (width > 1.5) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Steam over a crack for a small heat vent, with more plumes the more power it gives, and crystals for a seam. */
   function drawSources(visible: readonly Cell[], detail: boolean) {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    for (const { center: { x, y }, source, ground } of visible) {
+    for (const { hex, center: { x, y }, source, ground, crack } of visible) {
+      // Also under a clamp, so that the crack does not end at its wall.
+      if (crack) {
+        drawRift(hex, { x, y }, crack);
+        continue;
+      }
       if (!source) continue;
       if (source.tap === 'seam') {
         // Under the fog only the glow and the crystals show, never the terrain.
@@ -676,8 +741,8 @@ export function createRenderer(
 
   /** Tints land by its ecology. What lies under the fog stays hidden. */
   function drawEcology(current: SimState, detail: boolean) {
-    for (const { hex, center, ground } of cells) {
-      if (ground === 'fog' || !within(center)) continue;
+    for (const { hex, center, ground } of cellsIn(region!, near, within)) {
+      if (ground === 'fog') continue;
       const level = ecologyAt(current, hex);
       const tint = ecologyTint(level);
       tracePolygon(center, HEX_CORNERS);
@@ -1723,7 +1788,7 @@ export function createRenderer(
     const center = hexToWorld(site.hex);
     if (!within(center)) return;
     // The ground hides the building that stands there now.
-    const { ground } = cells.find((c) => equals(c.hex, site.hex))!;
+    const { ground } = cellAt(region!, site.hex)!;
     tracePolygon(center, HEX_CORNERS, 0.97);
     ctx.fillStyle = ground in theme.terrain ? theme.terrain[ground as TerrainId] : theme.background;
     ctx.fill();
@@ -1780,8 +1845,8 @@ export function createRenderer(
     if (!detail) return;
     drawFlowLabels(current);
     if (!debugCoords) return;
-    for (const { hex, center } of cells) {
-      if (within(center)) text(`${hex.q},${hex.r}`, center.x, center.y - HEX_SIZE * 0.68, 6);
+    for (const { hex, center } of cellsIn(region!, near, within)) {
+      text(`${hex.q},${hex.r}`, center.x, center.y - HEX_SIZE * 0.68, 6);
     }
   }
 
@@ -1790,7 +1855,6 @@ export function createRenderer(
     readonly rest: string;
     readonly parts: ReadonlyMap<string, Part>;
   }
-  let landLooks: Looks | undefined;
   let flowLooks: Looks | undefined;
   let movingLooks: Looks | undefined;
   let buildingLooks: Looks | undefined;
@@ -1800,9 +1864,6 @@ export function createRenderer(
     for (const [id, { x, y }, look] of parts) byId.set(id, { x, y, look });
     return { rest: rest.join('|'), parts: byId };
   };
-
-  const looksOfLand = (): Looks => looksOf([], cells.map(({ hex, center, ground, source, borders }) =>
-    [hexKey(hex), center, `${ground} ${source ? `${source.tap} ${source.makes}` : ''} ${borders.map((b) => EDGES.indexOf(b)).join()}`] as const));
 
   function looksOfFlows(current: SimState): Looks {
     const parts: [string, Point, string][] = [];
@@ -1817,8 +1878,8 @@ export function createRenderer(
       for (const { hex, eu, strain } of frontier.hexes) parts.push([`e${hexKey(hex)}`, hexToWorld(hex), `${eu} ${strain}`]);
     }
     if (lens === 'ecology') {
-      for (const { hex, center, ground } of cells) {
-        if (ground !== 'fog') parts.push([`l${hexKey(hex)}`, center, String(ecologyPoints(ecologyAt(current, hex)))]);
+      for (const { hex, center } of openCells(region!)) {
+        parts.push([`l${hexKey(hex)}`, center, String(ecologyPoints(ecologyAt(current, hex)))]);
       }
     }
     const grids = reportsOf(current.structures).map((r) => `${Number(isShort(r))}${Number(r.used > 0)}`).join();
@@ -1999,7 +2060,7 @@ export function createRenderer(
 
   const detachInput = attachCameraInput(canvas, {
     onPan: (dx, dy) => setCamera(pan(camera, dx, dy)),
-    onZoom: (anchor, factor) => setCamera(zoomAt(camera, view, anchor, factor)),
+    onZoom: (anchor, factor) => setCamera(zoomAt(camera, view, anchor, factor, minZoom())),
     onTap(point) {
       reportHover();
       events.onTap(hexUnder(point));
@@ -2038,7 +2099,7 @@ export function createRenderer(
   return {
     setState(next) {
       const mapChanged = next.map !== state?.map || next.techs !== state.techs ||
-        (next.structures !== state.structures && tappedHexes(next).join('|') !== tappedHexes(state).join('|'));
+        (next.structures !== state.structures && tappedHexes(next).map(hexKey).join('|') !== tappedHexes(state).map(hexKey).join('|'));
       frontier = updateFrontier(frontier, next);
       // A loaded save can put the bot anywhere, so it jumps there instead of gliding.
       const jumped = next.bots.some((b, i) => {
@@ -2058,8 +2119,11 @@ export function createRenderer(
       runMites(before, next);
       runMachines(next);
       if (mapChanged) {
-        cells = buildCells(next);
-        landLooks = mark(land, landLooks, looksOfLand());
+        const { region: now, changed } = updateRegion(region, next, tappedHexes(next));
+        region = now;
+        if (changed === 'all') land.changeAll();
+        else land.changeAt(changed);
+        if (changed.length > 0) invalidate();
         // What a grid reaches ends at the fog.
         if (showsAllRings() || selection.hex) flows.changeAll();
         if (debugCoords) buildings.changeAll();
@@ -2117,7 +2181,7 @@ export function createRenderer(
       invalidate();
     },
     zoomBy: (factor) =>
-      setCamera(zoomAt(camera, view, { x: view.width / 2, y: view.height / 2 }, factor)),
+      setCamera(zoomAt(camera, view, { x: view.width / 2, y: view.height / 2 }, factor, minZoom())),
     panBy: (dx, dy) => setCamera(pan(camera, dx, dy)),
     recenter: () => setCamera(HOME),
     destroy() {

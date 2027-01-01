@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, buildingAt, claimHex, createInitialState, deserialize, equals, funds, goalOf, homeFor, isClaimed, missingGoods, newStructure,
+  applyCommand, buildingAt, claimHex, deserialize, equals, funds, goalOf, homeFor, isClaimed, missingGoods, newStructure,
   openJobs, PICKUP_MODES, PICKUP_ROLES, quoteJob, serialize, SOURCE_UNAVAILABLE, STRUCTURES, structureDef,
   totalOf, UNIT, waitOf,
 } from '../src/index.ts';
 import type { Axial, Command, PickupMode, SimState, StructureKind } from '../src/index.ts';
-import { base, island, link, ownAll, play, reasonFor, run, SEED, settle, units, withSource, plain, outTo } from './helpers.ts';
+import { base, island, link, ownAll, play, reasonFor, run, SEED, settle, small, units, withSource, plain, outTo } from './helpers.ts';
 
 // Where construction gets its goods, and what the robot does with them (D45)
 
@@ -281,7 +281,7 @@ test('the robot gathers Scrap by hand on a claimed Scrap Field and keeps it', ()
 });
 
 test('from nothing at all, not even a yard: gather, build the first yard from the backpack, and start the loop', () => {
-  const start = plain(createInitialState(1));
+  const start = plain(small(1));
   expect([start.structures, funds(start)]).toEqual([[], {}]);
   let s: SimState = start;
   expect(reasonFor(s, build('yard', YARD))).toBe('Costs 20 Scrap. Missing: 20 Scrap');
@@ -301,7 +301,7 @@ test('from nothing at all, not even a yard: gather, build the first yard from th
 });
 
 test('without any storage a cancel keeps everything in the backpack', () => {
-  const start = createInitialState(1);
+  const start = small(1);
   const s = play({ ...start, bots: [{ ...bot(start), cargo: { scrap: 20 * UNIT } }] }, build('yard', WEST));
   for (let at = run(s, 1, 1); bot(at).job; at = run(at, 1, 1)) expect(bot(cancel(at)).cargo).toEqual({ scrap: 20 * UNIT });
 });

@@ -5,7 +5,7 @@ import { bestFacing, fitsFacing, fixedSides, wrongEnd } from './ports.ts';
 import type { Corridor, Job, Piece, SimState, Structure } from './state.ts';
 import { structureDef } from './structures.ts';
 import { terrainDef } from './terrain.ts';
-import { hexesOf, isClaimed, structureById, survey } from './world.ts';
+import { claimedHexes, structureById, survey } from './world.ts';
 
 const warn = (state: SimState, ends: readonly number[]): SimState => ({
   ...state, structures: state.structures.map((s) => (ends.includes(s.id) ? { ...s, cutOff: true } : s)),
@@ -132,7 +132,7 @@ export function layLongLinks(state: SimState): SimState {
     const known = survey(state.map, hex);
     return known.kind === 'known' && !terrainDef(known.terrain.id).noCorridor;
   };
-  const free = new Set(hexesOf(state.map).filter((h) => isClaimed(state.map, h) && isDry(h)).map(hexKey));
+  const free = new Set(claimedHexes(state.map).filter(isDry).map(hexKey));
   for (const { hex } of state.structures) free.delete(hexKey(hex));
   // Places that something is ordered or planned for stay free for it.
   for (const job of openJobs(state)) if (job.type === 'build' || job.type === 'relocate') free.delete(hexKey(job.hex));

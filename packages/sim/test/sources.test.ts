@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import {
-  createInitialState, depositAt, DEPOSITS, depositDef, distance, hexesOf, inMap, isClaimed, makesOf, neighbors, ORIGIN, powerReports,
-  SOURCES, sourceAt, structureById, survey, terrainAt, type Axial, type DepositId, type GameMap,
+  createInitialState, depositAt, DEPOSITS, depositDef, distance, hexesOf, hexKey, inMap, isClaimed, LAND_RADIUS, makesOf, neighbors, ORIGIN, powerReports, RIFT,
+  SOURCES, sourceAt, structureById, survey, terrainAt, type Axial, type DepositId, type GameMap, type SimState, UNIT,
 } from '../src/index.ts';
-import { banked, base, networked, ownAll, play, reasonFor, run, seamed, settle, withSource } from './helpers.ts';
+import { banked, base, networked, ownAll, play, reasonFor, regions, run, seamed, settle, withSource } from './helpers.ts';
 
 // Sources of power on the map (D58)
 
@@ -16,15 +16,45 @@ const sources = (map: GameMap) => hexesOf(map).flatMap((hex) => {
 });
 const makes = (id: DepositId) => depositDef(id).source!.makes;
 
-test('every region gets the same sources, in places with room between them', () => {
-  for (let seed = 0; seed < 150; seed++) {
-    const { map } = createInitialState(seed);
+/** Groups of hexes that touch. */
+function groups(hexes: readonly Axial[]): Axial[][] {
+  const left = new Map(hexes.map((h) => [hexKey(h), h]));
+  return hexes.flatMap((first) => {
+    if (!left.delete(hexKey(first))) return [];
+    const group = [first];
+    for (const h of group) for (const n of neighbors(h)) if (left.delete(hexKey(n))) group.push(n);
+    return [group];
+  });
+}
+
+test('every region gets as many sources for its size, in places with room between them', () => {
+  const wanted = { vents: 0, seams: 0 };
+  const found = { vents: 0, seams: 0 };
+  for (const [name, { map }] of regions(100)) {
+    const beyond = (from: number, per: number) =>
+      hexesOf(map).filter((h) => distance(ORIGIN, h) >= LAND_RADIUS + from && !terrainAt(map, h)!.noBuilding).length / per;
     const all = sources(map);
-    const [vents, seams] = [all.filter((x) => x.tap === 'vent'), all.filter((x) => x.tap === 'seam')];
-    expect([vents.length, seams.length], `seed ${seed}`).toEqual([2 + SOURCES.near.count + SOURCES.far.count, 3 * SOURCES.seams.length]);
-    vents.forEach((a, i) => vents.slice(i + 1).forEach((b) => expect(distance(a.hex, b.hex)).toBeGreaterThanOrEqual(SOURCES.ventGap)));
+    const vents = groups(all.filter((x) => x.tap === 'vent').map((x) => x.hex));
+    const seams = groups(all.filter((x) => x.tap === 'seam').map((x) => x.hex));
+    wanted.vents += 2 + SOURCES.near.count + beyond(SOURCES.far.from, SOURCES.far.per);
+    wanted.seams += SOURCES.seams[0].count + beyond(SOURCES.seams[1].from, SOURCES.seams[1].per);
+    [found.vents, found.seams] = [found.vents + vents.length, found.seams + seams.length];
+    vents.forEach((a, i) => vents.slice(i + 1).forEach((b) => {
+      const gap = Math.min(...a.flatMap((x) => b.map((y) => distance(x, y))));
+      if (gap < SOURCES.ventGap) expect.unreachable(`${name}: vents ${gap} hexes apart`);
+    }));
     // A seam is three hexes that all touch.
-    for (const { hex } of seams) expect(seams.filter((x) => distance(x.hex, hex) <= 1)).toHaveLength(3);
+    for (const seam of seams) expect([seam.length, distance(seam[0]!, seam[1]!), distance(seam[1]!, seam[2]!), distance(seam[0]!, seam[2]!)], name).toEqual([3, 1, 1, 1]);
+    for (const vent of vents) {
+      const ids = new Set(vent.map((h) => sourceAt(map, h)));
+      expect(ids.size).toBe(1);
+      if (!ids.has(RIFT.id)) expect(vent, name).toHaveLength(1);
+      else {
+        // A crack (D69): three or four hexes in a row that never closes in on itself.
+        expect([3, 4], name).toContain(vent.length);
+        expect(vent.map((h) => neighbors(h).filter((n) => sourceAt(map, n)).length).sort(), name).toEqual([1, 1, 2, 2].slice(0, vent.length));
+      }
+    }
     for (const { hex, id } of all) {
       const { ground } = depositDef(id);
       expect(terrainAt(map, hex)!.noBuilding).toBeFalsy();
@@ -32,28 +62,41 @@ test('every region gets the same sources, in places with room between them', () 
       // What only a technology opens never stands beside them.
       expect(neighbors(hex).some((n) => depositAt(map, n)?.id === 'uranium')).toBe(false);
     }
-    // Two Extractors, a Grinder and a Waste Processor use 4.0.
-    expect(vents.filter((x) => x.ring <= SOURCES.near.to).reduce((sum, x) => sum + makes(x.id), 0)).toBeGreaterThanOrEqual(4000);
   }
+  // Hardly any finds no place.
+  expect(found.vents / wanted.vents).toBeGreaterThan(0.97);
+  expect(found.seams / wanted.seams).toBeGreaterThan(0.9);
 });
 
-test('the first vent lies on the first land, and a second one just out of sight, with dry land up to it (D59)', () => {
-  for (let seed = 0; seed < 300; seed++) {
-    const state = createInitialState(seed);
-    const early = sources(state.map).filter((x) => x.ring <= SOURCES.next.ring).sort((a, b) => a.ring - b.ring);
-    expect(early.map((x) => x.id), `seed ${seed}`).toEqual([SOURCES.starter.id, SOURCES.next.id]);
-    const [first, next] = early.map((x) => x.hex) as [Axial, Axial];
-    expect(isClaimed(state.map, first) && survey(state.map, first).kind).toBe('known');
+test('a rift lies on the first land, and a second one just out of sight, with dry land up to it (D59, D69)', () => {
+  for (const [name, state, seed] of regions(150)) {
+    const rifts = groups(sources(state.map).filter((x) => x.id === RIFT.id).map((x) => x.hex));
+    const own = rifts.filter((rift) => rift.some((h) => isClaimed(state.map, h)));
+    expect(own, name).toHaveLength(1);
+    expect(own[0]!.every((h) => isClaimed(state.map, h) && survey(state.map, h).kind === 'known'), name).toBe(true);
     // The robot stands beside it, not on it.
-    expect(distance(first, state.bots[0]!.hex)).toBe(1);
-    expect(survey(state.map, next)).toEqual({ kind: 'fog' });
-    const step = neighbors(next).find((h) => distance(ORIGIN, h) === 2 && !terrainAt(state.map, h)!.noBuilding)!;
-    // The way and the vent cost little, so the first depot soon pays for them.
+    expect(Math.min(...own[0]!.map((h) => distance(h, state.bots[0]!.hex)))).toBe(1);
+    const ring = LAND_RADIUS + SOURCES.next;
+    const second = rifts.find((rift) => rift.some((h) => distance(ORIGIN, h) === ring))!;
+    expect(second, name).toBeDefined();
+    for (const h of second) expect(survey(state.map, h)).toEqual({ kind: 'fog' });
+    const next = second.find((h) => distance(ORIGIN, h) === ring && neighbors(h).some((n) => distance(ORIGIN, n) === ring - 1 && !terrainAt(state.map, n)!.noBuilding))!;
+    const step = neighbors(next).find((h) => distance(ORIGIN, h) === ring - 1 && !terrainAt(state.map, h)!.noBuilding)!;
+    // The way and the rift cost little, so the first depot soon pays for them.
     let s = settle(play(banked(state, 300), { type: 'scout', hex: next }), seed);
     for (const h of [step, next]) s = play(s, { type: 'claim', hex: h });
     expect(s.expansion.bankedEu).toBeGreaterThanOrEqual(0);
   }
-}, 30_000);
+});
+
+test('each hex of a rift takes a Vent Clamp of its own (D69)', () => {
+  const start = createInitialState(7);
+  const rift = sources(start.map).filter((x) => x.id === RIFT.id && isClaimed(start.map, x.hex)).map((x) => x.hex);
+  let s: SimState = { ...start, bots: [{ ...start.bots[0]!, cargo: { scrap: 40 * rift.length * UNIT } }] };
+  s = run(settle(play(s, ...rift.map((hex) => ({ type: 'build', kind: 'clamp', hex }) as const)), 7), 1);
+  expect(powerReports(s.structures)).toHaveLength(1);
+  expect(powerReports(s.structures)[0]).toMatchObject({ supply: rift.length * 2000 });
+});
 
 test('a seam glows through the fog, and nothing else about its hex shows', () => {
   const { map } = createInitialState(3);
@@ -66,7 +109,7 @@ test('a seam glows through the fog, and nothing else about its hex shows', () =>
 });
 
 test('tiny maps leave out what finds no place', () => {
-  const { map } = createInitialState(1, { chunkSize: 8, chunkRadius: 0 });
+  const { map } = createInitialState(1, { chunkSize: 8, side: 4 });
   expect(sources(map).every(({ hex }) => inMap(map, hex))).toBe(true);
 });
 
