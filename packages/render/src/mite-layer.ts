@@ -35,14 +35,22 @@ precision mediump float;
 in vec2 uv; uniform sampler2D picture; out vec4 color;
 void main() { color = texture(picture, uv); }`;
 
+/** How large a badge is, against the width of a mite. */
+const BADGE = 0.42;
+
 /** All frames of all pictures: a column for each frame, a row for each picture. */
-function sheetOf(images: readonly HTMLImageElement[], arts: readonly CarrierArt[]): HTMLCanvasElement {
+function sheetOf(images: readonly (readonly HTMLImageElement[])[], arts: readonly CarrierArt[]): HTMLCanvasElement {
   const sheet = document.createElement('canvas');
   const height = Math.round((FRAME_PX * arts[0]!.height) / arts[0]!.width);
   [sheet.width, sheet.height] = [FRAME_PX * arts[0]!.frames, height * arts.length];
   const ctx = sheet.getContext('2d')!;
   ctx.imageSmoothingQuality = 'high';
-  images.forEach((image, row) => ctx.drawImage(image, 0, row * height, sheet.width, height));
+  images.forEach(([mite, badge], row) => {
+    ctx.drawImage(mite!, 0, row * height, sheet.width, height);
+    if (!badge) return;
+    const size = FRAME_PX * BADGE;
+    for (let i = 0; i < arts[0]!.frames; i++) ctx.drawImage(badge, (i + 0.5) * FRAME_PX - size / 2, (row + 0.5) * height - size / 2, size, size);
+  });
   return sheet;
 }
 
@@ -51,12 +59,12 @@ export function createMiteLayer(arts: readonly CarrierArt[], onProblem: (text: s
   const canvas = document.createElement('canvas');
   const { frames, width, height } = arts[0]!;
   let sheet: HTMLCanvasElement | undefined;
-  const load = Promise.all(arts.map(async ({ src }) => {
+  const load = Promise.all(arts.map(({ src, badge }) => Promise.all((badge ? [src, badge] : [src]).map(async (file) => {
     const image = new Image();
-    image.src = src;
+    image.src = file;
     await image.decode();
     return image;
-  })).then((images) => (sheet = sheetOf(images, arts)));
+  })))).then((images) => (sheet = sheetOf(images, arts)));
   load.catch(() => onProblem('The pictures of mites did not load'));
 
   const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false });

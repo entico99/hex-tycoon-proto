@@ -57,6 +57,8 @@ export interface CarrierArt {
   /** The size of one frame on the map, in units of HEX_SIZE. */
   readonly width: number;
   readonly height: number;
+  /** A second picture on its back, such as the good it carries. Only `mite-layer.ts` draws it. */
+  readonly badge?: string;
 }
 
 export interface RobotArt {

@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D72 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D73 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -799,6 +799,20 @@ The start of the new game, on a page of its own, `wasteland.html`, beside the ol
 - **Research** takes 1 minute after Rocky brought the price to the Lab (Claude).
 - Rifts and brine cannot be walked on. Buildings can (Claude: as before). Taking one down gives all goods back (Claude).
 - Mite Husbandry & Extraction shows as the next goal, with its price. It cannot be researched yet.
+
+### D73. The wasteland, second step: machines, tracks and working mites
+
+Discovery 2 of the locked table: 15 Ceramic Bricks and 10 Fiber Cord unlock the Rig, the Harvester, the Loom, hoppers and track. Marcin confirmed the readings of D72 after playing it. Points marked (Claude) are Claude's readings, and recipes and costs are still drafts.
+
+- **The Thumper-Chisel Rig** stands on basalt, quartz, a grove or the clay shore and digs 20 a minute. One Peat lasts for 10 (Claude). On a grove it digs Peat and feeds itself. Rocky can no longer gather on the tile of a Rig.
+- **The Bio-Harvester** stands beside a burrow, for 4 wild mites or 20 Mite Silk a minute, or beside a grove, for 20 Resin or Peat (the last two rates are Claude's). The player picks one at a time (Claude). It needs no fuel (Claude).
+- **The Harness Loom** sews a Fiber Saddlebag from 3 Fiber Cord, and makes a Worker Mite from a saddlebag and a wild mite, one or the other.
+- **A Track Hopper** is a tile of its own, builds in 5 seconds (Claude), and works with every building beside it. One hopper belongs to one track (Claude). Which hopper loads follows from the order in which the player picks them.
+- **Stone Track** costs 1 Basalt Block and 2 seconds for each tile. It turns by 60 degrees at most, needs bare ground, and finds its own way between two hoppers. The player can add points that it has to pass.
+- **Mites** carry 2, and walk and queue as in D71. A mite takes only what the far end has room for, with all that is on its way there. Of several goods it takes the one that the far end needs for the most rounds, so one track can bring a Kiln both Clay and Peat (Claude).
+- **Food**: a track has a larder of 20 Peat. One Peat feeds one mite for 2 minutes (Claude). Mites take it from buildings beside either hopper when the larder is empty, or Rocky brings it. Fed with Peat they walk at 50%, and hungry at 25%.
+- **Three badges** block nothing: the first Clay that mites bring to a Kiln, 4 mites on tracks, and 50 bricks in Stockpiles.
+- A game from D72 goes on.
 
 ## Rules and numbers
 

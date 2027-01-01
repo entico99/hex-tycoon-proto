@@ -1,6 +1,6 @@
 import { add, DIRECTIONS, distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
 import { createRng, mix32, type Rng } from './prng.ts';
-import { FINDS, LAND_SIDE, SPIRE, type FindKind, type GoodId } from './waste-data.ts';
+import { FINDS, LAND_SIDE, SPIRE, type BuildingDef, type FindKind, type GoodId, type Place } from './waste-data.ts';
 
 /** The first land of the wasteland (D72). It follows from the seed alone, so a save holds only the seed. */
 
@@ -104,6 +104,14 @@ export const canWalk = (land: Land, hex: Axial): boolean => {
   const kind = land.findAt.get(hexKey(hex));
   return isOnLand(hex) && !(kind && FINDS[kind].blocks);
 };
+
+/** What a building of this kind would find on this tile: under it or beside it. */
+export function placesAt(land: Land, hex: Axial, works: BuildingDef['works']): readonly Place[] {
+  const beside = neighbors(hex).flatMap((n) => land.findAt.get(hexKey(n)) ?? []);
+  if (works === 'beside') return [...new Set(beside)];
+  const under = land.findAt.get(hexKey(hex));
+  return works !== 'on' ? [] : under ? [under] : beside.includes('brine') ? ['shore'] : [];
+}
 
 /** What Rocky can gather on a tile. */
 export function gatherable(land: Land, hex: Axial): readonly GoodId[] {

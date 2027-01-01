@@ -2,16 +2,16 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
-import { WASTE_ART } from '../src/waste-art.ts';
-import { buildPanel, goalOf, jobText, rockyPanel, slotsOf, tilePanel, type View } from '../src/waste-panel.ts';
+import { TRACK_ICON, WASTE_ART } from '../src/waste-art.ts';
+import { buildPanel, goalOf, jobText, rockyPanel, slotsOf, tilePanel, toolsOf, type View } from '../src/waste-panel.ts';
 
-const view: View = { chosen: null, picked: null, placing: null, isRestarting: false };
+const view: View = { chosen: null, picked: null, placing: null, points: [], isRestarting: false };
 const start = w.newGame(1);
 const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind && w.isOnLand(f.hex))!.hex;
-const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0 };
+const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
 
 test('every picture is there', () => {
-  const files = [WASTE_ART.clay, WASTE_ART.spire, ...Object.values(WASTE_ART.finds).flat(), ...Object.values(WASTE_ART.goods),
+  const files = [TRACK_ICON, WASTE_ART.clay, WASTE_ART.spire, ...Object.values(WASTE_ART.finds).flat(), ...Object.values(WASTE_ART.goods),
     ...Object.values(WASTE_ART.buildings).flatMap(({ src, glow, part }) => [src, glow, part].filter((f) => f !== undefined))];
   expect(files.filter((f) => !existsSync(join(import.meta.dirname, '../public', f)))).toEqual([]);
 });
@@ -20,11 +20,20 @@ test('the goals follow the game', () => {
   const discovered: w.State = { ...start, discoveries: ['kiln'] };
   const paid: w.State = { ...discovered, buildings: [{ ...kiln, stock: { brick: 15 } }], rocky: { ...start.rocky, pack: { cord: 10 } } };
   expect([start, { ...start, buildings: [{ ...kiln, kind: 'lab' as const, recipe: null }] }, { ...start, research: { id: 'kiln' as const, leftMs: 30_000 } }, discovered, { ...discovered, buildings: [kiln] }, paid]
-    .map((s) => goalOf(s).title)).toEqual(['Build a Research Lab', 'Discover Kiln Firing', 'Discovering Kiln Firing', 'Build a Kiln', 'Fire your first bricks', 'You made it!']);
+    .map((s) => goalOf(s).title)).toEqual(['Build a Research Lab', 'Discover Kiln Firing', 'Discovering Kiln Firing', 'Build a Kiln', 'Discover Mite Husbandry & Extraction', 'Discover Mite Husbandry & Extraction']);
+  const mites: w.State = { ...discovered, discoveries: ['kiln', 'mites'] };
+  expect(goalOf({ ...mites, buildings: [kiln] })).toMatchObject({ title: 'Build a Bio-Harvester', build: 'harvester' });
+  expect(goalOf({ ...mites, buildings: [{ ...kiln, stock: { brick: 20 } }], badges: ['clay', 'four', 'store'], rocky: { ...start.rocky, pack: { sealant: 10 } } }).title).toBe('You made it!');
 });
 
 test('the pack shows stacks', () => {
   expect(slotsOf({ basalt: 45, peat: 3 })).toEqual([{ good: 'basalt', count: 20 }, { good: 'basalt', count: 20 }, { good: 'basalt', count: 5 }, { good: 'peat', count: 3 }]);
+});
+
+test('the build bar grows with what is discovered', () => {
+  expect(toolsOf(start)).toEqual(['lab', 'stockpile', 'kiln', 'grinder']);
+  expect(toolsOf({ ...start, discoveries: ['kiln', 'mites'] }).slice(4)).toEqual(['rig', 'harvester', 'loom', 'hopper', 'track']);
+  expect(buildPanel(start, view)).toContain('class="next"');
 });
 
 describe('panels', () => {
