@@ -347,7 +347,7 @@ describe('tracks', () => {
     expect(end.tracks[0]!.from.served + stockOf(end, 1).clay!).toBeGreaterThan(stockOf(after, 1).clay!);
     const grinder = line({ kind: 'grinder', recipe: 'grind' }, {});
     expect(refusal(grinder, { type: 'reverse', track: 5 })).toBeUndefined();
-    expect(refusal(line({ kind: 'harvester', recipe: 'catch' }, {}), { type: 'reverse', track: 5 })).toContain('nothing to carry');
+    expect(refusal(line({ kind: 'wheel', recipe: 'scoop' }, {}), { type: 'reverse', track: 5 })).toContain('nothing to carry');
   });
 
   test('mites come to a track and back with what they carry', () => {
@@ -774,6 +774,42 @@ describe('a route by hand', () => {
   });
 });
 
+describe('a Rig or a Harvester needs a worker', () => {
+  const shore = w.LAND.find((h) => w.recipesAt(1, 'rig', h).some((r) => r.id === 'dig-clay'))!;
+  const grove = w.LAND.find((h) => w.recipesAt(1, 'rig', h).some((r) => r.id === 'dig-peat'))!;
+  const rig = (hex: Axial, stock: w.Goods, crew: Partial<w.Crew> = {}): w.Building =>
+    ({ id: 1, kind: 'rig', hex, stock, recipe: w.recipesAt(1, 'rig', hex)[0]!.id, workedMs: 0, heat: 0, crew: { mites: 0, ...w.EMPTY_LARDER, ...crew } });
+  const beside = (hex: Axial) => neighbors(hex).find((h) => w.isOnLand(h) && w.canWalk(w.landOf(1), h))!;
+  const pile = (hex: Axial, stock: w.Goods = {}): w.Building => ({ id: 2, kind: 'stockpile', hex, stock, recipe: null, workedMs: 0, heat: 0 });
+  const land = (pack: w.Goods, ...buildings: w.Building[]) => holding(pack, { nextId: 20, discoveries: ['kiln', 'mites'], buildings });
+
+  test('it stands still alone, one mite gives full speed, and Rocky works a batch', () => {
+    const state = land({ worker: 2, paste: 5, peat: 2 }, rig(shore, { peat: 5 }));
+    expect(run(state, 9000).buildings).toEqual(state.buildings);
+    expect(refusal(state, { type: 'staff', building: 1, amount: 2 })).toBe('It has one place for a mite');
+    expect(run(land({}, rig(shore, { peat: 5 }, { mites: 1, paste: 5 })), 30_000).buildings[0]!.stock.clay).toBe(10);
+    expect(until(given(state, { type: 'work', building: 1, count: 5 }), idle).buildings[0]!.stock.clay).toBe(5);
+  });
+
+  test('one that digs Peat feeds its own crew, and a Stockpile beside it takes the rest', () => {
+    const end = run(land({}, rig(grove, {}, { mites: 1 }), pile(beside(grove))), 120_000);
+    expect(end.buildings[0]!.crew).toMatchObject({ mites: 1, isOnPaste: false });
+    expect(end.buildings[1]!.stock.peat).toBeGreaterThan(15);
+    expect(w.joinsOf(end, end.buildings[0]!)).toMatchObject([{ way: 'out', good: 'peat' }]);
+  });
+
+  test('a Stockpile of Peat beside a clay Rig gives it fuel and food', () => {
+    const end = run(land({}, rig(shore, {}, { mites: 1 }), pile(beside(shore), { peat: 60 })), 60_000);
+    expect(end.buildings[0]!.stock.clay).toBe(10);
+    expect(w.joinsOf(end, end.buildings[0]!)).toMatchObject([{ way: 'in', good: 'peat' }]);
+  });
+
+  test('those of older games get a mite', () => {
+    const { crew, ...old } = rig(shore, {});
+    expect(w.load(JSON.stringify({ ...land({}, old), version: 7 }))!.buildings[0]!.crew).toEqual({ mites: 1, ...w.EMPTY_LARDER });
+  });
+});
+
 test('50 stored bricks are a goal', () => {
   const state = { ...built('stockpile', {}, { brick: 50 }), discoveries: ['kiln', 'mites'] as const };
   expect(run(state, 100).badges).toEqual(['store']);
@@ -835,7 +871,8 @@ function playMites(seed: number) {
   go(craft('cord', 9));
   state = until(state, (s) => s.discoveries.includes('mites'));
   go({ type: 'build', kind: 'harvester', ...site('harvester', 'burrow') });
-  go({ type: 'recipe', building: of('harvester').id, recipe: 'catch' });
+  go({ type: 'work', building: of('harvester').id, recipe: 'catch', count: 2 });
+  go({ type: 'take', building: of('harvester').id, good: 'wild' });
   bricks(10);
   go({ type: 'build', kind: 'loom', ...site('loom') });
   fetch('peat', 16);
@@ -845,11 +882,15 @@ function playMites(seed: number) {
   bricks(4);
   go({ type: 'discard', good: 'clay' }, dig('basalt'), craft('block', 20));
   fetch('peat', 10);
-  go({ type: 'fill', building: of('rig').id }, { type: 'work', building: of('loom').id, recipe: 'sew', count: 1 });
+  go({ type: 'fill', building: of('rig').id });
+  fetch('peat', 12);
+  go(craft('cord', 6), { type: 'work', building: of('loom').id, recipe: 'sew', count: 2 });
   const { from, to, way } = w.lineThrough(state, 'track', [of('rig').hex, of('kiln').hex]);
   go({ type: 'track', from, to, ...way! });
-  go({ type: 'recipe', building: of('loom').id, recipe: 'harness' }, { type: 'work', building: of('loom').id, count: 1 });
-  go({ type: 'assign', track: state.tracks[0]!.id, amount: 1 });
+  go({ type: 'recipe', building: of('loom').id, recipe: 'harness' }, { type: 'work', building: of('loom').id, count: 2 });
+  go({ type: 'assign', track: state.tracks[0]!.id, amount: 1 }, { type: 'staff', building: of('rig').id, amount: 1 });
+  fetch('peat', 5);
+  go({ type: 'serve', building: of('rig').id, good: 'peat', amount: 5 });
   state = until(state, (s) => s.badges.includes('clay'));
   return { state, minutes: ((state.tick - begun) * FIXED_STEP_MS) / 60_000, tiles: way!.hexes.length };
 }
@@ -974,6 +1015,7 @@ function playFluids(seed: number) {
   dig('peat', 20);
   go({ type: 'fill', building: of('vat').id });
   state = until(state, (s) => (w.owned(s).paste ?? 0) >= 8);
+  go({ type: 'work', building: of('harvester').id, recipe: 'catch', count: 1 });
   go({ type: 'feed', track: state.tracks[0]!.id, good: 'paste', amount: 5 }, { type: 'fill', building: of('nursery').id });
   state = until(state, (s) => s.badges.includes('bred') && s.badges.includes('paste'));
   return { state, minutes: ((state.tick - begun) * FIXED_STEP_MS) / 60_000 };

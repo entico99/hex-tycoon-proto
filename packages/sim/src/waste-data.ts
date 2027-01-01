@@ -101,11 +101,11 @@ export interface BuildingDef {
 
 export const BUILDINGS: readonly BuildingDef[] = [
   { id: 'lab', label: 'Research Lab', about: 'Turns goods into discoveries.', cost: { block: 10 }, buildMs: 10_000, after: null },
-  { id: 'stockpile', label: 'Stockpile', about: 'Holds 200 of one good. Touching an end of a Kiln or Loom, it trades with it without a track.', cost: { block: 5 }, buildMs: 10_000, after: null },
+  { id: 'stockpile', label: 'Stockpile', about: 'Holds 200 of one good. It trades without a track with a Rig or Harvester that it touches, and with the ends of a Kiln or Loom.', cost: { block: 5 }, buildMs: 10_000, after: null },
   { id: 'kiln', label: 'Kiln', about: 'Fires bricks from clay, or boils resin into sealant.', cost: { block: 10, cord: 5 }, buildMs: 15_000, after: 'kiln', isLong: true, places: 2 },
   { id: 'grinder', label: 'Grinder', about: 'Makes grit from quartz, or blocks from basalt, twice as much as by hand.', cost: { block: 10, cord: 2 }, buildMs: 15_000, after: 'kiln' },
-  { id: 'rig', label: 'Thumper-Chisel Rig', about: 'Digs basalt, quartz, clay or peat. Stands on the find, or on the shore.', cost: { grit: 4, brick: 8, cord: 2 }, buildMs: 20_000, after: 'mites', works: 'on', stands: 'on basalt, quartz, a grove or the clay shore' },
-  { id: 'harvester', label: 'Bio-Harvester', about: 'Beside a burrow it catches wild mites or spins silk. Beside a grove it gives resin or peat.', cost: { brick: 6, cord: 4 }, buildMs: 20_000, after: 'mites', works: 'beside', stands: 'beside a burrow or a grove' },
+  { id: 'rig', label: 'Thumper-Chisel Rig', about: 'Digs basalt, quartz, clay or peat. Stands on the find, or on the shore.', cost: { grit: 4, brick: 8, cord: 2 }, buildMs: 20_000, after: 'mites', places: 1, works: 'on', stands: 'on basalt, quartz, a grove or the clay shore' },
+  { id: 'harvester', label: 'Bio-Harvester', about: 'Beside a burrow it catches wild mites or spins silk. Beside a grove it gives resin or peat.', cost: { brick: 6, cord: 4 }, buildMs: 20_000, after: 'mites', places: 1, works: 'beside', stands: 'beside a burrow or a grove' },
   { id: 'loom', label: 'Harness Loom', about: 'Spins cord, sews saddlebags, and puts them on mites.', cost: { brick: 10, cord: 5 }, buildMs: 20_000, after: 'mites', isLong: true, places: 2 },
   { id: 'wheel', label: 'Brine Scoop-Wheel', about: 'Lifts brine out of the pool, for two Fungal Vats. Stands on the shore.', cost: { brick: 8, sealant: 4 }, buildMs: 25_000, after: 'fluids', works: 'on', stands: 'on the shore of the brine pool' },
   { id: 'vat', label: 'Fungal Vat', about: 'Grows Nutrient Paste from peat and brine. Mites that eat it walk at full speed.', cost: { brick: 10, sealant: 4 }, buildMs: 25_000, after: 'fluids' },

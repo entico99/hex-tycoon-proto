@@ -83,11 +83,12 @@ export function goalOf(state: w.State): Goal {
   if (state.discoveries.includes('fluids')) return breedingGoal(state);
   if (state.research) return { title: `Discovering ${fluids.label}`, text: 'Meanwhile, fire bricks and make more Resin Sealant. Each new machine needs both.', share: 1 - state.research.leftMs / fluids.ms };
   if (!state.badges.includes('clay')) {
-    if (!has('harvester')) return build('harvester', 'Put it beside the mite burrow, where it catches wild mites.');
+    if (!has('harvester')) return build('harvester', 'Put it beside the mite burrow. Then right-click it and let Rocky catch Wild Mites.');
     if (!has('loom')) return build('loom', 'Rocky sews saddlebags in it from Fiber Cord. Then switch it to Worker Mites and harness a wild one.');
-    if (!state.buildings.some((b) => b.recipe === 'dig-clay')) return build('rig', 'Put it on the clay shore and bring it Peat as fuel.');
+    if (!state.buildings.some((b) => b.recipe === 'dig-clay')) return build('rig', 'Put it on the clay shore and bring it Peat as fuel. It digs while Rocky or a Worker Mite works it.');
     if (state.tracks.length === 0) return { title: 'Lay a Stone Track', text: 'Click the Rig, then the Kiln. Mites load at the first and unload at the last. Every tile takes a Basalt Block, and the hoppers in the two walls take bricks.', needs: w.lineCost('track', 1), build: 'track' };
     if (!state.tracks.some((t) => w.mitesOn(t) > 0)) return { title: 'Put a Worker Mite on the track', text: 'Let Rocky make one in the Loom. Then click the track.', needs: { worker: 1 } };
+    return { title: 'Let the Rig dig clay', text: 'Right-click the Rig. Rocky can work it for a while, and a Worker Mite in it digs all day. It also needs Peat as fuel.' };
   }
   if (!canPay && !state.badges.includes('crew')) return { title: 'Let mites run the Kiln', text: 'Two Worker Mites work it all day, so Rocky is free again. Make them in the Loom, then click the Kiln and put them in. They eat, like those on a track.', needs: { worker: 2 } };
   if (!canPay && w.BADGES.some((b) => b.after === 'mites' && !state.badges.includes(b.id))) return { title: 'Let the mites do the work', text: state.badges.includes('clay') && state.badges.includes('four') ? 'Every 2 bricks take a Peat as well as Clay, so keep the Kiln supplied. A track from the Kiln to a Stockpile keeps it from filling up.' : 'They walk faster with Peat. They take it from a Stockpile at either end, or Rocky brings it.' };
@@ -108,7 +109,7 @@ function breedingGoal(state: w.State): Goal {
     if (of('nursery').length === 0) return build('nursery', 'One wild mite and 3 Nutrient Paste become three tamed mites.');
     return { title: 'Breed mites', text: 'Bring a wild mite and 3 Nutrient Paste to the Nursery. Beside the burrow, a Bio-Harvester catches wild ones.', needs: { wild: 1, paste: 3 } };
   }
-  if (!has('twelve')) return { title: 'Grow the herd', text: 'The Loom makes workers from tamed mites too: switch what it makes. Right-click a track, a Kiln or a Loom to add them. All of them count together, 12 in all.' };
+  if (!has('twelve')) return { title: 'Grow the herd', text: 'The Loom makes workers from tamed mites too: switch what it makes. Right-click a track, or a machine with a free place, to add them. All of them count together, 12 in all.' };
   const next = w.discoveryDef('revival');
   if (w.goodsIn(w.lacks(w.owned(state), next.price)).length > 0) return { title: `Save up for ${next.label}`, text: 'A second Rocky lies somewhere in its shell.', needs: next.price };
   return { title: 'You made it!', text: `This would pay for ${next.label}. The second Rocky comes with the next version.`, needs: next.price };
@@ -278,7 +279,7 @@ function crewPanel(state: w.State, building: w.Building): string {
   const food = (held: number, good: w.FoodId) => `<div class="row">${icon(good)}<span class="grow">${held} ${w.goodDef(good).label}</span>${ask(state, { type: 'serve', building: id, good, amount: 5 }, '+5')}</div>`;
   const speed = w.speedOf(building);
   const eats = w.percentOf(crew);
-  return `<h2>Work</h2>${byHand}<div class="row">${icon('worker')}<span class="grow">${crew.mites} of ${places} mites<small>${crew.mites === 0 ? 'One gives half speed, two full speed' : `Work at ${speed}% of full speed`}</small></span>${ask(state, { type: 'dismiss', building: id, amount: 1 }, '−1')}${ask(state, { type: 'staff', building: id, amount: 1 }, '+1')}</div>
+  return `<h2>Work</h2>${byHand}<div class="row">${icon('worker')}<span class="grow">${crew.mites} of ${places} ${places === 1 ? 'mite' : 'mites'}<small>${crew.mites === 0 ? (places === 1 ? 'It works all day' : 'One gives half speed, two full speed') : `Work at ${speed}% of full speed`}</small></span>${ask(state, { type: 'dismiss', building: id, amount: 1 }, '−1')}${ask(state, { type: 'staff', building: id, amount: 1 }, '+1')}</div>
 ${crew.mites === 0 ? '' : `${food(crew.food, 'peat')}${state.discoveries.includes('fluids') || crew.paste > 0 ? food(crew.paste, 'paste') : ''}<p class="quiet">${eats === 100 ? 'They eat paste and work at full speed.' : eats === w.PEAT_PERCENT ? 'They eat Peat, which halves their speed.' : 'They are hungry, which leaves a quarter of their speed.'}</p>`}`;
 }
 

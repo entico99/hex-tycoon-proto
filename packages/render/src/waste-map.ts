@@ -39,6 +39,8 @@ const LONG_SIZE = 450 / 116;
 /** The way that mites walk inside a long machine: two straights with half a circle at each end, in world units. */
 const ROUND = { half: (72 / 116) * HEX_SIZE, radius: (38 / 116) * HEX_SIZE };
 const ROUND_LENGTH = 4 * ROUND.half + 2 * Math.PI * ROUND.radius;
+/** In a machine of one tile a mite walks in a circle of this radius. */
+const CIRCLE = (72 / 116) * HEX_SIZE;
 /** For a mite at full speed to walk round once, and how far it goes for one turn of its legs. */
 const ROUND_MS = 6000;
 const PACE = HEX_SIZE * 0.5;
@@ -111,6 +113,14 @@ function waitOf(state: wasteland.State, building: wasteland.Building): { readonl
 function poseOf(building: Pick<wasteland.Building, 'kind' | 'hex' | 'facing'>): { readonly at: Point; readonly angle: number; readonly size: number } {
   const [a, b] = wasteland.tilesOf(building).map(hexToWorld) as [Point, Point?];
   return b ? { at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, angle: Math.atan2(b.y - a.y, b.x - a.x), size: LONG_SIZE } : { at: a, angle: 0, size: PICTURE_SIZE };
+}
+
+/** How long the way round inside a machine is, and a place on it. */
+const roundOf = (kind: wasteland.BuildingKind): number => (wasteland.buildingDef(kind).isLong ? ROUND_LENGTH : 2 * Math.PI * CIRCLE);
+function onWay(kind: wasteland.BuildingKind, way: number): Point & { readonly angle: number } {
+  if (wasteland.buildingDef(kind).isLong) return onRound(way);
+  const turn = way / CIRCLE;
+  return { x: Math.sin(turn) * CIRCLE, y: -Math.cos(turn) * CIRCLE, angle: turn };
 }
 
 /** A place on the way round inside a long machine, which begins in the middle of its left side, seen from where goods go in. */
@@ -491,7 +501,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       picture(ctx, art.buildings[kind].src, at, size, angle);
       // Places that no mite has taken.
       for (let i = crew?.mites ?? 0; crew && i < wasteland.buildingDef(kind).places!; i++) {
-        const { x, y } = onRound((i * ROUND_LENGTH) / wasteland.buildingDef(kind).places!);
+        const { x, y } = onWay(kind, (i * roundOf(kind)) / wasteland.buildingDef(kind).places!);
         ctx.beginPath();
         ctx.arc(at.x + x * Math.cos(angle) - y * Math.sin(angle), at.y + x * Math.sin(angle) + y * Math.cos(angle), 5.5, 0, 2 * Math.PI);
         ctx.setLineDash([3, 2.4]);
@@ -706,11 +716,11 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       const { at, angle } = poseOf(building);
       const before = rounds.get(id) ?? 0;
       const isWorking = wasteland.statusOf(building) === 'working';
-      const way = before + (isWorking ? (Math.min(seconds, 0.1) * 1000 * ROUND_LENGTH * wasteland.percentOf(crew)) / 100 / ROUND_MS : 0);
+      const way = before + (isWorking ? (Math.min(seconds, 0.1) * 1000 * roundOf(kind) * wasteland.percentOf(crew)) / 100 / ROUND_MS : 0);
       rounds.set(id, way);
       for (let i = 0; i < crew.mites; i++) {
-        const own = way + (i * ROUND_LENGTH) / wasteland.buildingDef(kind).places!;
-        const place = onRound(own);
+        const own = way + (i * roundOf(kind)) / wasteland.buildingDef(kind).places!;
+        const place = onWay(kind, own);
         const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
         const heading = angle + place.angle;
         places.push(left + (at.x + place.x * cos - place.y * sin) * scale, top + (at.y + place.x * sin + place.y * cos) * scale, Math.cos(heading), Math.sin(heading),

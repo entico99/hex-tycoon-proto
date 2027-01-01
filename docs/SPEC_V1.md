@@ -845,17 +845,19 @@ Discovery 3 of the locked table: 20 Ceramic Bricks and 10 Resin Sealant unlock t
 
 ### D76. The wasteland: machines that need a worker
 
-A trial that Marcin asked for on 2027-01-01 (21:13 to 21:25): mites do not only carry, they also work in machines. It covers the Kiln and the Harness Loom. All others work as before until Marcin has played it; later, every machine can have a crew.
+A trial that Marcin asked for on 2027-01-01 (21:13 to 21:25): mites do not only carry, they also work in machines. It covers the Kiln and the Harness Loom, and since 23:30 the Rig and the Bio-Harvester. All others work as before until Marcin has played it; later, every machine can have a crew.
 
 - **Two tiles, in at one end and out at the other** (Marcin). Tracks unload at the first and load at the last, on any free wall of that tile. R turns such a building while it is placed, and Swap ends turns it later, as long as no track ends at it.
 - **Nobody there, nothing happens** (Marcin). Both have 2 places for Worker Mites (`places`). One mite gives half speed, two give all of it.
 - **Rocky can work either of them** (Marcin), for 1, 5 or 10 rounds at full speed, and stays until the batch is done. Rocky first brings what is missing. This needs no mites, because the Loom makes the first ones. A walk in between only interrupts the work.
 - **A crew eats like carriers** (Marcin): Peat leaves half the speed, hunger a quarter, paste all of it. So two mites on Peat make a Kiln half as fast as Rocky does (Claude). Its larder holds 20 of each. Rocky fills it, or a track does, after the machine has all the Peat that it burns itself (Claude).
 - **Turning what stands** (Marcin, 21:53): R over it, the menu of a right click, or its panel. It turns round the end where goods go in, to the next free direction, at once and for free. Tracks that unload at it stay; one that begins at it has to be taken up first. Buildings of one tile have no direction, because tracks can use any wall (Claude).
+- **The Rig and the Bio-Harvester have one place** (Marcin, 23:29 and 23:30) and stay on one tile. One mite gives full speed, half on Peat. Rocky works them for a batch too, which is how the first wild mites are caught. A crew whose machine gives Peat eats from that. In saved games those that stand already get a mite (Claude).
+- **A Stockpile beside one of them** trades with it on any wall, because a machine of one tile has no ends (D79). One with Peat brings fuel and food (Claude).
 - **The start has 7 tiles a side**, 127 in all. That is the most that fits: the Spire stands right outside.
 - **Seen on the map**: the crew walks round inside, empty places are dashed rings, and a machine that has goods but no worker shows a mark (Claude).
 - **Saved games** of the wasteland start over, because the land and the machines changed (Claude).
-- A scripted run on 20 seeds takes about 9 minutes for the second step and 10.8 for the third, without pauses, with Rocky firing all bricks.
+- A scripted run on 20 seeds takes about 10.4 minutes for the second step and 11.2 for the third (9 and 10.8 before Rigs and Harvesters needed a worker), without pauses, with Rocky firing all bricks.
 
 ### D77. The wasteland: underpasses
 
@@ -880,7 +882,7 @@ Marcin asked for it on 2027-01-01 (21:48), in short words. It is for the wastela
 
 ### D79. The wasteland: Stockpiles beside machines, recipes and copied settings
 
-Marcin decided it on 2027-01-01 (22:31 to 22:35). It is for the Kiln and the Harness Loom; machines of one tile follow when they get crews and ends of their own (Claude).
+Marcin decided it on 2027-01-01 (22:31 to 22:35). It is for every machine with places for a crew: the Kiln, the Harness Loom, the Rig and the Bio-Harvester (D76).
 
 - **A Stockpile that touches an end of the machine trades with it without a track.** One at the entry supplies it, one at the exit takes what it makes. Several can supply one machine, each with its own good.
 - **The worker hands the goods over**, a crew or Rocky, at once. Without a worker nothing moves. Machines never pass goods to each other like this, so tracks keep their purpose.

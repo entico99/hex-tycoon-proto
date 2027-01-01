@@ -16,7 +16,7 @@ export * from './waste-tracks.ts';
  * plain JSON and whole numbers, and `tick` and `order` are pure, like the rest of the sim.
  */
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 /** Worker Mites that stay in a machine and run it (D76). */
 export interface Crew extends Larder {
@@ -479,7 +479,7 @@ export function order(state: State, asked: Order): Outcome {
       const ordered = (of: Job['type'], good?: FoodId) => state.jobs.reduce((sum, j) => (j.type === of && 'amount' in j && 'building' in j && j.building === id && (!good || (j.type === 'serve' && j.good === good)) ? sum + j.amount : sum), 0);
       const crew = machine.crew.mites + ordered('staff') - ordered('dismiss');
       if (type === 'dismiss') return crew < amount ? no('There are not so many mites in it') : addJob(state, { type, building: id, amount });
-      if (type === 'staff' && crew + amount > places) return no(`It has ${places} places for mites`);
+      if (type === 'staff' && crew + amount > places) return no(places === 1 ? 'It has one place for a mite' : `It has ${places} places for mites`);
       if (type === 'serve' && (asked.good === 'paste' ? machine.crew.paste : machine.crew.food) + ordered('serve', asked.good) + amount > LARDER) return no(`It holds ${LARDER} ${goodDef(asked.good).label} at most`);
       const problem = payable(state, type === 'serve' ? { [asked.good]: amount } : { worker: amount });
       return problem ? no(problem) : addJob(state, type === 'serve' ? { type, building: id, good: asked.good, amount } : { type, building: id, amount });
@@ -915,7 +915,7 @@ function runMachine(before: Building, dt: number, byHand: boolean): Building {
   return workedMs < ms ? { ...building, stock, heat, workedMs } : { ...building, stock: plus(stock, gives), heat, workedMs: 0 };
 }
 
-/** A Stockpile that touches an end of a long machine, and trades with it without a track (D79). */
+/** A Stockpile that touches an end of a machine with a crew, and trades with it without a track (D79). */
 export interface Join {
   readonly pile: Building;
   /** The end of the machine that it trades with. */
@@ -931,10 +931,11 @@ export interface Join {
 /** Everything that a machine can make where it stands. */
 const madeBy = (state: State, { kind, hex }: Building): ReadonlySet<GoodId> => new Set(recipesAt(state.seed, kind, hex).flatMap((r) => goodsIn(r.gives).map(([good]) => good)));
 
-/** Every Stockpile that touches a long machine. One that touches both ends supplies what the machine uses, and takes anything else. */
+/** Every Stockpile that touches a machine with places for a crew. One that touches both ends supplies what the machine uses, and takes anything else. */
 export function joinsOf(state: State, machine: Building): readonly Join[] {
-  const [entry, exit] = tilesOf(machine);
-  if (!entry || !exit) return [];
+  // All walls of a machine of one tile are its entry and its exit.
+  const [entry, exit = entry] = tilesOf(machine);
+  if (!entry || !exit || !buildingDef(machine.kind).places) return [];
   const takes = takesIn(machine);
   const now = machine.recipe ? goodsIn(recipeDef(machine.recipe)!.gives)[0]![0] : null;
   const makes = madeBy(state, machine);
@@ -944,7 +945,7 @@ export function joinsOf(state: State, machine: Building): readonly Join[] {
     if (!isIn && !isOut) return [];
     const held = goodsIn(pile.stock)[0]?.[0];
     const isBoth = isIn && isOut;
-    if (isIn && held && takes.includes(held)) return [{ pile, end: entry, way: 'in', good: held, isBoth }];
+    if (isIn && held && held !== now && takes.includes(held)) return [{ pile, end: entry, way: 'in', good: held, isBoth }];
     // An empty one that a track fills waits for what the track brings.
     const good = held ? (makes.has(held) ? held : null) : state.tracks.some((t) => t.to.building === pile.id) ? null : now;
     return isOut && good ? [{ pile, end: exit, way: 'out', good, isBoth }] : [{ pile, end: isIn ? entry : exit, way: isIn ? 'in' : 'out', good: null, isBoth }];
@@ -978,6 +979,15 @@ function putOut(before: State, id: number): State {
   return state;
 }
 
+/** A crew with nothing to eat takes one of what its machine makes, if that is food. */
+function feedSelf(state: State, id: number): State {
+  const machine = buildingOf(state, id)!;
+  const { crew, stock } = machine;
+  if (!crew?.mites || crew.food + crew.paste > 0) return state;
+  const food = (['paste', 'peat'] as const).find((good) => readyIn(machine)[good]);
+  return food ? withBuilding(state, { ...machine, stock: plus(stock, { [food]: 1 }, -1), crew: served(crew, food, 1) }) : state;
+}
+
 /** The worker of a machine takes what it needs from the Stockpiles at its entry, and then food for the crew. */
 function supply(before: State, id: number): State {
   let state = before;
@@ -986,7 +996,7 @@ function supply(before: State, id: number): State {
     const count = good ? Math.min(pile.stock[good] ?? 0, roomIn(machine, good)) : 0;
     if (!good || count <= 0) continue;
     state = move(state, pile, machine, good, count);
-    if (good === 'clay' && machine.kind === 'kiln' && state.tracks.some((t) => t.to.building === pile.id)) state = withBadge(state, 'clay');
+    if (good === 'clay' && machine.kind === 'kiln' && (state.tracks.some((t) => t.to.building === pile.id) || state.buildings.some((b) => b.kind === 'rig' && b.crew?.mites && joinsOf(state, b).some((j) => j.pile.id === pile.id && j.way === 'out' && j.good === 'clay')))) state = withBadge(state, 'clay');
   }
   return state;
 }
@@ -995,10 +1005,10 @@ const move = (state: State, from: Building, to: Building, good: GoodId, count: n
 
 /** Every machine runs for a while. A round that Rocky works counts for the order, which ends if no other can begin. */
 function runMachines(start: State, dt: number): State {
-  const manned = start.buildings.filter((b) => buildingDef(b.kind).isLong && (b.crew?.mites || isByHand(start, b))).map((b) => b.id);
-  const state = manned.reduce((s, id) => supply(putOut(s, id), id), start);
+  const manned = start.buildings.filter((b) => buildingDef(b.kind).places && (b.crew?.mites || isByHand(start, b))).map((b) => b.id);
+  const state = manned.reduce((s, id) => supply(putOut(feedSelf(s, id), id), id), start);
   const buildings = state.buildings.map((b) => runMachine(b, dt, isByHand(state, b)));
-  const next = manned.reduce<State>(putOut, { ...state, buildings });
+  const next = manned.reduce<State>((s, id) => putOut(feedSelf(s, id), id), { ...state, buildings });
   const [job] = state.jobs;
   const at = state.buildings.findIndex((b) => isByHand(state, b));
   if (at < 0 || job?.type !== 'work') return next;
@@ -1140,11 +1150,13 @@ export function tick(before: State, dt: number): State {
 export function load(json: string): State | null {
   try {
     const read = JSON.parse(json) as State;
-    // Nothing went underground before version 6, and work had no recipe of its own before version 7.
+    // Nothing went underground before version 6, work had no recipe of its own before version 7, and Rigs and Harvesters needed
+    // nobody before version 8. Those that stand already get a mite, so that they go on.
     const above = <T extends object>(line: T) => ({ under: [], ...line });
-    const state: State = read.version !== 5 && read.version !== 6 ? read : {
+    const state: State = ![5, 6, 7].includes(read.version) ? read : {
       ...read, version: SAVE_VERSION, tracks: read.tracks.map(above), aqueducts: read.aqueducts.map(above),
-      jobs: read.jobs.map((j) => (j.type === 'track' || j.type === 'aqueduct' ? above(j) : j.type === 'work' ? { ...j, recipe: buildingOf(read, j.building)!.recipe! } : j)),
+      buildings: read.buildings.map((b) => (buildingDef(b.kind).places && !b.crew ? { ...b, crew: { mites: 1, ...EMPTY_LARDER } } : b)),
+      jobs: read.jobs.map((j) => (j.type === 'track' || j.type === 'aqueduct' ? above(j) : j.type === 'work' && !j.recipe ? { ...j, recipe: buildingOf(read, j.building)!.recipe! } : j)),
     };
     const isGood = state.version === SAVE_VERSION && Number.isSafeInteger(state.seed) && Array.isArray(state.jobs) && Array.isArray(state.buildings)
       && canWalk(landOf(state.seed), state.rocky.hex) && Object.keys(state.rocky.pack).every((id) => GOODS.some((g) => g.id === id));
