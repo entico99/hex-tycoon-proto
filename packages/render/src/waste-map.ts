@@ -21,6 +21,10 @@ const SLAB = 9;
 const UNDER = 9;
 /** The hopper in the wall of a building where a track ends: how wide and deep it is. */
 const DOCK = { width: 36, depth: 13 };
+/** Of a Brine Aqueduct and the brine in it, and the gap between two ripples. */
+const TROUGH_WIDTH = 19;
+const BRINE_WIDTH = 11;
+const RIPPLE = 15;
 /** Milliseconds for the shuttle of a loom to go there and back. */
 const SLIDE_MS = 1400;
 const PICTURE_SIZE = 250 / 116;
@@ -31,7 +35,7 @@ const DOWN = Math.PI / 2;
 const COLORS = {
   fog: '#0c0e0f', fogLine: '#151a1c', land: '#2a2b28', landLight: '#2f302c', line: '#3a3b36', border: '#7d735c',
   brine: '#1f5256', brineDeep: '#1a464b', shore: '#79b3a5', good: '#8ccf9a', bad: '#e0654f', chosen: '#ffffff', ring: '#f0a040', ringBack: 'rgb(0 0 0 / 0.55)',
-  stone: '#565b57', stoneEdge: '#1c1f1e', arrow: 'rgb(226 205 160 / 0.5)', dock: '#3f484c', dockRim: '#7c8990', dockHole: '#0f1213', mark: 'rgb(12 14 15 / 0.88)',
+  stone: '#565b57', stoneEdge: '#1c1f1e', arrow: 'rgb(226 205 160 / 0.5)', dock: '#3f484c', dockRim: '#7c8990', dockHole: '#0f1213', trough: '#8a4a32', troughLight: '#b96d49', brineFlow: '#2f8087', ripple: 'rgb(190 240 232 / 0.75)', mark: 'rgb(12 14 15 / 0.88)',
   scorched: '#1b1513', lava: ['#7a2413', '#d9501c', '#ffb347'],
 };
 const FIND_GROUND: Readonly<Partial<Record<wasteland.FindKind, string>>> = { basalt: '#25292b', quartz: '#2e3133', grove: '#2b2a1e', burrow: '#2f2822', rift: '#241e1b' };
@@ -53,8 +57,8 @@ export interface WasteMarks {
   readonly chosen: Axial | null;
   readonly hover: Axial | null;
   readonly ghost: { readonly kind: wasteland.BuildingKind; readonly hex: Axial; readonly isGood: boolean } | null;
-  /** A track that is being drawn, from where mites load on. */
-  readonly way: { readonly from: Axial; readonly hexes: readonly Axial[]; readonly to: Axial; readonly isGood: boolean } | null;
+  /** A track or an aqueduct that is being drawn, from where mites load or brine comes from. */
+  readonly way: { readonly line: wasteland.LineKind; readonly from: Axial; readonly hexes: readonly Axial[]; readonly to: Axial; readonly isGood: boolean } | null;
 }
 
 interface Hooks {
@@ -161,27 +165,44 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
 
   const hexOf = (state: wasteland.State, id: number) => state.buildings.find((b) => b.id === id)!.hex;
   /** How a track lies. It is worked out once. */
-  const drawnOf = (state: wasteland.State, { hexes, from, to }: wasteland.Track): Drawn => {
+  const drawnLine = (state: wasteland.State, hexes: readonly Axial[], from: number, to: number): Drawn => {
     let drawn = laid.get(hexes);
-    if (!drawn) laid.set(hexes, drawn = layOut(hexes, [hexOf(state, from.building), hexOf(state, to.building)]));
+    if (!drawn) laid.set(hexes, drawn = layOut(hexes, [hexOf(state, from), hexOf(state, to)]));
     return drawn;
   };
-  /** The stone slabs of a track, from one share of its way to another. Mites walk both ways side by side on them. */
-  const drawStone = (ctx: CanvasRenderingContext2D, { path }: Drawn, start = 0, end = 1) => {
-    // It reaches under the hoppers in the walls.
-    const [from, to] = [start === 0 ? -UNDER : start * path.length, end === 1 ? path.length + UNDER : end * path.length];
-    for (const [width, color] of [[STONE_WIDTH + 3, COLORS.stoneEdge], [STONE_WIDTH, COLORS.stone]] as const) {
-      ctx.beginPath();
-      for (let at = from; at < to + 2; at += 2) {
-        const { x, y } = path.at(Math.min(at, to));
-        ctx.lineTo(x, y);
-      }
-      ctx.lineCap = 'butt';
-      ctx.lineJoin = 'round';
+  const drawnOf = (state: wasteland.State, { hexes, from, to }: wasteland.Track): Drawn => drawnLine(state, hexes, from.building, to.building);
+  const strokeAlong = (ctx: CanvasRenderingContext2D, { path }: Drawn, from: number, to: number, strokes: readonly (readonly [number, string])[]) => {
+    ctx.beginPath();
+    for (let at = from; at < to + 2; at += 2) {
+      const { x, y } = path.at(Math.min(at, to));
+      ctx.lineTo(x, y);
+    }
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'round';
+    for (const [width, color] of strokes) {
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
       ctx.stroke();
     }
+  };
+  /** The brick trough of an aqueduct with brine in it, from one share of its way to another. It ends at the hulls of the buildings. */
+  const drawTrough = (ctx: CanvasRenderingContext2D, drawn: Drawn, start = 0, end = 1) => {
+    const { length } = drawn.path;
+    strokeAlong(ctx, drawn, start === 0 ? -UNDER : start * length, end === 1 ? length + UNDER : end * length,
+      [[TROUGH_WIDTH + 3, COLORS.stoneEdge], [TROUGH_WIDTH, COLORS.trough], [TROUGH_WIDTH - 3, COLORS.troughLight], [BRINE_WIDTH + 2, COLORS.stoneEdge], [BRINE_WIDTH, COLORS.brineFlow]]);
+  };
+  /** Ripples that run with the brine. */
+  const drawRipples = (ctx: CanvasRenderingContext2D, drawn: Drawn, now: number) => {
+    const { length } = drawn.path;
+    for (let at = (now / 40) % RIPPLE; at < length; at += RIPPLE) strokeAlong(ctx, drawn, at, Math.min(length, at + 5), [[2.5, COLORS.ripple]]);
+  };
+  const drawLine = (ctx: CanvasRenderingContext2D, line: wasteland.LineKind, drawn: Drawn, start = 0, end = 1) => (line === 'track' ? drawStone : drawTrough)(ctx, drawn, start, end);
+  /** The stone slabs of a track, from one share of its way to another. Mites walk both ways side by side on them. */
+  const drawStone = (ctx: CanvasRenderingContext2D, drawn: Drawn, start = 0, end = 1) => {
+    const { path } = drawn;
+    // It reaches under the hoppers in the walls.
+    const [from, to] = [start === 0 ? -UNDER : start * path.length, end === 1 ? path.length + UNDER : end * path.length];
+    strokeAlong(ctx, drawn, from, to, [[STONE_WIDTH + 3, COLORS.stoneEdge], [STONE_WIDTH, COLORS.stone]]);
     ctx.beginPath();
     const step = path.length / Math.round(path.length / SLAB);
     for (let i = Math.ceil(from / step - 0.01); i * step <= to + 0.01; i++) {
@@ -302,6 +323,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.globalAlpha = 0.72;
     picture(ctx, art.spire, hexToWorld(wasteland.SPIRE), SPIRE_SIZE);
     ctx.globalAlpha = 1;
+    for (const { hexes, from, to } of state.aqueducts) drawTrough(ctx, drawnLine(state, hexes, from, to));
     for (const track of state.tracks) {
       drawStone(ctx, drawnOf(state, track));
       drawWay(ctx, drawnOf(state, track), COLORS.arrow);
@@ -331,6 +353,10 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     enter(ctx);
+    for (const { hexes, from, to } of state.aqueducts) {
+      const isRunning = state.buildings.some((b) => b.id === from && wasteland.statusOf(b) === 'working');
+      if (isRunning) drawRipples(ctx, drawnLine(state, hexes, from, to), now);
+    }
     for (const building of state.buildings) {
       if (wasteland.statusOf(building) !== 'working') continue;
       const { glow, part, slides } = art.buildings[building.kind];
@@ -362,14 +388,14 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     }
     const share = progressOf(state);
     state.jobs.forEach((job, i) => {
-      if (job.type === 'track') {
+      if (job.type === 'track' || job.type === 'aqueduct') {
         // Laid tiles are whole, the others still to come.
         const drawn = layOut(job.hexes, [job.from, job.to]);
         const laid = job.done / job.hexes.length;
-        if (laid > 0) drawStone(ctx, drawn, 0, laid);
+        if (laid > 0) drawLine(ctx, job.type, drawn, 0, laid);
         ctx.globalAlpha = 0.35;
-        drawStone(ctx, drawn, laid, 1);
-        drawDocks(ctx, drawn);
+        drawLine(ctx, job.type, drawn, laid, 1);
+        if (job.type === 'track') drawDocks(ctx, drawn);
         ctx.globalAlpha = 1;
       }
       if (job.type !== 'build') return;
@@ -389,17 +415,19 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       const on = wasteland.trackAt(state, marks.chosen);
       const building = wasteland.buildingAt(state, marks.chosen);
       for (const track of on ? [on] : building ? wasteland.tracksOf(state, building.id) : []) drawWay(ctx, drawnOf(state, track), 'rgb(255 255 255 / 0.7)');
+      const aqueduct = wasteland.aqueductAt(state, marks.chosen);
+      if (aqueduct) drawWay(ctx, drawnLine(state, aqueduct.hexes, aqueduct.from, aqueduct.to), 'rgb(255 255 255 / 0.7)');
       mark(marks.chosen, COLORS.chosen, 2);
     }
     if (marks.way) {
-      const { from, hexes, to, isGood } = marks.way;
+      const { line, from, hexes, to, isGood } = marks.way;
       const color = isGood ? COLORS.good : COLORS.bad;
       mark(from, COLORS.good, 2.5);
       if (hexes.length > 0) {
         const drawn = layOut(hexes, [from, to]);
         ctx.globalAlpha = 0.65;
-        drawStone(ctx, drawn);
-        if (isGood) drawDocks(ctx, drawn);
+        drawLine(ctx, line, drawn);
+        if (isGood && line === 'track') drawDocks(ctx, drawn);
         ctx.globalAlpha = 1;
         drawWay(ctx, drawn, color);
       }
@@ -483,7 +511,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         walker = newWalker(hexToWorld(next.rocky.hex));
         isStillStale = true;
       } else if (!equals(old.rocky.hex, next.rocky.hex)) walker = passes(walker, hexToWorld(next.rocky.hex));
-      const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : ''}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()}`;
+      const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : ''}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()} ${s.aqueducts.map((a) => a.id).join()}`;
       if (old && looks(old) !== looks(next)) isStillStale = true;
       const waits = (s: wasteland.State) => JSON.stringify(s.buildings.map(waitOf));
       if (old && old.buildings !== next.buildings && waits(old) !== waits(next)) isMovingStale = true;

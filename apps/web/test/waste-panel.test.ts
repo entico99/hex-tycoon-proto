@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
-import { TRACK_ICON, WASTE_ART } from '../src/waste-art.ts';
+import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
 import { buildPanel, goalOf, jobText, rockyPanel, slotsOf, tilePanel, toolsOf, waitText, type View } from '../src/waste-panel.ts';
 
 const view: View = { chosen: null, picked: null, placing: null, points: [], isRestarting: false };
@@ -11,7 +11,7 @@ const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind
 const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
 
 test('every picture is there', () => {
-  const files = [TRACK_ICON, WASTE_ART.clay, WASTE_ART.spire, ...Object.values(WASTE_ART.finds).flat(), ...Object.values(WASTE_ART.goods),
+  const files = [...Object.values(LINE_ICONS), WASTE_ART.clay, WASTE_ART.spire, ...Object.values(WASTE_ART.finds).flat(), ...Object.values(WASTE_ART.goods),
     ...Object.values(WASTE_ART.buildings).flatMap(({ src, glow, part }) => [src, glow, part].filter((f) => f !== undefined))];
   expect(files.filter((f) => !existsSync(join(import.meta.dirname, '../public', f)))).toEqual([]);
 });
@@ -23,7 +23,10 @@ test('the goals follow the game', () => {
     .map((s) => goalOf(s).title)).toEqual(['Build a Research Lab', 'Discover Kiln Firing', 'Discovering Kiln Firing', 'Build a Kiln', 'Discover Mite Husbandry & Extraction', 'Discover Mite Husbandry & Extraction']);
   const mites: w.State = { ...discovered, discoveries: ['kiln', 'mites'] };
   expect(goalOf({ ...mites, buildings: [kiln] })).toMatchObject({ title: 'Build a Bio-Harvester', build: 'harvester' });
-  expect(goalOf({ ...mites, buildings: [{ ...kiln, stock: { brick: 20 } }], badges: ['clay', 'four', 'store'], rocky: { ...start.rocky, pack: { sealant: 10 } } }).title).toBe('You made it!');
+  expect(goalOf({ ...mites, buildings: [{ ...kiln, stock: { brick: 20 } }], badges: ['clay', 'four', 'store'], rocky: { ...start.rocky, pack: { sealant: 10 } } }).title).toBe('Discover Fluid Trenching & Breeding');
+  const fluids: w.State = { ...mites, discoveries: ['kiln', 'mites', 'fluids'] };
+  expect(goalOf({ ...fluids, buildings: [kiln] })).toMatchObject({ build: 'wheel' });
+  expect(goalOf({ ...fluids, buildings: [kiln, { ...kiln, id: 2, kind: 'wheel', recipe: 'scoop', hex: w.LAND.find((h) => w.recipesAt(1, 'wheel', h).length > 0)! }] })).toMatchObject({ build: 'vat' });
 });
 
 test('the pack shows stacks', () => {
@@ -33,6 +36,7 @@ test('the pack shows stacks', () => {
 test('the build bar grows with what is discovered', () => {
   expect(toolsOf(start)).toEqual(['lab', 'stockpile', 'kiln', 'grinder']);
   expect(toolsOf({ ...start, discoveries: ['kiln', 'mites'] }).slice(4)).toEqual(['rig', 'harvester', 'loom', 'track']);
+  expect(toolsOf({ ...start, discoveries: ['kiln', 'mites', 'fluids'] }).slice(8)).toEqual(['wheel', 'vat', 'nursery', 'aqueduct']);
   expect(buildPanel(start, view)).toContain('class="next"');
 });
 
@@ -56,18 +60,32 @@ describe('panels', () => {
     const pile: w.Building = { ...kiln, id: 2, kind: 'stockpile', recipe: null, hex: { q: 0, r: -2 } };
     const grinder: w.Building = { ...kiln, id: 2, kind: 'grinder', recipe: 'grind', hex: { q: 0, r: -2 } };
     const end = (building: number) => ({ building, waitMs: 0, served: 0 });
-    const track: w.Track = { id: 3, hexes: [{ q: 0, r: -1 }, { q: 0, r: 0 }], from: end(2), to: end(1), out: [], back: [], food: 0, fedMs: 0 };
+    const track: w.Track = { id: 3, hexes: [{ q: 0, r: -1 }, { q: 0, r: 0 }], from: end(2), to: end(1), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
     const panel = (first: w.Building, chosen: w.Building['hex']) => tilePanel({ ...start, buildings: [kiln, first], tracks: [track] }, { ...view, chosen });
     expect(panel(pile, track.hexes[0]!)).toMatch(/load at the <b>Stockpile<\/b> and unload at the <b>Kiln<\/b>[^]*Reverse/);
     expect(panel(grinder, track.hexes[0]!)).not.toContain('Reverse');
     expect(panel(pile, kiln.hex)).toContain('From the Stockpile');
   });
 
+  test('an aqueduct and its two ends say where brine flows, and nobody can take brine', () => {
+    const shore = w.LAND.find((h) => w.recipesAt(1, 'wheel', h).length > 0)!;
+    const wheel: w.Building = { ...kiln, id: 2, kind: 'wheel', recipe: 'scoop', hex: shore, stock: { brine: 3 } };
+    const vat: w.Building = { ...kiln, id: 3, kind: 'vat', recipe: 'paste' };
+    const aqueduct: w.Aqueduct = { id: 4, hexes: [{ q: 0, r: 0 }], from: 2, to: 3 };
+    const state: w.State = { ...start, discoveries: ['kiln', 'mites', 'fluids'], buildings: [wheel, vat], aqueducts: [aqueduct] };
+    const panel = (hex: w.Building['hex'], s = state) => tilePanel(s, { ...view, chosen: hex });
+    expect(panel(aqueduct.hexes[0]!)).toMatch(/from the <b>Brine Scoop-Wheel<\/b> to the <b>Fungal Vat/);
+    expect(panel(shore)).toContain('3 Brine');
+    expect(panel(shore)).not.toContain('>Take<');
+    expect(panel(vat.hex)).toContain('Comes from 1 Brine Scoop-Wheel');
+    expect(panel(vat.hex, { ...state, aqueducts: [] })).toContain('Lay an aqueduct');
+  });
+
   test('a track says why its mites wait', () => {
     const rig: w.Building = { ...kiln, id: 2, kind: 'rig', recipe: 'dig-clay', hex: { q: 0, r: -2 }, stock: { clay: 40, peat: 7 } };
     const end = (building: number) => ({ building, waitMs: 0, served: 0 });
     const hexes = [{ q: 0, r: -1 }, { q: 0, r: 0 }];
-    const track: w.Track = { id: 3, hexes, from: end(2), to: end(1), out: [], back: [{ at: hexes.length * TILE, good: null, load: 0 }], food: 0, fedMs: 0 };
+    const track: w.Track = { id: 3, hexes, from: end(2), to: end(1), out: [], back: [{ at: hexes.length * TILE, good: null, load: 0 }], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
     const why = (from: Partial<w.Building>, to: Partial<w.Building>) => waitText({ ...start, buildings: [{ ...kiln, ...to }, { ...rig, ...from }], tracks: [track] }, track);
     expect(why({}, { stock: { clay: 20 } })).toBe('Mites wait: the Kiln has enough Clay, but it needs Peat');
     expect(why({}, { stock: { clay: 20, peat: 5, brick: 40 } })).toContain('the Kiln is full of Ceramic Brick');

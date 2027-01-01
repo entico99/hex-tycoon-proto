@@ -1,11 +1,11 @@
 import { equals, hexKey, neighbors, type Axial } from './hex.ts';
 import {
-  BADGE_BRICKS, BADGE_MITES, BADGES, buildingDef, FUEL_ROOM, FUEL_ROUNDS, LARDER, trackCost, TRACK_MS, discoveryDef, GATHER_COUNT, GATHER_MS, goodDef, GOODS, goodsIn, HANDLE_MS, inWords, lacks, MACHINE_ROOM, MACHINE_ROUNDS,
+  BADGE_BRICKS, BADGE_MITES, BADGE_MORE_MITES, BADGES, buildingDef, DISCOVERIES, FUEL_ROOM, FUEL_ROUNDS, LARDER, trackCost, TRACK_MS, discoveryDef, GATHER_COUNT, GATHER_MS, goodDef, GOODS, goodsIn, HANDLE_MS, inWords, isFluid, lacks, lineCost, LINES, MACHINE_ROOM, MACHINE_ROUNDS,
   MAX_JOBS, PACK_SLOTS, plus, recipeDef, RECIPES, REMOVE_MS, STEP_MS, STOCKPILE_ROOM, usesOf,
-  type BadgeId, type BuildingKind, type DiscoveryId, type GoodId, type Goods, type Recipe,
+  type BadgeId, type BuildingKind, type DiscoveryId, type FoodId, type GoodId, type Goods, type LineKind, type Recipe,
 } from './waste-data.ts';
 import { canWalk, gatherable, landOf, placesAt, reach, stepToward } from './waste-land.ts';
-import { findLine, isLine, mitesOn, putMites, runTrack, turnTrack, type Track } from './waste-tracks.ts';
+import { findLine, isLine, mitesOn, putMites, runTrack, turnTrack, type Aqueduct, type Track } from './waste-tracks.ts';
 
 export * from './waste-data.ts';
 export * from './waste-land.ts';
@@ -16,7 +16,7 @@ export * from './waste-tracks.ts';
  * plain JSON and whole numbers, and `tick` and `order` are pure, like the rest of the sim.
  */
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export interface Building {
   readonly id: number;
@@ -46,9 +46,11 @@ export type Job = {
   | { readonly type: 'stow' | 'take'; readonly building: number; readonly good: GoodId }
   | { readonly type: 'remove'; readonly building: number }
   /** `from` and `to` are where the two buildings stand, which may still have to be built. `done` counts the tiles. */
-  | { readonly type: 'track'; readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[] }
-  | { readonly type: 'assign' | 'recall' | 'feed'; readonly track: number; readonly amount: number }
+  | { readonly type: LineKind; readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[] }
+  | { readonly type: 'assign' | 'recall'; readonly track: number; readonly amount: number }
+  | { readonly type: 'feed'; readonly track: number; readonly good: FoodId; readonly amount: number }
   | { readonly type: 'lift'; readonly track: number }
+  | { readonly type: 'drain'; readonly aqueduct: number }
 );
 
 export interface Rocky {
@@ -71,6 +73,7 @@ export interface State {
   readonly jobs: readonly Job[];
   readonly buildings: readonly Building[];
   readonly tracks: readonly Track[];
+  readonly aqueducts: readonly Aqueduct[];
   /** Small goals that were reached. */
   readonly badges: readonly BadgeId[];
   readonly discoveries: readonly DiscoveryId[];
@@ -88,12 +91,14 @@ export type Order =
   | { readonly type: 'stow' | 'take'; readonly building: number; readonly good: GoodId }
   | { readonly type: 'research'; readonly discovery: DiscoveryId }
   | { readonly type: 'recipe'; readonly building: number; readonly recipe: string }
-  /** Mites to a track and back, and Peat for them. */
-  | { readonly type: 'assign' | 'recall' | 'feed'; readonly track: number; readonly amount: number }
+  /** Mites to a track and back, and food for them. */
+  | { readonly type: 'assign' | 'recall'; readonly track: number; readonly amount: number }
+  | { readonly type: 'feed'; readonly track: number; readonly good: FoodId; readonly amount: number }
   /** Takes a track up, or turns its direction. Turning is instant. */
   | { readonly type: 'lift' | 'reverse'; readonly track: number }
-  /** From the building where mites load to the one where they unload. */
-  | { readonly type: 'track'; readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[] }
+  | { readonly type: 'drain'; readonly aqueduct: number }
+  /** From the building where mites load, or brine comes from, to the other one. */
+  | { readonly type: LineKind; readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[] }
   | { readonly type: 'cancel'; readonly job: number }
   | { readonly type: 'discard'; readonly good: GoodId };
 
@@ -102,7 +107,7 @@ export type Outcome = { readonly ok: true; readonly state: State } | { readonly 
 export const newGame = (seed: number): State => ({
   version: SAVE_VERSION, seed, tick: 0, nextId: 1,
   rocky: { hex: { q: 0, r: 0 }, next: null, stepMs: 0, workMs: 0, pack: {} },
-  jobs: [], buildings: [], tracks: [], badges: [], discoveries: [], research: null, notice: null,
+  jobs: [], buildings: [], tracks: [], aqueducts: [], badges: [], discoveries: [], research: null, notice: null,
 });
 
 export const buildingAt = (state: State, hex: Axial) => state.buildings.find((b) => equals(b.hex, hex));
@@ -122,6 +127,12 @@ export const trackAt = (state: State, hex: Axial): Track | undefined => state.tr
 /** All tracks that end at a building. */
 export const tracksOf = (state: State, building: number): readonly Track[] =>
   state.tracks.filter((t) => t.from.building === building || t.to.building === building);
+
+const aqueductOf = (state: State, id: number) => state.aqueducts.find((a) => a.id === id);
+/** The aqueduct that lies on a tile. */
+export const aqueductAt = (state: State, hex: Axial): Aqueduct | undefined => state.aqueducts.find((a) => a.hexes.some((h) => equals(h, hex)));
+/** All aqueducts that end at a building. */
+export const aqueductsOf = (state: State, building: number): readonly Aqueduct[] => state.aqueducts.filter((a) => a.from === building || a.to === building);
 
 const slotsFor = (pack: Goods): number => goodsIn(pack).reduce((sum, [id, n]) => sum + Math.ceil(n / goodDef(id).stack), 0);
 export const fitsPack = (pack: Goods): boolean => slotsFor(pack) <= PACK_SLOTS;
@@ -156,6 +167,8 @@ export function stockpileRoom({ kind, stock }: Building, good: GoodId): number {
 /** What a machine still takes for its recipe. */
 export const machineRoom = (machine: Building): Goods => lacks(machine.stock, inputsOf(machine));
 
+const withoutFluids = (goods: Goods): Goods => Object.fromEntries(goodsIn(goods).filter(([id]) => !isFluid(id)));
+
 /** What a job uses up. Rocky needs all of it in the pack before the work begins. */
 function needsOf(job: Job): Goods {
   switch (job.type) {
@@ -163,9 +176,10 @@ function needsOf(job: Job): Goods {
     case 'build': return buildingDef(job.kind).cost;
     case 'fill': return job.goods;
     case 'research': return discoveryDef(job.discovery).price;
-    case 'track': return trackCost(job.hexes.length);
+    case 'track':
+    case 'aqueduct': return lineCost(job.type, job.hexes.length);
     case 'assign': return { worker: job.amount };
-    case 'feed': return { peat: job.amount };
+    case 'feed': return { [job.good]: job.amount };
     default: return {};
   }
 }
@@ -202,48 +216,48 @@ const payable = (state: State, needs: Goods): string | undefined => {
 };
 
 const isTaken = (state: State, hex: Axial): boolean =>
-  buildingAt(state, hex) !== undefined || state.tracks.some((t) => t.hexes.some((h) => equals(h, hex)))
-  || state.jobs.some((j) => (j.type === 'build' ? equals(j.hex, hex) : j.type === 'track' && j.hexes.some((h) => equals(h, hex))));
+  buildingAt(state, hex) !== undefined || trackAt(state, hex) !== undefined || aqueductAt(state, hex) !== undefined
+  || state.jobs.some((j) => (j.type === 'build' ? equals(j.hex, hex) : (j.type === 'track' || j.type === 'aqueduct') && j.hexes.some((h) => equals(h, hex))));
 
 /** Why a building cannot stand here, or undefined if it can. The price is not looked at. */
 export function siteProblem(state: State, hex: Axial, kind: BuildingKind): string | undefined {
   const land = landOf(state.seed);
-  const { works, label } = buildingDef(kind);
+  const { works, stands, label } = buildingDef(kind);
   if (!canWalk(land, hex)) return 'Nothing can be built here';
   if (isTaken(state, hex)) return 'This tile is taken';
   if (works !== 'on' && land.findAt.has(hexKey(hex))) return `The ${label} needs bare ground`;
-  if (works && recipesAt(state.seed, kind, hex).length === 0) {
-    return works === 'on' ? `The ${label} stands on basalt, quartz, a grove or the clay shore` : `The ${label} stands beside a burrow or a grove`;
-  }
-  return undefined;
+  return works && recipesAt(state.seed, kind, hex).length === 0 ? `The ${label} stands ${stands}` : undefined;
 }
 
-/** Where track can lie: on bare ground. */
+/** Where track and aqueducts can lie: on bare ground. */
 const isFreeForTrack = (state: State) => (hex: Axial): boolean =>
   canWalk(landOf(state.seed), hex) && !landOf(state.seed).findAt.has(hexKey(hex)) && !isTaken(state, hex);
 
-/** The tiles of a track from a building through some points, the last of which may be a building. Undefined if there is no way. */
+/** The tiles of a track or an aqueduct from a building through some points, the last of which may be a building. Undefined if there is no way. */
 export const trackWay = (state: State, points: readonly Axial[]): readonly Axial[] | undefined => findLine(points, isFreeForTrack(state));
 
 const kindAt = (state: State, hex: Axial): BuildingKind | undefined =>
   buildingAt(state, hex)?.kind ?? state.jobs.flatMap((j) => (j.type === 'build' && equals(j.hex, hex) ? [j.kind] : []))[0];
 
-/** What mites could ever carry from one building to another, whatever they make just now. Both may still have to be built. */
-export function cargoBetween(state: State, from: Axial, to: Axial): readonly GoodId[] {
+/** What mites could ever carry from one building to another, or an aqueduct bring, whatever they make just now. Both may still have to be built. */
+export function cargoBetween(state: State, from: Axial, to: Axial, line: LineKind = 'track'): readonly GoodId[] {
   const [first, last] = [kindAt(state, from), kindAt(state, to)];
   if (!first || !last || equals(from, to)) return [];
   const gives = recipesAt(state.seed, first, from).flatMap((r) => goodsIn(r.gives).map(([id]) => id));
   const takes = recipesAt(state.seed, last, to).flatMap(usesOf);
-  return GOODS.map(({ id }) => id).filter((id) => (first === 'stockpile' || gives.includes(id)) && (last === 'stockpile' || takes.includes(id)));
+  const fits = GOODS.map(({ id }) => id).filter((id) => isFluid(id) === (line === 'aqueduct'));
+  if (line === 'aqueduct') return fits.filter((id) => gives.includes(id) && takes.includes(id));
+  return fits.filter((id) => (first === 'stockpile' || gives.includes(id)) && (last === 'stockpile' || takes.includes(id)));
 }
-/** Whether a track can begin or end here: at a building that gives or takes goods. */
-export function isTrackEnd(state: State, hex: Axial): boolean {
+/** Whether a track can begin or end here, at a building that gives or takes goods, or an aqueduct, at one with brine. */
+export function isLineEnd(state: State, hex: Axial, line: LineKind): boolean {
   const kind = kindAt(state, hex);
-  return kind === 'stockpile' || (!!kind && recipesAt(state.seed, kind, hex).length > 0);
+  if (kind === 'stockpile') return line === 'track';
+  return !!kind && recipesAt(state.seed, kind, hex).some((r) => [...usesOf(r), ...goodsIn(r.gives).map(([id]) => id)].some((id) => isFluid(id) === (line === 'aqueduct')));
 }
-/** Whether a track would carry goods only the other way than it was drawn. It is laid that way then. */
-export const isBackward = (state: State, from: Axial, to: Axial): boolean =>
-  cargoBetween(state, from, to).length === 0 && cargoBetween(state, to, from).length > 0;
+/** Whether a line would carry something only the other way than it was drawn. It is laid that way then. */
+export const isBackward = (state: State, from: Axial, to: Axial, line: LineKind): boolean =>
+  cargoBetween(state, from, to, line).length === 0 && cargoBetween(state, to, from, line).length > 0;
 
 /** Does what the player asks, or says why not. The UI asks the same function what is allowed. */
 export function order(state: State, asked: Order): Outcome {
@@ -276,12 +290,13 @@ export function order(state: State, asked: Order): Outcome {
     case 'fill': {
       const machine = buildingOf(state, asked.building);
       if (!machine?.recipe || isLeaving(machine.id)) return no('This takes no goods');
-      const { needs, isFuelled } = recipeDef(machine.recipe)!;
+      const { needs: all, isFuelled } = recipeDef(machine.recipe)!;
+      const needs = withoutFluids(all);
       const coming = state.jobs.reduce<Goods>((sum, j) => (j.type === 'fill' && j.building === machine.id ? plus(sum, j.goods) : sum), {});
       const has = plus(machine.stock, coming);
       const free = forecast(state);
       if (!isFuelled && goodsIn(needs).length === 0) return no('This takes no goods');
-      if (goodsIn(lacks(has, inputsOf(machine))).length === 0) return no('It is full');
+      if (goodsIn(lacks(has, withoutFluids(inputsOf(machine)))).length === 0) return no('It is full');
       // The most whole rounds that what is there, with what Rocky can bring, is enough for.
       const rounds = Math.min(MACHINE_ROUNDS, ...goodsIn(needs).map(([id, n]) => Math.floor(((has[id] ?? 0) + Math.max(0, free[id] ?? 0)) / n)));
       const fuel = isFuelled ? Math.min(FUEL_ROOM - (has.peat ?? 0), Math.max(0, free.peat ?? 0)) : 0;
@@ -291,7 +306,9 @@ export function order(state: State, asked: Order): Outcome {
     }
     case 'research': {
       const { isLater, price } = discoveryDef(asked.discovery);
+      const before = DISCOVERIES[DISCOVERIES.findIndex((d) => d.id === asked.discovery) - 1];
       if (isLater) return no('This comes with the next version');
+      if (before && !state.discoveries.includes(before.id)) return no(`Needs the discovery ${before.label}`);
       if (!labOf(state) && !state.jobs.some((j) => j.type === 'build' && j.kind === 'lab')) return no('Needs a Research Lab');
       if (state.discoveries.includes(asked.discovery)) return no('This is discovered already');
       if (state.research || state.jobs.some((j) => j.type === 'research')) return no('The Research Lab is busy');
@@ -305,36 +322,45 @@ export function order(state: State, asked: Order): Outcome {
     }
     case 'take': {
       const from = buildingOf(state, asked.building);
+      if (isFluid(asked.good)) return no(`Nobody can carry ${goodDef(asked.good).label}. It needs an aqueduct`);
       return from && readyIn(from)[asked.good] ? addJob(state, asked) : no('There is nothing to take');
     }
     case 'remove': {
       const building = buildingOf(state, asked.building);
       if (!building || isLeaving(building.id)) return no('This is being taken down already');
       if (tracksOf(state, building.id).length > 0) return no('Take up its tracks first');
-      if (state.jobs.some((j) => j.type === 'track' && (equals(j.from, building.hex) || equals(j.to, building.hex)))) return no('Rocky still has work here');
+      if (aqueductsOf(state, building.id).length > 0) return no('Take up its aqueducts first');
+      if (state.jobs.some((j) => (j.type === 'track' || j.type === 'aqueduct') && (equals(j.from, building.hex) || equals(j.to, building.hex)))) return no('Rocky still has work here');
       if (state.jobs.some((j) => 'building' in j && j.building === building.id)) return no('Rocky still has work here');
       if (building.kind === 'lab' && (state.research || state.jobs.some((j) => j.type === 'research'))) return no('The Research Lab is busy');
       return addJob(state, { type: 'remove', building: building.id });
     }
     case 'recipe': {
       const machine = buildingOf(state, asked.building);
-      if (!machine || !recipesAt(state.seed, machine.kind, machine.hex).some((r) => r.id === asked.recipe)) return no('It cannot make this');
+      const recipe = machine && recipesAt(state.seed, machine.kind, machine.hex).find((r) => r.id === asked.recipe);
+      if (!machine || !recipe) return no('It cannot make this');
+      if (recipe.after && !state.discoveries.includes(recipe.after)) return no(`Needs the discovery ${discoveryDef(recipe.after).label}`);
       if (machine.recipe === asked.recipe) return yes(state);
       // Goods for the old recipe lie ready to be taken, those of a round that has begun come back.
       const back = machine.workedMs > 0 ? recipeDef(machine.recipe!)!.needs : {};
       const jobs = state.jobs.filter((j) => j.type !== 'fill' || j.building !== machine.id);
       return yes(withBuilding(withJobs(state, jobs), { ...machine, recipe: asked.recipe, workedMs: 0, stock: plus(machine.stock, back) }));
     }
-    case 'track': {
-      const isTurned = isBackward(state, asked.from, asked.to);
+    case 'track':
+    case 'aqueduct': {
+      const { type } = asked;
+      const isTurned = isBackward(state, asked.from, asked.to, type);
       const [from, to] = isTurned ? [asked.to, asked.from] : [asked.from, asked.to];
       const hexes = isTurned ? [...asked.hexes].reverse() : asked.hexes;
-      if (!state.discoveries.includes('mites')) return no(`Needs the discovery ${discoveryDef('mites').label}`);
-      if (!isTrackEnd(state, from) || !isTrackEnd(state, to)) return no('A track goes from one building with goods to another');
-      if (cargoBetween(state, from, to).length === 0) return no(`The ${buildingDef(kindAt(state, from)!).label} makes nothing that the ${buildingDef(kindAt(state, to)!).label} takes`);
-      if (!isLine(from, hexes, to) || !hexes.every(isFreeForTrack(state))) return no('There is no way for a track here');
-      const problem = payable(state, trackCost(hexes.length));
-      return problem ? no(problem) : addJob(state, { type: 'track', from, to, hexes });
+      const { after } = LINES[type];
+      if (!state.discoveries.includes(after)) return no(`Needs the discovery ${discoveryDef(after).label}`);
+      if (!isLineEnd(state, from, type) || !isLineEnd(state, to, type)) {
+        return no(type === 'track' ? 'A track goes from one building with goods to another' : 'An aqueduct goes from a Brine Scoop-Wheel to a Fungal Vat');
+      }
+      if (cargoBetween(state, from, to, type).length === 0) return no(`The ${buildingDef(kindAt(state, from)!).label} makes nothing that the ${buildingDef(kindAt(state, to)!).label} takes`);
+      if (!isLine(from, hexes, to) || !hexes.every(isFreeForTrack(state))) return no(`There is no way for ${type === 'track' ? 'a track' : 'an aqueduct'} here`);
+      const problem = payable(state, lineCost(type, hexes.length));
+      return problem ? no(problem) : addJob(state, { type, from, to, hexes });
     }
     case 'assign':
     case 'recall':
@@ -343,11 +369,11 @@ export function order(state: State, asked: Order): Outcome {
       const track = trackOf(state, id);
       if (!track || !Number.isSafeInteger(amount) || amount < 1) return no('There is no such track');
       if (state.jobs.some((j) => j.type === 'lift' && j.track === id)) return no('This track is being taken up');
-      const ordered = (of: Job['type']) => state.jobs.reduce((sum, j) => (j.type === of && 'track' in j && 'amount' in j && j.track === id ? sum + j.amount : sum), 0);
-      if (type === 'recall' && mitesOn(track) - ordered('recall') < amount) return no('There are not so many mites on it');
-      if (type === 'feed' && track.food + ordered('feed') + amount > LARDER) return no(`It holds ${LARDER} Peat at most`);
-      const problem = type === 'recall' ? undefined : payable(state, type === 'assign' ? { worker: amount } : { peat: amount });
-      return problem ? no(problem) : addJob(state, { type, track: id, amount });
+      const ordered = state.jobs.reduce((sum, j) => (j.type === type && j.track === id && (j.type !== 'feed' || asked.type !== 'feed' || j.good === asked.good) ? sum + j.amount : sum), 0);
+      if (asked.type === 'recall') return mitesOn(track) - ordered < amount ? no('There are not so many mites on it') : addJob(state, { type: 'recall', track: id, amount });
+      if (asked.type === 'feed' && (asked.good === 'paste' ? track.paste : track.food) + ordered + amount > LARDER) return no(`It holds ${LARDER} ${goodDef(asked.good).label} at most`);
+      const problem = payable(state, asked.type === 'feed' ? { [asked.good]: amount } : { worker: amount });
+      return problem ? no(problem) : addJob(state, asked.type === 'feed' ? { type: 'feed', track: id, good: asked.good, amount } : { type: 'assign', track: id, amount });
     }
     case 'reverse': {
       const track = trackOf(state, asked.track);
@@ -362,6 +388,10 @@ export function order(state: State, asked: Order): Outcome {
       if (!trackOf(state, asked.track)) return no('There is no such track');
       if (state.jobs.some((j) => 'track' in j && j.track === asked.track)) return no('Rocky still has work on this track');
       return addJob(state, { type: 'lift', track: asked.track });
+    case 'drain':
+      if (!aqueductOf(state, asked.aqueduct)) return no('There is no such aqueduct');
+      if (state.jobs.some((j) => j.type === 'drain' && j.aqueduct === asked.aqueduct)) return no('This aqueduct is being taken up');
+      return addJob(state, { type: 'drain', aqueduct: asked.aqueduct });
     case 'cancel':
       return yes(withJobs(state, state.jobs.filter((j) => j.id !== asked.job)));
     case 'discard':
@@ -387,7 +417,8 @@ const withPack = (state: State, pack: Goods): State => ({ ...state, rocky: { ...
 /** Where a job is done. Undefined if what it needs is not there. */
 const siteOf = (state: State, job: Job): Axial | undefined =>
   job.type === 'research' ? labOf(state)?.hex
-    : job.type === 'track' ? job.hexes[job.done]
+    : job.type === 'track' || job.type === 'aqueduct' ? job.hexes[job.done]
+    : job.type === 'drain' ? aqueductOf(state, job.aqueduct)!.hexes[0]
     : 'track' in job ? buildingOf(state, trackOf(state, job.track)!.from.building)!.hex
     : 'hex' in job ? job.hex : 'building' in job ? buildingOf(state, job.building)!.hex : state.rocky.hex;
 
@@ -448,8 +479,10 @@ export function jobMs(job: Job): number {
     case 'craft': return recipeDef(job.recipe)!.ms;
     case 'build': return buildingDef(job.kind).buildMs;
     case 'remove':
-    case 'lift': return REMOVE_MS;
-    case 'track': return TRACK_MS;
+    case 'lift':
+    case 'drain': return REMOVE_MS;
+    case 'track':
+    case 'aqueduct': return TRACK_MS;
     default: return HANDLE_MS;
   }
 }
@@ -493,23 +526,26 @@ function complete(state: State, job: Job): State {
     }
     case 'remove': {
       const { id, kind, stock, recipe, workedMs } = buildingOf(state, job.building)!;
-      const inside = workedMs > 0 ? plus(stock, recipeDef(recipe!)!.needs) : stock;
+      const inside = withoutFluids(workedMs > 0 ? plus(stock, recipeDef(recipe!)!.needs) : stock);
       const back = plus(plus(pack, buildingDef(kind).cost), inside);
       if (!fitsPack(back)) return fail(state, 'Rocky’s pack has no room for what comes back, so the building stays');
       return finish(withPack({ ...state, buildings: state.buildings.filter((b) => b.id !== id) }, back));
     }
+    case 'aqueduct':
     case 'track': {
       if (job.done + 1 < job.hexes.length) return again(state, job.hexes.length);
       const [from, to] = [buildingAt(state, job.from), buildingAt(state, job.to)];
-      if (!from || !to) return fail(state, 'A building is missing, so Rocky left its track out');
+      if (!from || !to) return fail(state, `A building is missing, so Rocky left its ${job.type} out`);
+      const paid = withPack({ ...state, nextId: state.nextId + 1 }, plus(pack, needsOf(job), -1));
+      if (job.type === 'aqueduct') return finish({ ...paid, aqueducts: [...state.aqueducts, { id: state.nextId, hexes: job.hexes, from: from.id, to: to.id }] });
       const end = ({ id }: Building) => ({ building: id, waitMs: 0, served: 0 });
-      const track: Track = { id: state.nextId, hexes: job.hexes, from: end(from), to: end(to), out: [], back: [], food: 0, fedMs: 0 };
-      return finish(withPack({ ...state, nextId: state.nextId + 1, tracks: [...state.tracks, track] }, plus(pack, needsOf(job), -1)));
+      const track: Track = { id: state.nextId, hexes: job.hexes, from: end(from), to: end(to), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
+      return finish({ ...paid, tracks: [...state.tracks, track] });
     }
     case 'assign': return finish(withPack(withTrack(state, putMites(trackOf(state, job.track)!, job.amount)), plus(pack, needsOf(job), -1)));
     case 'feed': {
       const track = trackOf(state, job.track)!;
-      return finish(withPack(withTrack(state, { ...track, food: track.food + job.amount }), plus(pack, needsOf(job), -1)));
+      return finish(withPack(withTrack(state, job.good === 'paste' ? { ...track, paste: track.paste + job.amount } : { ...track, food: track.food + job.amount }), plus(pack, needsOf(job), -1)));
     }
     case 'recall': {
       const track = trackOf(state, job.track)!;
@@ -521,10 +557,16 @@ function complete(state: State, job: Job): State {
     }
     case 'lift': {
       const track = trackOf(state, job.track)!;
-      const back = plus(plus(pack, trackCost(track.hexes.length)), { worker: mitesOn(track), peat: track.food });
+      const back = plus(plus(pack, trackCost(track.hexes.length)), { worker: mitesOn(track), peat: track.food, paste: track.paste });
       const filled = track.out.reduce((sum, m) => (m.good ? plus(sum, { [m.good]: m.load }) : sum), back);
       if (!fitsPack(filled)) return fail(state, 'Rocky’s pack has no room for what comes back, so the track stays');
       return finish(withPack({ ...state, tracks: state.tracks.filter((t) => t !== track) }, filled));
+    }
+    case 'drain': {
+      const aqueduct = aqueductOf(state, job.aqueduct)!;
+      const filled = plus(pack, lineCost('aqueduct', aqueduct.hexes.length));
+      if (!fitsPack(filled)) return fail(state, 'Rocky’s pack has no room for what comes back, so the aqueduct stays');
+      return finish(withPack({ ...state, aqueducts: state.aqueducts.filter((a) => a !== aqueduct) }, filled));
     }
   }
 }
@@ -604,12 +646,13 @@ function runTracks(before: State, dt: number): State {
   let state = before;
   for (const { id } of before.tracks) {
     let track = trackOf(state, id)!;
-    // Mites eat Peat that lies ready at either end, but never what a machine needs to go on.
-    const ends = [buildingOf(state, track.from.building)!, buildingOf(state, track.to.building)!];
-    const peat = mitesOn(track) > 0 && track.food === 0 && ends.find((b) => readyIn(b).peat);
-    if (peat) {
-      state = withBuilding(state, { ...peat, stock: plus(peat.stock, { peat: 1 }, -1) });
-      track = { ...track, food: 1 };
+    // Mites eat what lies ready at either end, but never what a machine needs to go on. Paste comes first.
+    const ends = [track.from, track.to].map((end) => end.building);
+    for (const [good, held] of [['paste', track.paste], ['peat', track.food + track.paste]] as const) {
+      const source = mitesOn(track) > 0 && held === 0 && ends.map((b) => buildingOf(state, b)!).find((b) => readyIn(b)[good]);
+      if (!source) continue;
+      state = withBuilding(state, { ...source, stock: plus(source.stock, { [good]: 1 }, -1) });
+      track = good === 'paste' ? { ...track, paste: 1 } : { ...track, food: 1 };
     }
     const ran = runTrack(track, dt, {
       unload(good, count) {
@@ -628,19 +671,46 @@ function runTracks(before: State, dt: number): State {
     });
     state = withTrack(state, ran);
   }
-  if (state.tracks.reduce((sum, t) => sum + mitesOn(t), 0) >= BADGE_MITES) state = withBadge(state, 'four');
+  const count = state.tracks.reduce((sum, t) => sum + mitesOn(t), 0);
+  if (count >= BADGE_MITES) state = withBadge(state, 'four');
+  if (state.discoveries.includes('fluids')) {
+    if (count >= BADGE_MORE_MITES) state = withBadge(state, 'twelve');
+    if (state.tracks.some((t) => t.isOnPaste || t.paste > 0)) state = withBadge(state, 'paste');
+    if (state.buildings.some((b) => b.stock.tamed)) state = withBadge(state, 'bred');
+  }
   if (state.discoveries.includes('mites') && state.buildings.reduce((sum, b) => (b.kind === 'stockpile' ? sum + (b.stock.brick ?? 0) : sum), 0) >= BADGE_BRICKS) state = withBadge(state, 'store');
+  return state;
+}
+
+/** The buildings that brine flows to from here: over an aqueduct, or side by side. */
+export const flowsTo = (state: State, from: Building): readonly Building[] => state.buildings.filter((to) =>
+  (neighbors(from.hex).some((h) => equals(h, to.hex)) || state.aqueducts.some((a) => a.from === from.id && a.to === to.id)) && cargoBetween(state, from.hex, to.hex, 'aqueduct').length > 0);
+
+/** Brine flows at once, each bit to the building that has the least of it. */
+function runFluids(before: State): State {
+  let state = before;
+  for (const { id, stock } of before.buildings) {
+    for (const [good, count] of goodsIn(stock)) {
+      if (!isFluid(good) || !readyIn(buildingOf(state, id)!)[good]) continue;
+      for (let i = 0; i < count; i++) {
+        const from = buildingOf(state, id)!;
+        const [to] = flowsTo(state, from).filter((b) => roomIn(b, good) > 0).sort((a, b) => roomIn(b, good) - roomIn(a, good) || a.id - b.id);
+        if (!to) break;
+        state = withBuilding(withBuilding(state, { ...from, stock: plus(from.stock, { [good]: -1 }) }), { ...to, stock: plus(to.stock, { [good]: 1 }) });
+      }
+    }
+  }
   return state;
 }
 
 const withBadge = (state: State, id: BadgeId): State =>
   state.badges.includes(id) ? state : tell({ ...state, badges: [...state.badges, id] }, `Goal reached: ${BADGES.find((b) => b.id === id)!.label}`);
 
-/** Rocky first, then machines, tracks and research. */
+/** Rocky first, then machines, brine, tracks and research. */
 export function tick(before: State, dt: number): State {
   if (!Number.isSafeInteger(dt) || dt <= 0) throw new RangeError(`dt must be a positive whole number of milliseconds, got ${dt}`);
   const state = runRocky(before, dt);
-  const next = { ...runTracks({ ...state, buildings: state.buildings.map((b) => runMachine(b, dt)) }, dt), tick: state.tick + 1 };
+  const next = { ...runTracks(runFluids({ ...state, buildings: state.buildings.map((b) => runMachine(b, dt)) }), dt), tick: state.tick + 1 };
   if (!next.research) return next;
   const leftMs = next.research.leftMs - dt;
   if (leftMs > 0) return { ...next, research: { ...next.research, leftMs } };
@@ -655,7 +725,7 @@ export function tick(before: State, dt: number): State {
 function withoutHoppers(old: State): State {
   const isHopper = (b: Building) => (b.kind as string) === 'hopper';
   const buildings = old.buildings.filter((b) => !isHopper(b));
-  let state: State = { ...old, version: SAVE_VERSION, buildings, tracks: [], jobs: old.jobs.filter((j) => !('track' in j) && j.type !== 'track' && !(j.type === 'build' && (j.kind as string) === 'hopper')
+  let state: State = { ...old, version: 3, buildings, tracks: [], jobs: old.jobs.filter((j) => !('track' in j) && j.type !== 'track' && !(j.type === 'build' && (j.kind as string) === 'hopper')
     && !('building' in j && !buildings.some((b) => b.id === j.building))) };
   const keep = (goods: Goods) => {
     for (const [id, n] of goodsIn(goods)) state = withPack(state, plus(state.rocky.pack, { [id]: Math.min(n, packRoom(state.rocky.pack, id)) }));
@@ -683,8 +753,15 @@ export function load(json: string): State | null {
   try {
     const read = JSON.parse(json) as State;
     // The first version had no tracks and nothing that burns Peat.
-    const state: State = read.version === 2 ? withoutHoppers(read) : read.version !== 1 ? read
-      : { ...read, version: SAVE_VERSION, tracks: [], badges: [], buildings: read.buildings.map((b) => ({ ...b, heat: 0 })) };
+    let state: State = read.version === 2 ? withoutHoppers(read) : read.version !== 1 ? read
+      : { ...read, version: 3, tracks: [], badges: [], buildings: read.buildings.map((b) => ({ ...b, heat: 0 })) };
+    // The third had neither brine nor paste.
+    if (state.version === 3) {
+      state = {
+        ...state, version: SAVE_VERSION, aqueducts: [], tracks: state.tracks.map((t) => ({ ...t, paste: 0, isOnPaste: false })),
+        jobs: state.jobs.map((j) => (j.type === 'feed' ? { ...j, good: 'peat' } : j)),
+      };
+    }
     const isGood = state.version === SAVE_VERSION && Number.isSafeInteger(state.seed) && Array.isArray(state.jobs) && Array.isArray(state.buildings)
       && canWalk(landOf(state.seed), state.rocky.hex) && Object.keys(state.rocky.pack).every((id) => GOODS.some((g) => g.id === id));
     return isGood ? state : null;

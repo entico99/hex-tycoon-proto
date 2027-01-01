@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D74 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D75 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -827,6 +827,20 @@ Marcin, after seeing the hoppers of D73: a hopper takes a whole tile, which is t
 - **Peat** to eat comes from what lies ready at either end, such as a Stockpile of Peat, or Rocky brings it. Mites never take what a machine needs to go on, and eat nothing while they wait (Claude, after Marcin's mites had stopped without a reason in sight). The Peat for a Kiln comes on a second track or by hand.
 - **What waits says why** (Claude): a stopped machine shows the good that it needs, with a red ring, or that it is full of, with an orange one. The panel of a track says what its mites wait for.
 - Games saved with hoppers go on: where a hopper stood is track now, up to a building beside it. A track without one goes back into the pack.
+
+### D75. The wasteland, third step: brine, paste and breeding
+
+Discovery 3 of the locked table: 20 Ceramic Bricks and 10 Resin Sealant unlock the Brine Scoop-Wheel, the Brine Aqueduct, the Fungal Vat, the Mite Nursery and Nutrient Paste. Points marked (Claude) are Claude's readings, and recipes and costs are still drafts. Each building takes 25 seconds.
+
+- **The Brine Scoop-Wheel** stands on the shore and lifts 1 Brine in 3 seconds, which is enough for two Vats. It needs no fuel (Claude).
+- **Brine only flows.** Neither Rocky nor mites can carry it, until there are Glass Ampoules. It is lost when a building that holds it is taken down (Claude).
+- **A Brine Aqueduct** goes from a Scoop-Wheel to a Fungal Vat, for 1 Ceramic Brick and 2 seconds a tile. It is laid like a track: 60 degrees at most, bare ground, and it turns round by itself if it was drawn from the Vat. Brine arrives at once, and of several Vats the one with the least gets it first. Side by side, the two need no aqueduct. Tracks and aqueducts cannot cross (Claude).
+- **The Fungal Vat** makes 2 Nutrient Paste from 1 Peat and 1 Brine in 6 seconds.
+- **The Mite Nursery** makes 3 Tamed Mites from 1 Wild Mite and 3 Nutrient Paste in 15 seconds. The Loom has a recipe of its own for tamed ones (Claude).
+- **Paste feeds mites** at full speed, Peat at half. One paste feeds one mite for 4 minutes, twice as long as Peat (Claude). A track holds 20 of each. Paste comes first, and mites switch to it at once. They take it from a Vat or a Stockpile at either end, or Rocky brings it.
+- **Discoveries come in order** (Claude). Before, the third could be made without the second.
+- **Three more badges** (Claude): feed a track with paste, breed tamed mites, deploy 12 Worker Mites.
+- A scripted run on 20 seeds takes about 10.6 minutes from the first track to paste and the first tamed mites, without pauses. The plan said 10.8 for this step.
 
 ## Rules and numbers
 

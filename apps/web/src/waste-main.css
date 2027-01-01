@@ -76,6 +76,7 @@ body {
   bottom: 8px;
   left: 50%;
   width: max-content;
+  max-width: calc(100vw - 16px);
   padding: 6px 8px 8px;
   transform: translateX(-50%);
 }
@@ -115,6 +116,11 @@ body {
 .tools {
   display: flex;
   gap: 6px;
+}
+
+.tools > button {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* What the goal asks for. */

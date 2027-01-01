@@ -195,7 +195,7 @@ function line(first: Partial<w.Building>, last: Partial<w.Building>, more: Parti
     { ...base, id: 1, kind: 'stockpile', hex: at(0), ...first }, { ...base, id: 4, kind: 'stockpile', hex: at(7), ...last },
   ];
   const end = (building: number) => ({ building, waitMs: 0, served: 0 });
-  const track: w.Track = { id: 5, hexes: [1, 2, 3, 4, 5, 6].map(at), from: end(1), to: end(4), out: [], back: [], food: 0, fedMs: 0 };
+  const track: w.Track = { id: 5, hexes: [1, 2, 3, 4, 5, 6].map(at), from: end(1), to: end(4), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
   return { ...state, nextId: 6, buildings, tracks: [track], ...more };
 }
 const withMites = (state: w.State, count: number, food = 0): w.State => ({ ...state, tracks: [{ ...w.putMites(state.tracks[0]!, count), food }] });
@@ -310,7 +310,7 @@ describe('tracks', () => {
     expect(given(withEnds('kiln', 'stockpile'), order).jobs).toMatchObject([{ from: a, to: b }]);
     const ends = (from: Axial, to: Axial): w.State => ({ ...state, buildings: [{ ...state.buildings[0]!, kind: 'rig', hex: from }, { ...state.buildings[1]!, kind: 'kiln', hex: to }] });
     const clay = ends(shore, a);
-    expect([w.cargoBetween(clay, shore, a), w.cargoBetween(clay, a, shore), w.isBackward(clay, a, shore)]).toEqual([['clay'], [], true]);
+    expect([w.cargoBetween(clay, shore, a), w.cargoBetween(clay, a, shore), w.isBackward(clay, a, shore, 'track')]).toEqual([['clay'], [], true]);
     const way = w.trackWay(clay, [a, shore]);
     if (way) expect(given({ ...clay, rocky: { ...clay.rocky, pack: { block: 80, brick: 4 } } }, { type: 'track', from: a, to: shore, hexes: way }).jobs).toMatchObject([{ from: shore, to: a, hexes: [...way].reverse() }]);
     expect(way).toBeDefined();
@@ -334,7 +334,7 @@ describe('tracks', () => {
     const { a, b, hexes, state } = pair({ block: 10, brick: 4, worker: 3, peat: 10 });
     const laid = until(given(state, { type: 'track', from: a, to: b, hexes }), idle);
     const track = laid.tracks[0]!.id;
-    const busy = until(given(laid, { type: 'assign', track, amount: 3 }, { type: 'feed', track, amount: 10 }), idle);
+    const busy = until(given(laid, { type: 'assign', track, amount: 3 }, { type: 'feed', track, good: 'peat', amount: 10 }), idle);
     expect([w.mitesOn(busy.tracks[0]!), busy.rocky.pack.worker]).toEqual([3, undefined]);
     expect(refusal(busy, { type: 'recall', track, amount: 4 })).toContain('not so many');
     expect(until(given(busy, { type: 'recall', track, amount: 2 }), idle).rocky.pack.worker).toBe(2);
@@ -506,11 +506,136 @@ test('the second step can be played through on every seed', () => {
   if (process.env['OUT']) writeFileSync(process.env['OUT'], JSON.stringify(all));
 });
 
+describe('brine, paste and breeding', () => {
+  const shore = w.LAND.filter((h) => w.recipesAt(1, 'wheel', h).length > 0);
+  const building = (id: number, kind: w.BuildingKind, hex: Axial, stock: w.Goods = {}): w.Building => ({ id, kind, hex, stock, recipe: w.recipesAt(1, kind, hex)[0]?.id ?? null, workedMs: 0, heat: 0 });
+  const land = (pack: w.Goods, buildings: w.Building[]) => holding(pack, { nextId: 20, discoveries: ['kiln', 'mites', 'fluids'], buildings });
+  const far = w.LAND.find((h) => distance(h, shore[0]!) === 4 && !w.siteProblem(w.newGame(1), h, 'lab') && w.trackWay(w.newGame(1), [shore[0]!, h]) !== undefined)!;
+  const wheelAndVat = (pack: w.Goods = {}) => land(pack, [building(1, 'wheel', shore[0]!), building(2, 'vat', far, { peat: 10 })]);
+  const lay = (state: w.State, from = shore[0]!, to = far) => ({ type: 'aqueduct' as const, from, to, hexes: w.trackWay(state, [from, to])! });
+
+  test('a Scoop-Wheel stands on the shore, and nobody carries its brine', () => {
+    expect(w.siteProblem(w.newGame(1), HOME, 'wheel')).toBe('The Brine Scoop-Wheel stands on the shore of the brine pool');
+    const state = run(wheelAndVat(), 30_500);
+    expect([stockOf(state, 1).brine, stockOf(state, 2).paste]).toEqual([10, undefined]);
+    expect(refusal(state, { type: 'take', building: 1, good: 'brine' })).toContain('needs an aqueduct');
+    expect(w.cargoBetween(state, shore[0]!, far)).toEqual([]);
+  });
+
+  test('an aqueduct brings it to the Vat for a brick each tile, whichever end was clicked first', () => {
+    const start = wheelAndVat({ brick: 20 });
+    const wrong = lay(start, far, shore[0]!);
+    const laid = until(given(start, wrong), idle);
+    expect(laid.aqueducts).toMatchObject([{ from: 1, to: 2, hexes: [...wrong.hexes].reverse() }]);
+    expect(laid.rocky.pack.brick).toBe(20 - wrong.hexes.length);
+    const wet = run(laid, 60_000);
+    expect(stockOf(wet, 2).paste).toBeGreaterThanOrEqual(16);
+    expect(refusal(wet, { type: 'remove', building: 2 })).toBe('Take up its aqueducts first');
+    expect(w.siteProblem(wet, wrong.hexes[0]!, 'lab')).toBe('This tile is taken');
+    const back = until(given(wet, { type: 'drain', aqueduct: wet.aqueducts[0]!.id }), idle);
+    expect([back.aqueducts, back.rocky.pack.brick]).toEqual([[], 20]);
+    // The brine in the Vat does not come back.
+    expect(until(given(back, { type: 'remove', building: 2 }), idle).rocky.pack.brine).toBeUndefined();
+    expect(refusal(start, { type: 'aqueduct', from: HOME, to: far, hexes: [] })).toContain('from a Brine Scoop-Wheel');
+  });
+
+  test('side by side it needs no aqueduct, and two Vats share', () => {
+    const [a, b] = neighbors(shore[0]!).filter((h) => w.isOnLand(h) && !w.landOf(1).findAt.has(hexKey(h)));
+    const state = run(land({}, [building(1, 'wheel', shore[0]!), building(2, 'vat', a!, { peat: 10 }), building(3, 'vat', b!, { peat: 10 })]), 63_000);
+    expect(Math.abs((stockOf(state, 2).paste ?? 0) - (stockOf(state, 3).paste ?? 0))).toBeLessThanOrEqual(2);
+    expect((stockOf(state, 2).paste ?? 0) + (stockOf(state, 3).paste ?? 0)).toBeGreaterThanOrEqual(34);
+  });
+
+  test('paste lets mites walk at full speed, comes before Peat, and is fetched from either end', () => {
+    const fed = { ...line({ stock: { clay: 200 } }, {}), discoveries: ['kiln', 'mites', 'fluids'] as const, rocky: { ...w.newGame(1).rocky, pack: { paste: 5 } } };
+    const hungry = withMites(fed, 2, 5);
+    const state = until(given(hungry, { type: 'feed', track: 5, good: 'paste', amount: 5 }), idle);
+    expect(w.percentOf(run(state, 20_000).tracks[0]!)).toBe(100);
+    expect(run(state, 20_000).badges).toContain('paste');
+    expect(refusal(state, { type: 'feed', track: 5, good: 'paste', amount: 21 })).toContain('20 Nutrient Paste at most');
+    const own = run(withMites(line({ kind: 'vat', recipe: 'paste', stock: { paste: 30 } }, {}), 2), 30_000);
+    expect(w.percentOf(own.tracks[0]!)).toBe(100);
+    expect(stockOf(own, 4).paste).toBeGreaterThan(0);
+  });
+
+  test('the Nursery makes three tamed mites of one, and the Loom takes them', () => {
+    const state = run(land({}, [building(1, 'nursery', far, { wild: 2, paste: 6 })]), 31_000);
+    expect([stockOf(state, 1), state.badges]).toEqual([{ tamed: 6 }, ['bred']]);
+    const loom = land({}, [building(1, 'loom', far, { tamed: 1, saddlebag: 1 })]);
+    const changed = given(loom, { type: 'recipe', building: 1, recipe: 'harness-tamed' });
+    expect(stockOf(run(changed, 7000), 1)).toEqual({ worker: 1 });
+    expect(refusal({ ...loom, discoveries: ['kiln', 'mites'] }, { type: 'recipe', building: 1, recipe: 'harness-tamed' })).toContain('Fluid Trenching');
+  });
+
+  test('discoveries come in order', () => {
+    const lab = { ...built('lab', { brick: 20, sealant: 10 }), discoveries: ['kiln'] as const };
+    expect(refusal(lab, { type: 'research', discovery: 'fluids' })).toBe('Needs the discovery Mite Husbandry & Extraction');
+    expect(given({ ...lab, discoveries: ['kiln', 'mites'] }, { type: 'research', discovery: 'fluids' }).jobs).toHaveLength(1);
+  });
+});
+
+/** The third step: from the first track to tamed mites, and paste on that track. All by hand but the Clay. */
+function playFluids(seed: number) {
+  let { state } = playMites(seed);
+  const begun = state.tick;
+  const go = (...orders: w.Order[]) => (state = until(given(state, ...orders), idle));
+  const of = (kind: w.BuildingKind) => state.buildings.find((b) => b.kind === kind)!;
+  const room = () => {
+    for (const good of ['basalt', 'block', 'grit', 'cord', 'clay', 'silk', 'quartz'] as const) if (state.rocky.pack[good]) go({ type: 'discard', good });
+  };
+  const dig = (good: w.GoodId, n: number) => {
+    for (let i = 0; (state.rocky.pack[good] ?? 0) < n; i++) {
+      if (i > 5) throw new Error(`No room for ${good}: ${JSON.stringify(state.rocky.pack)}`);
+      go({ type: 'gather', good, hex: [...w.LAND].sort((a, b) => distance(a, state.rocky.hex) - distance(b, state.rocky.hex))
+        .find((h) => !w.buildingAt(state, h) && !w.trackAt(state, h) && !w.aqueductAt(state, h) && w.gatherable(w.landOf(seed), h).includes(good))! });
+    }
+  };
+  const make = (recipe: 'brick' | 'sealant', n: number) => {
+    const kiln = () => of('kiln');
+    if (kiln().recipe !== recipe) go({ type: 'recipe', building: kiln().id, recipe });
+    for (let i = 0; (w.owned(state)[recipe] ?? 0) < n; i++) {
+      if (i > 20) throw new Error(`No ${recipe}: ${JSON.stringify([state.rocky, kiln()])}`);
+      room();
+      if (w.statusOf(kiln()) === 'full') go({ type: 'take', building: kiln().id, good: recipe });
+      dig('peat', 10);
+      if (recipe === 'sealant') dig('resin', 20);
+      if (w.order(state, { type: 'fill', building: kiln().id }).ok) go({ type: 'fill', building: kiln().id });
+      state = until(state, (s) => w.statusOf(s.buildings.find((b) => b.kind === 'kiln')!) !== 'working');
+    }
+  };
+  const site = (kind: w.BuildingKind, near: Axial) => w.LAND.filter((h) => !w.siteProblem(state, h, kind)).sort((a, b) => distance(a, near) - distance(b, near));
+  make('sealant', 22);
+  make('brick', 20);
+  go({ type: 'research', discovery: 'fluids' });
+  make('brick', 40);
+  state = until(state, (s) => s.discoveries.includes('fluids'));
+  const wheels = site('wheel', of('kiln').hex);
+  const pair = wheels.flatMap((a) => site('vat', of('kiln').hex).filter((b) => distance(a, b) > 1).map((b) => ({ a, b, way: w.trackWay(state, [a, b]) })))
+    .filter((p) => p.way && p.way.length <= 4).sort((x, y) => distance(x.b, HOME) - distance(y.b, HOME))[0]!;
+  go({ type: 'build', kind: 'wheel', hex: pair.a }, { type: 'build', kind: 'vat', hex: pair.b });
+  go({ type: 'aqueduct', from: pair.a, to: pair.b, hexes: w.trackWay(state, [pair.a, pair.b])! });
+  make('brick', 10);
+  go({ type: 'build', kind: 'nursery', hex: site('nursery', of('vat').hex)[0]! });
+  room();
+  dig('peat', 20);
+  go({ type: 'fill', building: of('vat').id });
+  state = until(state, (s) => (w.owned(s).paste ?? 0) >= 8);
+  go({ type: 'feed', track: state.tracks[0]!.id, good: 'paste', amount: 5 }, { type: 'fill', building: of('nursery').id });
+  state = until(state, (s) => s.badges.includes('bred') && s.badges.includes('paste'));
+  return { state, minutes: ((state.tick - begun) * FIXED_STEP_MS) / 60_000 };
+}
+
+test('the third step can be played through on every seed', () => {
+  const all = SEEDS.slice(0, 20).map(playFluids);
+  for (const { minutes } of all) expect(minutes).toBeLessThan(30);
+  if (process.env['OUT3']) writeFileSync(process.env['OUT3'], JSON.stringify(all));
+});
+
 test('a save goes on exactly as the game did', () => {
   const state = run(given(w.newGame(3), gather('basalt', 3), { type: 'craft', recipe: 'block', count: 9 }), 31_700);
   const loaded = w.load(JSON.stringify(state))!;
   expect(run(loaded, 20_000)).toEqual(run(state, 20_000));
-  const { tracks, badges, ...first } = state;
-  expect(w.load(JSON.stringify({ ...first, version: 1, buildings: [{ id: 99, kind: 'lab', hex: HOME, stock: {}, recipe: null, workedMs: 0 }] }))).toMatchObject({ version: 3, tracks, badges, buildings: [{ heat: 0 }] });
+  const { tracks, aqueducts, badges, ...first } = state;
+  expect(w.load(JSON.stringify({ ...first, version: 1, buildings: [{ id: 99, kind: 'lab', hex: HOME, stock: {}, recipe: null, workedMs: 0 }] }))).toMatchObject({ version: 4, tracks, aqueducts, badges, buildings: [{ heat: 0 }] });
   expect([w.load('{'), w.load('{}'), w.load(JSON.stringify({ ...state, version: 0 }))]).toEqual([null, null, null]);
 });
