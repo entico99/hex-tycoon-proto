@@ -23,7 +23,9 @@ export interface View {
 }
 
 /** What a button does: an order to Rocky, or something on the page only. */
-export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'ask-restart' | 'restart' };
+export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'ask-restart' | 'restart' }
+  /** Turns what is being placed, by sixths of a full turn to the right. */
+  | { readonly type: 'turn-ghost'; readonly by: number };
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (good: w.GoodId) => `<img class="icon" src="${GOOD_ICONS[good]}" alt="" />`;
@@ -233,6 +235,12 @@ function aqueductPanel(state: w.State, aqueduct: w.Aqueduct): string {
 <div class="row">${ask(state, { type: 'drain', aqueduct: id }, 'Take up')}<span class="quiet">Bricks come back</span></div>`;
 }
 
+/** Turns what has a direction to the next one that is free, to the right or to the left. Directions count to the left. */
+export function turnOf(state: w.State, { id, facing = 0 }: w.Building, isLeft = false): w.Order {
+  const all = [1, 2, 3, 4, 5].map((n): w.Order => ({ type: 'turn', building: id, facing: (facing + (isLeft ? n : 6 - n)) % 6 }));
+  return all.find((order) => w.order(state, order).ok) ?? all[0]!;
+}
+
 /** Who works a machine, and what its crew eats. */
 function crewPanel(state: w.State, building: w.Building): string {
   const { id, kind, crew } = building;
@@ -289,7 +297,7 @@ function buildingPanel(state: w.State, building: w.Building): string {
     const count = w.mitesOn(track);
     return `<div class="row"><span class="grow">${isSource ? 'To' : 'From'} the ${w.buildingDef(other.kind).label}<small>${count} ${count === 1 ? 'mite' : 'mites'}</small></span>${button({ type: 'choose', hex: track.hexes[0]! }, 'Show')}</div>`;
   }));
-  if (building.facing !== undefined) parts.push(`<div class="row"><span class="grow">Goods go in at one end and come out at the other, the way of its arrows</span>${ask(state, { type: 'turn', building: building.id }, 'Swap ends')}</div>`);
+  if (building.facing !== undefined) parts.push(`<h2>Direction</h2><p class="quiet">Goods go in at one end and come out at the other, the way of its arrows. R turns it too.</p><div class="row">${ask(state, turnOf(state, building, true), '↺ Left')}${ask(state, turnOf(state, building), '↻ Right')}${ask(state, { type: 'turn', building: building.id }, 'Swap ends')}</div>`);
   parts.push(`<div class="row">${ask(state, { type: 'remove', building: building.id }, 'Take down')}<span class="quiet">${building.stock.brine ? 'All but the brine comes back' : 'All goods come back'}</span></div>`);
   return parts.join('');
 }
@@ -357,6 +365,7 @@ export function menuPanel(state: w.State, { menu: hex }: View): string {
     if (building.recipe && w.usesOf(w.recipeDef(building.recipe)!).some((g) => !w.isFluid(g))) items.push(item({ type: 'fill', building: id }, plain('Fill up')));
     items.push(...w.goodsIn(w.readyIn(building)).filter(([g]) => !w.isFluid(g)).map(([g, n]) => item({ type: 'take', building: id, good: g }, good(g, 'Take'), String(n))));
     if (kind === 'stockpile') items.push(...w.goodsIn(state.rocky.pack).filter(([g]) => w.stockpileRoom(building, g) > 0).map(([g, n]) => item({ type: 'stow', building: id, good: g }, good(g, 'Store'), String(n))));
+    if (building.facing !== undefined) items.push(item(turnOf(state, building), plain('Turn'), 'R'), item({ type: 'turn', building: id }, plain('Swap ends')));
     if (kind === 'lab') items.push(...w.DISCOVERIES.filter((d) => !d.isLater && !state.discoveries.includes(d.id)).map((d) => item({ type: 'research', discovery: d.id }, plain(d.label), chips(d.price))));
   } else if (track) {
     title = 'Stone Track';
@@ -405,7 +414,9 @@ export const TOOL_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-',
 
 export function buildPanel(state: w.State, { placing }: View): string {
   const goal = goalOf(state).build;
-  return `<h1>Build</h1><div class="tools">${toolsOf(state).map((tool, i) => {
+  const turns = placing && !isLine(placing) && w.buildingDef(placing).isLong;
+  const title = turns ? `<div class="row"><b>${w.buildingDef(placing).label}: goods go in at the mouse and come out at the other end.</b>${button({ type: 'turn-ghost', by: -1 }, '↺')}${button({ type: 'turn-ghost', by: 1 }, '↻ R')}</div>` : '<h1>Build</h1>';
+  return `${title}<div class="tools">${toolsOf(state).map((tool, i) => {
     const { label, cost, about } = isLine(tool) ? { ...w.LINES[tool], cost: w.lineCost(tool, 1) } : w.buildingDef(tool);
     const src = isLine(tool) ? LINE_ICONS[tool] : WASTE_ART.buildings[tool].src;
     return button({ type: 'place', kind: tool }, `<img src="${src}" alt="" /><span>${TOOL_KEYS[i]} ${label}</span><span>${chips(cost)}</span>`, { refusal: buildProblem(state, tool), isOn: tool === placing, title: about, ...(tool === goal ? { css: 'next' } : {}) });

@@ -602,6 +602,19 @@ describe('machines that need a worker', () => {
     expect(refusal(laid, { type: 'turn', building: 1 })).toBe('Take up its tracks first');
   });
 
+  test('it turns round the end where goods go in, and keeps the tracks there', () => {
+    const state = made('kiln', { block: 40, brick: 8 });
+    expect(first(given(state, { type: 'turn', building: 1, facing: 2 }))).toMatchObject({ hex: HOME, facing: 2 });
+    const taken = { ...state, buildings: [...state.buildings, { ...first(state), id: 2, kind: 'lab' as const, hex: { q: 0, r: -1 }, recipe: null }] };
+    expect(refusal(taken, { type: 'turn', building: 1, facing: 2 })).toBe('This tile is taken');
+    const end = (building: number) => ({ building, waitMs: 0, served: 0 });
+    const track = (from: number, to: number): w.Track => ({ id: 8, hexes: [{ q: -1, r: 0 }], under: [], from: end(from), to: end(to), out: [], back: [], ...w.EMPTY_LARDER });
+    expect(refusal({ ...state, tracks: [track(7, 1)] }, { type: 'turn', building: 1, facing: 3 })).toBe('This tile is taken');
+    expect(refusal({ ...state, tracks: [track(7, 1)] }, { type: 'turn', building: 1, facing: 2 })).toBeUndefined();
+    expect(refusal({ ...state, tracks: [track(1, 7)] }, { type: 'turn', building: 1, facing: 2 })).toContain('begins here');
+    expect(refusal(built('lab'), { type: 'turn', building: 1, facing: 2 })).toBe('It has no direction');
+  });
+
   test('it can be turned end for end', () => {
     const turned = given(made('kiln', {}), { type: 'turn', building: 1 });
     expect(first(turned)).toMatchObject({ hex: { q: 1, r: 0 }, facing: 3 });

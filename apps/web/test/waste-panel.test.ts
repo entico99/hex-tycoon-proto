@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
-import { buildPanel, goalOf, isOpenGround, jobText, menuPanel, rockyPanel, slotsOf, tilePanel, toolsOf, waitText, type View } from '../src/waste-panel.ts';
+import { buildPanel, goalOf, isOpenGround, jobText, menuPanel, rockyPanel, slotsOf, tilePanel, toolsOf, turnOf, waitText, type View } from '../src/waste-panel.ts';
 
 const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, isRestarting: false };
 const start = w.newGame(1);
@@ -150,4 +150,15 @@ describe('the menu of a right click', () => {
     const bare = w.LAND.find((h) => isOpenGround(start, h))!;
     expect(isOpenGround({ ...start, buildings: [{ ...kiln, kind: 'lab', recipe: null, hex: bare }] }, bare)).toBe(false);
   });
+});
+
+test('a long building turns to the next free direction, and says how while it is placed', () => {
+  const long: w.Building = { ...kiln, hex: { q: 0, r: 0 }, facing: 0, crew: { mites: 0, ...w.EMPTY_LARDER } };
+  const state = { ...start, discoveries: ['kiln'] as const, buildings: [long] };
+  expect([turnOf(state, long), turnOf(state, long, true)]).toMatchObject([{ facing: 5 }, { facing: 1 }]);
+  const lab: w.Building = { ...kiln, id: 2, kind: 'lab', recipe: null, hex: { q: 0, r: 1 } };
+  expect(turnOf({ ...state, buildings: [long, lab] }, long)).toMatchObject({ facing: 4 });
+  expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('↻ Right');
+  expect(menuPanel(state, { ...view, menu: long.hex })).toContain('Turn');
+  expect(buildPanel(state, { ...view, placing: 'kiln' })).toContain('↻ R');
 });

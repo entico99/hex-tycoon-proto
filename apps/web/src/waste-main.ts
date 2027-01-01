@@ -5,7 +5,7 @@ import { equals, FIXED_STEP_MS, wasteland as w, type Axial } from '@hex/sim';
 import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
 import { WASTE_ART } from './waste-art.ts';
-import { buildPanel, buildProblem, goalPanel, isLine, isOpenGround, menuPanel, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, wayTo, type Act, type View } from './waste-panel.ts';
+import { buildPanel, buildProblem, goalPanel, isLine, isOpenGround, menuPanel, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
 
 /** The new game in the wasteland (D72), at /wasteland.html, beside the old one until it can replace it. */
 
@@ -135,9 +135,10 @@ function act(asked: Act) {
       view = { ...view, placing: problem || view.placing === asked.kind ? null : asked.kind, points: [] };
       if (view.placing === 'track') say('Click the building where mites load, then the one where they unload. It goes under what is in its way');
       if (view.placing === 'aqueduct') say('Click the Brine Scoop-Wheel, then the Fungal Vat');
-      if (view.placing && !isLine(view.placing) && w.buildingDef(view.placing).isLong) say('Goods go in at the tile you click and come out at the other. R turns it');
+      if (view.placing && !isLine(view.placing) && w.buildingDef(view.placing).isLong) say('Goods go in at the tile you click and come out at the other. R turns it, Shift and R the other way');
       break;
     }
+    case 'turn-ghost': view = { ...view, facing: (view.facing + 6 - asked.by) % 6 }; break;
     case 'choose': view = { ...view, chosen: asked.hex }; break;
     case 'ask-restart': view = { ...view, isRestarting: true }; break;
     case 'restart':
@@ -149,6 +150,14 @@ function act(asked: Act) {
     default: run(asked);
   }
   refresh();
+}
+
+/** Turns the building under the mouse, or else the chosen one. */
+function turnBuilding(isLeft: boolean) {
+  const building = [hover, view.chosen].flatMap((hex) => (hex && w.buildingAt(state, hex)) || [])[0];
+  if (!building) return;
+  if (building.facing === undefined) say(`The ${w.buildingDef(building.kind).label} has no direction. Tracks can use any of its walls`);
+  else act(turnOf(state, building, isLeft));
 }
 
 document.addEventListener('click', (e) => {
@@ -170,10 +179,9 @@ addEventListener('keydown', (e) => {
     map.panBy(...way);
   }
   else if (kind) act({ type: 'place', kind });
-  else if (e.code === 'KeyR' && view.placing) {
-    // Directions count counterclockwise, R turns clockwise.
-    view = { ...view, facing: (view.facing + (e.shiftKey ? 1 : 5)) % 6 };
-    mark();
+  else if (e.code === 'KeyR') {
+    if (view.placing) act({ type: 'turn-ghost', by: e.shiftKey ? -1 : 1 });
+    else turnBuilding(e.shiftKey);
   } else if (e.code === 'Escape') {
     view = view.placing ? { ...view, placing: null, points: [] } : NO_VIEW;
     refresh();

@@ -850,6 +850,7 @@ A trial that Marcin asked for on 2027-01-01 (21:13 to 21:25): mites do not only 
 - **Nobody there, nothing happens** (Marcin). Both have 2 places for Worker Mites (`places`). One mite gives half speed, two give all of it.
 - **Rocky can work either of them** (Marcin), for 1, 5 or 10 rounds at full speed, and stays until the batch is done. Rocky first brings what is missing. This needs no mites, because the Loom makes the first ones. A walk in between only interrupts the work.
 - **A crew eats like carriers** (Marcin): Peat leaves half the speed, hunger a quarter, paste all of it. So two mites on Peat make a Kiln half as fast as Rocky does (Claude). Its larder holds 20 of each. Rocky fills it, or a track does, after the machine has all the Peat that it burns itself (Claude).
+- **Turning what stands** (Marcin, 21:53): R over it, the menu of a right click, or its panel. It turns round the end where goods go in, to the next free direction, at once and for free. Tracks that unload at it stay; one that begins at it has to be taken up first. Buildings of one tile have no direction, because tracks can use any wall (Claude).
 - **The start has 7 tiles a side**, 127 in all. That is the most that fits: the Spire stands right outside.
 - **Seen on the map**: the crew walks round inside, empty places are dashed rings, and a machine that has goods but no worker shows a mark (Claude).
 - **Saved games** of the wasteland start over, because the land and the machines changed (Claude).

@@ -106,8 +106,8 @@ export type Order =
   /** Mites into the crew of a machine and back, and food for them. */
   | { readonly type: 'staff' | 'dismiss'; readonly building: number; readonly amount: number }
   | { readonly type: 'serve'; readonly building: number; readonly good: FoodId; readonly amount: number }
-  /** Swaps the two ends of a long building. */
-  | { readonly type: 'turn'; readonly building: number }
+  /** Turns a long building round the end where goods go in, or swaps its two ends if no direction is given. Instant and free. */
+  | { readonly type: 'turn'; readonly building: number; readonly facing?: number }
   | { readonly type: 'fill' | 'remove'; readonly building: number }
   | { readonly type: 'stow' | 'take'; readonly building: number; readonly good: GoodId }
   | { readonly type: 'research'; readonly discovery: DiscoveryId }
@@ -399,9 +399,15 @@ export function order(state: State, asked: Order): Outcome {
     case 'turn': {
       const building = buildingOf(state, asked.building);
       if (building?.facing === undefined) return no('It has no direction');
-      if (tracksOf(state, building.id).length > 0) return no('Take up its tracks first');
-      if (state.jobs.some((j) => (j.type === 'track' || j.type === 'aqueduct') && (covers(building, j.from) || covers(building, j.to)))) return no('Rocky still has work here');
-      return yes(withBuilding(state, { ...building, hex: tilesOf(building)[1]!, facing: (building.facing + 3) % 6 }));
+      const { facing } = asked;
+      // Tracks that unload at it stay where they are when only the other end moves.
+      const isSwap = facing === undefined;
+      if (tracksOf(state, building.id).some((l) => isSwap || l.from.building === building.id)) return no(isSwap ? 'Take up its tracks first' : 'Take up the track that begins here first');
+      if (state.jobs.some((j) => (j.type === 'track' || j.type === 'aqueduct') && (covers(building, j.from) || (isSwap && covers(building, j.to))))) return no('Rocky still has work here');
+      if (facing === undefined) return yes(withBuilding(state, { ...building, hex: tilesOf(building)[1]!, facing: (building.facing + 3) % 6 }));
+      if (!DIRECTIONS[facing]) return no('There is no such direction');
+      const problem = siteProblem({ ...state, buildings: state.buildings.filter((b) => b !== building) }, building.hex, building.kind, facing);
+      return problem ? no(problem) : yes(withBuilding(state, { ...building, facing }));
     }
     case 'fill': {
       const machine = buildingOf(state, asked.building);
