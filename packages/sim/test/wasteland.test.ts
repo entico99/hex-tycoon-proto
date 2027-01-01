@@ -182,7 +182,7 @@ describe('the kiln', () => {
     const begun = run(built('kiln', {}, { clay: 2, peat: 1 }), 1000);
     const changed = given(begun, { type: 'recipe', building: 1, recipe: 'sealant' });
     expect(changed.buildings[0]).toMatchObject({ recipe: 'sealant', workedMs: 0, stock: { clay: 2, peat: 1 } });
-    expect(w.forecast(changed)).toEqual({ clay: 2, peat: 1 });
+    expect(w.forecast(changed)).toEqual({ clay: 2 }); // the Peat is its fuel now
   });
 });
 
@@ -373,6 +373,24 @@ describe('tracks', () => {
     expect([w.percentOf(fed.tracks[0]!), w.percentOf(run(fed, 40_000).tracks[0]!)]).toEqual([50, 25]);
     const pile = run(withMites(line({ kind: 'harvester', recipe: 'tap', stock: { resin: 40 } }, { stock: { peat: 50 } }), 4), 60_000);
     expect(stockOf(pile, 4).peat).toBe(49); // they wait, because a pile of Peat has no room for Resin
+  });
+
+  test('sealant takes 2 Resin each and one Peat for 10, by hand or over two tracks', () => {
+    const kiln = { kind: 'kiln', recipe: 'sealant' } as const;
+    const none = line({}, { ...kiln, stock: { resin: 20 } });
+    expect([w.statusOf(none.buildings[1]!), w.missingIn(none.buildings[1]!)]).toEqual(['needs-goods', ['peat']]);
+    const full = line({}, { ...kiln, stock: { resin: 20, peat: 2 } });
+    expect(stockOf(run(full, 41_000), 4)).toEqual({ sealant: 10, peat: 1 });
+    const pack = { ...none, rocky: { ...none.rocky, pack: { peat: 20, resin: 20 } } };
+    expect(given({ ...pack, buildings: [{ ...none.buildings[1]!, stock: {} }] }, { type: 'fill', building: 4 }).jobs).toMatchObject([{ goods: { resin: 20, peat: 10 } }]);
+    expect(given(pack, { type: 'fill', building: 4 }).jobs).toMatchObject([{ goods: { peat: 10 } }]);
+    expect(refusal(line({}, { ...kiln, stock: { resin: 20, peat: 10 } }), { type: 'fill', building: 4 })).toBe('It is full');
+    const [track] = none.tracks;
+    const pile: w.Building = { id: 7, kind: 'stockpile', hex: { q: 1, r: 4 }, stock: { peat: 100 }, recipe: null, workedMs: 0, heat: 0 };
+    const second = { ...track!, id: 8, hexes: [{ q: 2, r: 4 }, { q: 3, r: 4 }], from: { ...track!.from, building: 7 } };
+    const two = line({ stock: { resin: 100 } }, kiln);
+    const end = run({ ...two, buildings: [...two.buildings, pile], tracks: [w.putMites(track!, 8), w.putMites(second, 2)] }, 400_000);
+    expect(stockOf(end, 4).sealant).toBe(w.MACHINE_ROOM);
   });
 
   test('mites never eat the Peat that a machine needs, and nothing while they wait', () => {

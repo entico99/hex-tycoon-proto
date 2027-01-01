@@ -795,7 +795,7 @@ The start of the new game, on a page of its own, `wasteland.html`, beside the ol
 - **By hand** Rocky makes Basalt Blocks, Fiber Cord and Quartz Grit, anywhere, from what is in the pack or in Stockpiles.
 - **Orders can be planned ahead** (Claude): a new order may count on what earlier ones bring (`forecast`). It is refused if that is not enough. If a good is missing in the end, Rocky leaves the order out and says so. Nothing is paid when it is ordered; a job uses its goods when its work is done.
 - Rocky fetches what an order lacks from Stockpiles and from finished goods in machines, and puts something away first if the pack is full.
-- **The Kiln** makes 2 Ceramic Bricks from 2 Clay and 1 Peat in 6 seconds, or 1 Resin Sealant from 2 Resin in 4. Rocky fills it by hand, 10 rounds at most, and it stops at 40 finished things (Claude). The Grinder needs no fuel (Claude).
+- **The Kiln** makes 2 Ceramic Bricks from 2 Clay and 1 Peat in 6 seconds, or 1 Resin Sealant from 2 Resin in 4. Sealant needs fuel too, but much less than bricks (Marcin): 1 Peat lasts for 10, as in a Rig (Claude). Rocky fills it by hand, 10 rounds at most, and it stops at 40 finished things (Claude). The Grinder needs no fuel (Claude).
 - **Research** takes 1 minute after Rocky brought the price to the Lab (Claude).
 - Rifts and brine cannot be walked on. Buildings can (Claude: as before). Taking one down gives all goods back (Claude).
 - Mite Husbandry & Extraction shows as the next goal, with its price. It cannot be researched yet.

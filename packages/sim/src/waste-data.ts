@@ -49,7 +49,7 @@ export const RECIPES: readonly Recipe[] = [
   { id: 'grit', madeIn: 'hand', needs: { quartz: 1 }, gives: { grit: 1 }, ms: 3000 },
   { id: 'grind', madeIn: 'grinder', needs: { quartz: 1 }, gives: { grit: 2 }, ms: 3000 },
   { id: 'brick', madeIn: 'kiln', needs: { clay: 2, peat: 1 }, gives: { brick: 2 }, ms: 6000 },
-  { id: 'sealant', madeIn: 'kiln', needs: { resin: 2 }, gives: { sealant: 1 }, ms: 4000 },
+  { id: 'sealant', madeIn: 'kiln', needs: { resin: 2 }, gives: { sealant: 1 }, ms: 4000, isFuelled: true },
   { id: 'dig-basalt', madeIn: 'rig', at: 'basalt', needs: {}, gives: { basalt: 1 }, ms: 3000, isFuelled: true },
   { id: 'dig-quartz', madeIn: 'rig', at: 'quartz', needs: {}, gives: { quartz: 1 }, ms: 3000, isFuelled: true },
   { id: 'dig-clay', madeIn: 'rig', at: 'shore', needs: {}, gives: { clay: 1 }, ms: 3000, isFuelled: true },
@@ -185,6 +185,9 @@ export const plus = (a: Goods, b: Goods, factor = 1): Goods =>
     const n = (a[id] ?? 0) + (b[id] ?? 0) * factor;
     return n === 0 ? [] : [[id, n]];
   }));
+
+/** Every good that a recipe uses up, fuel included. */
+export const usesOf = ({ needs, isFuelled }: Recipe): readonly GoodId[] => goodsIn(isFuelled ? { ...needs, peat: 1 } : needs).map(([id]) => id);
 
 /** The price of a track with so many tiles. */
 export const trackCost = (tiles: number): Goods => plus(HOPPER_COST, TILE_COST, tiles);

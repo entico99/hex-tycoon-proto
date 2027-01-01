@@ -1,7 +1,7 @@
 import { equals, hexKey, neighbors, type Axial } from './hex.ts';
 import {
   BADGE_BRICKS, BADGE_MITES, BADGES, buildingDef, FUEL_ROOM, FUEL_ROUNDS, LARDER, trackCost, TRACK_MS, discoveryDef, GATHER_COUNT, GATHER_MS, goodDef, GOODS, goodsIn, HANDLE_MS, inWords, lacks, MACHINE_ROOM, MACHINE_ROUNDS,
-  MAX_JOBS, PACK_SLOTS, plus, recipeDef, RECIPES, REMOVE_MS, STEP_MS, STOCKPILE_ROOM,
+  MAX_JOBS, PACK_SLOTS, plus, recipeDef, RECIPES, REMOVE_MS, STEP_MS, STOCKPILE_ROOM, usesOf,
   type BadgeId, type BuildingKind, type DiscoveryId, type GoodId, type Goods, type Recipe,
 } from './waste-data.ts';
 import { canWalk, gatherable, landOf, placesAt, reach, stepToward } from './waste-land.ts';
@@ -138,7 +138,7 @@ export function packRoom(pack: Goods, good: GoodId): number {
 function inputsOf({ recipe }: Pick<Building, 'recipe'>): Goods {
   if (!recipe) return {};
   const { needs, isFuelled } = recipeDef(recipe)!;
-  return isFuelled ? { peat: FUEL_ROOM } : plus({}, needs, MACHINE_ROUNDS);
+  return { ...plus({}, needs, MACHINE_ROUNDS), ...(isFuelled ? { peat: FUEL_ROOM } : {}) };
 }
 
 /** What lies ready in a building: not what a machine is about to use. */
@@ -233,7 +233,7 @@ export function cargoBetween(state: State, from: Axial, to: Axial): readonly Goo
   const [first, last] = [kindAt(state, from), kindAt(state, to)];
   if (!first || !last || equals(from, to)) return [];
   const gives = recipesAt(state.seed, first, from).flatMap((r) => goodsIn(r.gives).map(([id]) => id));
-  const takes = recipesAt(state.seed, last, to).flatMap((r) => goodsIn(r.isFuelled ? { peat: 1 } : r.needs).map(([id]) => id));
+  const takes = recipesAt(state.seed, last, to).flatMap(usesOf);
   return GOODS.map(({ id }) => id).filter((id) => (first === 'stockpile' || gives.includes(id)) && (last === 'stockpile' || takes.includes(id)));
 }
 /** Whether a track can begin or end here: at a building that gives or takes goods. */
@@ -280,17 +280,14 @@ export function order(state: State, asked: Order): Outcome {
       const coming = state.jobs.reduce<Goods>((sum, j) => (j.type === 'fill' && j.building === machine.id ? plus(sum, j.goods) : sum), {});
       const has = plus(machine.stock, coming);
       const free = forecast(state);
-      if (isFuelled || goodsIn(needs).length === 0) {
-        const missing = isFuelled ? FUEL_ROOM - (has.peat ?? 0) : 0;
-        if (missing <= 0) return no(isFuelled ? 'It is full' : 'This takes no goods');
-        const peat = Math.min(missing, free.peat ?? 0);
-        return peat > 0 ? addJob(state, { type: 'fill', building: machine.id, goods: { peat } }) : no('Needs Peat as fuel');
-      }
+      if (!isFuelled && goodsIn(needs).length === 0) return no('This takes no goods');
+      if (goodsIn(lacks(has, inputsOf(machine))).length === 0) return no('It is full');
       // The most whole rounds that what is there, with what Rocky can bring, is enough for.
       const rounds = Math.min(MACHINE_ROUNDS, ...goodsIn(needs).map(([id, n]) => Math.floor(((has[id] ?? 0) + Math.max(0, free[id] ?? 0)) / n)));
-      const goods = lacks(has, plus({}, needs, rounds));
+      const fuel = isFuelled ? Math.min(FUEL_ROOM - (has.peat ?? 0), Math.max(0, free.peat ?? 0)) : 0;
+      const goods = { ...lacks(has, plus({}, needs, rounds)), ...(fuel > 0 ? { peat: fuel } : {}) };
       if (goodsIn(goods).length > 0) return addJob(state, { type: 'fill', building: machine.id, goods });
-      return no(goodsIn(lacks(has, plus({}, needs, MACHINE_ROUNDS))).length === 0 ? 'It is full' : `Needs ${inWords(needs)} for each round`);
+      return no(goodsIn(needs).length === 0 ? 'Needs Peat as fuel' : `Needs ${inWords(needs)} for each round`);
     }
     case 'research': {
       const { isLater, price } = discoveryDef(asked.discovery);
@@ -595,7 +592,8 @@ function cargoFor(from: Building, to: Building, track: Track, most: number): { g
   for (const [good, ready] of goodsIn(readyIn(from))) {
     const coming = track.out.reduce((sum, m) => (m.good === good ? sum + m.load : sum), 0);
     const free = roomIn(to, good) - coming;
-    const each = (to.recipe && recipeDef(to.recipe)!.needs[good]) || 1;
+    const recipe = to.recipe && recipeDef(to.recipe)!;
+    const each = (recipe && (recipe.needs[good] ?? (recipe.isFuelled && 1 / FUEL_ROUNDS))) || 1;
     if (free > 0 && (!best || free / each > best.rounds)) best = { good, count: Math.min(most, ready, free), rounds: free / each };
   }
   return best;
