@@ -56,7 +56,7 @@ export interface Theme {
   /** Sides that take in, and that give out. */
   readonly port: Readonly<Record<PortWay, string>>;
   /** A rail that leads out of a building, its ties and its gates, in the colours of the vector pictures (D66). */
-  readonly rail: { readonly bed: string; readonly tie: string; readonly gate: Readonly<Record<PortWay, string>> };
+  readonly rail: { readonly bed: string; readonly tie: string; readonly sign: string; readonly gate: Readonly<Record<PortWay, string>> };
   /** Goods on their way, where a mite would be too small. */
   readonly goods: Readonly<Record<ResourceId, string>>;
   /** What a turn does at a wall. */
@@ -95,7 +95,7 @@ export const DEFAULT_THEME: Theme = {
   powerShort: '#ff8f3f',
   ecology: { good: '#3fae86', neutral: '#3a4144', bad: '#c4482f' },
   port: { in: '#5fd4f5', out: '#ffa53a' },
-  rail: { bed: '#44484d', tie: '#222222', gate: { in: '#3b6582', out: '#8a5233' } },
+  rail: { bed: '#44484d', tie: '#222222', sign: '#a9b4bb', gate: { in: '#3b6582', out: '#8a5233' } },
   goods: { scrap: '#d08a5a', metal: '#e8c86a', water: '#5f97b5', slag: '#a3b04a' },
   cue: { joins: '#63e07c', detaches: '#aab2b0', blocked: '#ff5a47' },
   status: {
@@ -166,9 +166,9 @@ const glyphPoints = (kind: StructureKind, facing = 0): Point[] => {
 };
 
 /** The part of a rail outside the hull, from its wall inward, in world units: how long it is, and half its width. */
-const RAIL = { depth: 11.5, half: 2.1 } as const;
+const RAIL = { depth: 6.8, half: 1.87 } as const;
 /** What a turn does shows in a box around the end of a rail. */
-const CUE_BOX = { depth: 11.5, half: 6.5 } as const;
+const CUE_BOX = { depth: 6.8, half: 6.5 } as const;
 /** The hex on a picture is a little smaller than a hex of the map, and rails end at its walls. */
 const PICTURE_WALL = 0.965;
 
@@ -857,6 +857,35 @@ export function createRenderer(
     ctx.restore();
   }
 
+  /** Which way a belt runs, pressed into it. Its colour tells nothing, and a lens shows the status (Marcin, D66). */
+  function drawChevron({ x, y }: Point, angle: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(-RAIL.half * 0.4, -RAIL.half * 0.6);
+    ctx.lineTo(RAIL.half * 0.4, 0);
+    ctx.lineTo(-RAIL.half * 0.4, RAIL.half * 0.6);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.strokeStyle = theme.rail.sign;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** The bit of belt between two buildings side by side. Their pictures end just short of the wall. */
+  function drawBridge({ x, y }: Point, angle: number) {
+    const half = HEX_SIZE * 0.87 * (1 - PICTURE_WALL) + 0.3;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.fillStyle = theme.structureOutline;
+    ctx.fillRect(-half, -RAIL.half - 0.2, 2 * half, 2 * RAIL.half + 0.4);
+    ctx.fillStyle = theme.rail.bed;
+    ctx.fillRect(-half, -RAIL.half + 0.2, 2 * half, 2 * RAIL.half - 0.4);
+    ctx.restore();
+  }
+
   /** The way through a piece, from the side it takes from to the side it gives to, and its middle. */
   function pieceWay(hex: Axial, bend: Bend) {
     const center = hexToWorld(hex);
@@ -901,10 +930,11 @@ export function createRenderer(
         const center = hexToWorld(pieces[i]!.hex);
         if (!within(center)) return;
         const { tier } = pieces[i]!;
-        // On a track the line lies on the rack between the rails, and grows with it.
-        const hasPicture = drawChannel(pieces[i]!, tier, channel, center);
-        const width = strokeCorridor(way.trace, channel, tier, color, px, hasPicture ? Math.max(px, 1 + 0.6 * tier) : undefined);
-        drawDart(way.middle, way.angle, Math.min(width + 5 * px, HEX_SIZE * (hasPicture ? 0.11 : 0.3)), color, px);
+        const hasBelt = drawChannel(pieces[i]!, tier, center);
+        if (hasBelt && lens === null && hasCarriers(channel)) return drawChevron(way.middle, way.angle);
+        // Under a lens, and where no mites show what moves, a line in the colour of the status runs along the belt.
+        const width = strokeCorridor(way.trace, channel, tier, color, px, hasBelt ? Math.max(px, 1 + 0.6 * tier) : undefined);
+        drawDart(way.middle, way.angle, Math.min(width + 5 * px, HEX_SIZE * (hasBelt ? 0.11 : 0.3)), color, px);
       });
       if (line.isRing || corridorOf.has(pieces[0]!.id) || !isBroken) continue;
       const open = [...(line.from === null ? [ways[0]!.a] : []), ...(line.to === null ? [ways.at(-1)!.b] : [])];
@@ -928,9 +958,8 @@ export function createRenderer(
     return carrier && sprites.has(carrier.src);
   });
 
-  /** The track of a corridor. False if there is no picture of it, or nobody would walk on it. */
-  function drawChannel(bend: Bend, tier: number, channel: ChannelId, center: Point): boolean {
-    if (!hasCarriers(channel)) return false;
+  /** The belt of a corridor. False if there is no picture of it. */
+  function drawChannel(bend: Bend, tier: number, center: Point): boolean {
     const piece = channelPiece([bend.in, bend.out]);
     const sprite = piece && art?.channels[tier]?.[piece.shape];
     if (!sprite || zoom < DETAIL_ZOOM || !isReady(sprite)) return false;
@@ -942,17 +971,27 @@ export function createRenderer(
   function drawCorridors(current: SimState, px: number) {
     for (const corridor of current.corridors) {
       if (corridor.pieces.length > 0 || !within(corridorAt(current, corridor))) continue;
-      const { channel, tier, status } = corridor;
+      const { from, to, channel, tier, status } = corridor;
       ctx.globalAlpha = showsFlow(channel, status, lens) ? 1 : FADED;
       const { a, b } = corridorEnds(current, corridor);
       const color = theme.corridor[status];
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      if (zoom >= DETAIL_ZOOM) {
+        const [start, end] = [from, to].map((id) => hexToWorld(ports.site(current, id).hex)) as [Point, Point];
+        const across = [middleOf({ a: start, b: end }), Math.atan2(end.y - start.y, end.x - start.x)] as const;
+        drawBridge(...across);
+        if (lens === null) {
+          drawChevron(...across);
+          continue;
+        }
+      }
       const width = strokeCorridor(() => {
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
       }, channel, tier, color, px);
       // Between two sides next to each other there is little room.
       const size = Math.min(width + 5 * px, HEX_SIZE * 0.3, Math.hypot(b.x - a.x, b.y - a.y) * 0.25);
-      drawDart(middleOf({ a, b }), Math.atan2(b.y - a.y, b.x - a.x), size, color, px);
+      drawDart(middleOf({ a, b }), angle, size, color, px);
     }
     ctx.globalAlpha = 1;
   }
@@ -1069,18 +1108,18 @@ export function createRenderer(
     const start = -HEX_SIZE * 0.8;
     ctx.fillStyle = theme.rail.bed;
     ctx.strokeStyle = theme.structureOutline;
-    ctx.lineWidth = 0.5;
+    ctx.lineWidth = 0.4;
     ctx.beginPath();
     ctx.rect(start, -RAIL.half, -start, 2 * RAIL.half);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    for (let x = -1.6; x > start; x -= 1.7) {
+    for (let x = -2.3; x > start; x -= 1.6) {
       ctx.moveTo(x, -RAIL.half * 0.8);
       ctx.lineTo(x, RAIL.half * 0.8);
     }
     ctx.strokeStyle = theme.rail.tie;
-    ctx.lineWidth = 0.4;
+    ctx.lineWidth = 0.3;
     ctx.stroke();
     ctx.beginPath();
     ctx.rect(-RAIL.depth, -RAIL.half * 1.55, 2.4, RAIL.half * 3.1);
@@ -1388,10 +1427,23 @@ export function createRenderer(
     }
   }
 
+  /** The way of mites: along the pieces, and on the belts of the buildings at both ends, up to their hulls. */
   const pathThrough = ({ pieces }: Corridor): Path | undefined => {
     const pieceOf = piecesById(state!.pieces);
     const found = pieces.flatMap((id) => pieceOf.get(id) ?? []);
-    return found.length === pieces.length ? pathOf(found.map((p) => pieceWay(p.hex, p)).map((way) => (t) => way.along(t).at)) : undefined;
+    if (found.length !== pieces.length) return undefined;
+    const beltAt = ({ hex }: { readonly hex: Axial }, side: number): { wall: Point; hull: Point } => {
+      const [center, edge] = [hexToWorld(hex), edgeMiddle(side)];
+      const share = 1 + (RAIL.depth + (1 - PICTURE_WALL) * Math.hypot(edge.x, edge.y)) / Math.hypot(edge.x, edge.y);
+      return { wall: { x: center.x + edge.x, y: center.y + edge.y }, hull: { x: center.x + edge.x * share, y: center.y + edge.y * share } };
+    };
+    const straight = (a: Point, b: Point) => (t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    const [first, last] = [beltAt(found[0]!, found[0]!.in), beltAt(found.at(-1)!, found.at(-1)!.out)];
+    return pathOf([
+      straight(first.hull, first.wall),
+      ...found.map((p) => pieceWay(p.hex, p)).map((way) => (t: number) => way.along(t).at),
+      straight(last.wall, last.hull),
+    ]);
   };
 
   /** Lets mites walk and set out, for the ticks since the last state (D64). */
@@ -1506,7 +1558,7 @@ export function createRenderer(
       const center = hexToWorld(hex);
       if (!within(center)) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
-      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.38, 6.5 * markScale());
+      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.5, 6.5 * markScale());
       // What a yard stores, so that a route can be read off the map.
       if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8 * markScale());
       const share = shares.get(id);

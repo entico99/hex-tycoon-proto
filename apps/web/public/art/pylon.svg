@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 250" width="1024" height="1024">
+  <g transform="translate(-62.5 -62.5) scale(1.5)">
   <g id="legs">
     <g transform="rotate(30 125 125)"><rect x="125" y="121.8" width="50" height="6.4" rx="0" fill="#46535e" stroke="#1e1e1e" stroke-width="1.4"/><rect x="168" y="116.5" width="11" height="17" rx="1" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.5"/></g>
     <g transform="rotate(90 125 125)"><rect x="125" y="121.8" width="50" height="6.4" rx="0" fill="#46535e" stroke="#1e1e1e" stroke-width="1.4"/><rect x="168" y="116.5" width="11" height="17" rx="1" fill="#9c5a35" stroke="#1e1e1e" stroke-width="1.5"/></g>
@@ -30,5 +31,6 @@
     <circle cx="125" cy="125" r="11" fill="none" stroke="#e5a93c" stroke-width="2"/>
     <circle cx="125" cy="125" r="6.5" fill="#2b3338" stroke="#1e1e1e" stroke-width="1.2"/>
     <circle cx="125" cy="125" r="3" fill="#e5a93c" stroke="#1e1e1e" stroke-width="0.8"/>
+  </g>
   </g>
 </svg>

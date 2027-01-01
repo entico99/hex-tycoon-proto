@@ -7,15 +7,15 @@ import { HEX_SIZE, type Point } from './layout.ts';
  */
 
 /** How far a mite reaches along the track, in world units. */
-export const MITE_LENGTH = 17;
-/** From one mite to the next, middle to middle. A full Haul just has room for a mite for each unit. */
-export const MITE_GAP = 17.9;
+export const MITE_LENGTH = 13.4;
+/** From one mite to the next, middle to middle. A full Haul has room for a mite for each unit. */
+export const MITE_GAP = 14.2;
 /** Milliseconds to cross a hex, for each corridor tier. */
 export const CROSSING_MS: readonly number[] = [1850, 1700, 1500];
 /** How many mites wait at a dock that takes nothing. */
 export const MAX_WAITING = 2;
 /** How far a mite gets in one round of its legs. */
-const STRIDE = 11;
+const STRIDE = 8.7;
 /** From one side of a hex to the one across, in world units. */
 const HEX_ACROSS = HEX_SIZE * Math.sqrt(3);
 /** The points of a path are this far apart. */
