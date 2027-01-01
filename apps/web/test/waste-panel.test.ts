@@ -60,7 +60,7 @@ describe('panels', () => {
     const pile: w.Building = { ...kiln, id: 2, kind: 'stockpile', recipe: null, hex: { q: 0, r: -2 } };
     const grinder: w.Building = { ...kiln, id: 2, kind: 'grinder', recipe: 'grind', hex: { q: 0, r: -2 } };
     const end = (building: number) => ({ building, waitMs: 0, served: 0 });
-    const track: w.Track = { id: 3, hexes: [{ q: 0, r: -1 }, { q: 0, r: 0 }], from: end(2), to: end(1), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
+    const track: w.Track = { id: 3, under: [], hexes: [{ q: 0, r: -1 }, { q: 0, r: 0 }], from: end(2), to: end(1), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
     const panel = (first: w.Building, chosen: w.Building['hex']) => tilePanel({ ...start, buildings: [kiln, first], tracks: [track] }, { ...view, chosen });
     expect(panel(pile, track.hexes[0]!)).toMatch(/load at the <b>Stockpile<\/b> and unload at the <b>Kiln<\/b>[^]*Reverse/);
     expect(panel(grinder, track.hexes[0]!)).not.toContain('Reverse');
@@ -71,7 +71,7 @@ describe('panels', () => {
     const shore = w.LAND.find((h) => w.recipesAt(1, 'wheel', h).length > 0)!;
     const wheel: w.Building = { ...kiln, id: 2, kind: 'wheel', recipe: 'scoop', hex: shore, stock: { brine: 3 } };
     const vat: w.Building = { ...kiln, id: 3, kind: 'vat', recipe: 'paste' };
-    const aqueduct: w.Aqueduct = { id: 4, hexes: [{ q: 0, r: 0 }], from: 2, to: 3 };
+    const aqueduct: w.Aqueduct = { id: 4, under: [], hexes: [{ q: 0, r: 0 }], from: 2, to: 3 };
     const state: w.State = { ...start, discoveries: ['kiln', 'mites', 'fluids'], buildings: [wheel, vat], aqueducts: [aqueduct] };
     const panel = (hex: w.Building['hex'], s = state) => tilePanel(s, { ...view, chosen: hex });
     expect(panel(aqueduct.hexes[0]!)).toMatch(/from the <b>Brine Scoop-Wheel<\/b> to the <b>Fungal Vat/);
@@ -85,7 +85,7 @@ describe('panels', () => {
     const rig: w.Building = { ...kiln, id: 2, kind: 'rig', recipe: 'dig-clay', hex: { q: 0, r: -2 }, stock: { clay: 40, peat: 7 } };
     const end = (building: number) => ({ building, waitMs: 0, served: 0 });
     const hexes = [{ q: 0, r: -1 }, { q: 0, r: 0 }];
-    const track: w.Track = { id: 3, hexes, from: end(2), to: end(1), out: [], back: [{ at: hexes.length * TILE, good: null, load: 0 }], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
+    const track: w.Track = { id: 3, under: [], hexes, from: end(2), to: end(1), out: [], back: [{ at: hexes.length * TILE, good: null, load: 0 }], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
     const why = (from: Partial<w.Building>, to: Partial<w.Building>) => waitText({ ...start, buildings: [{ ...kiln, ...to }, { ...rig, ...from }], tracks: [track] }, track);
     expect(why({}, { stock: { clay: 20 } })).toBe('Mites wait: the Kiln has enough Clay, but it needs Peat');
     expect(why({}, { stock: { clay: 20, peat: 5, brick: 40 } })).toContain('the Kiln is full of Ceramic Brick');

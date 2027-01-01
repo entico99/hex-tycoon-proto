@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D76 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D77 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -834,7 +834,7 @@ Discovery 3 of the locked table: 20 Ceramic Bricks and 10 Resin Sealant unlock t
 
 - **The Brine Scoop-Wheel** stands on the shore and lifts 1 Brine in 3 seconds, which is enough for two Vats. It needs no fuel (Claude).
 - **Brine only flows.** Neither Rocky nor mites can carry it, until there are Glass Ampoules. It is lost when a building that holds it is taken down (Claude).
-- **A Brine Aqueduct** goes from a Scoop-Wheel to a Fungal Vat, for 1 Ceramic Brick and 2 seconds a tile. It is laid like a track: 60 degrees at most, bare ground, and it turns round by itself if it was drawn from the Vat. Brine arrives at once, and of several Vats the one with the least gets it first. Side by side, the two need no aqueduct. Tracks and aqueducts cannot cross (Claude).
+- **A Brine Aqueduct** goes from a Scoop-Wheel to a Fungal Vat, for 1 Ceramic Brick and 2 seconds a tile. It is laid like a track: 60 degrees at most, bare ground, and it turns round by itself if it was drawn from the Vat. Brine arrives at once, and of several Vats the one with the least gets it first. Side by side, the two need no aqueduct. Tracks and aqueducts cross only underground (D77).
 - **The Fungal Vat** makes 2 Nutrient Paste from 1 Peat and 1 Brine in 6 seconds.
 - **The Mite Nursery** makes 3 Tamed Mites from 1 Wild Mite and 3 Nutrient Paste in 15 seconds. The Loom has a recipe of its own for tamed ones (Claude).
 - **Paste feeds mites** at full speed, Peat at half. One paste feeds one mite for 4 minutes, twice as long as Peat (Claude). A track holds 20 of each. Paste comes first, and mites switch to it at once. They take it from a Vat or a Stockpile at either end, or Rocky brings it.
@@ -854,6 +854,18 @@ A trial that Marcin asked for on 2027-01-01 (21:13 to 21:25): mites do not only 
 - **Seen on the map**: the crew walks round inside, empty places are dashed rings, and a machine that has goods but no worker shows a mark (Claude).
 - **Saved games** of the wasteland start over, because the land and the machines changed (Claude).
 - A scripted run on 20 seeds takes about 9 minutes for the second step and 10.8 for the third, without pauses, with Rocky firing all bricks.
+
+### D77. The wasteland: underpasses
+
+Marcin asked for a way over or under tracks on 2027-01-01 (21:32): straight only, of limited length and on one level. Marcin accepted the rest as a start to tune later (21:34). The numbers are `TUNNEL_TILES`, `TUNNEL_COST` and `TUNNEL_DETOUR` in `waste-data.ts`.
+
+- **Straight**: an entrance tile, 1 to 3 tiles underground, and an exit tile. The track may still bend by 60 degrees on the entrance or the exit, before it goes down or after it came up (Claude).
+- **Under what**: tracks, aqueducts, buildings and finds, but not brine or a rift (Claude).
+- **One level**: a tile holds one thing above the ground and one tunnel below, whichever line that belongs to. Something can be built on a tunnel later.
+- **Several on one line**, as long as a tile is not the exit of one and the entrance of the next (Claude).
+- **Price**: 6 Ceramic Bricks for each, and nothing for the tiles underground (Claude). It comes with the Stone Track, and with the Brine Aqueduct in discovery 3.
+- **Laid by itself** (Claude): a line goes underground where something is in its way and the way around would be more than 4 tiles longer. A click on something in the way takes the line under it.
+- **Mites keep their speed** and are out of sight. A dashed line joins the two mouths, and the one where they went in shows how many of them stand in a queue below.
 
 ## Rules and numbers
 

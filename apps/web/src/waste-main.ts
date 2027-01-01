@@ -90,10 +90,10 @@ function placeLine(line: w.LineKind, hex: Axial) {
     view = { ...view, points: [] };
     return refresh();
   }
-  const { from, to, hexes, problem } = wayTo(state, line, points, hex);
+  const { from, to, hexes, under, problem } = wayTo(state, line, points, hex);
   if (problem) say(problem);
   else if (!isEnd) view = { ...view, points: [...points, hex] };
-  else if (run({ type: line, from, to, hexes })) view = { ...view, chosen: null, placing: null, points: [] };
+  else if (run({ type: line, from, to, hexes, under })) view = { ...view, chosen: null, placing: null, points: [] };
   refresh();
 }
 
@@ -105,7 +105,7 @@ function act(asked: Act) {
       const problem = buildProblem(state, asked.kind);
       if (problem) say(problem);
       view = { ...view, placing: problem || view.placing === asked.kind ? null : asked.kind, points: [] };
-      if (view.placing === 'track') say('Click the building where mites load, then the one where they unload');
+      if (view.placing === 'track') say('Click the building where mites load, then the one where they unload. It goes under what is in its way');
       if (view.placing === 'aqueduct') say('Click the Brine Scoop-Wheel, then the Fungal Vat');
       if (view.placing && !isLine(view.placing) && w.buildingDef(view.placing).isLong) say('Goods go in at the tile you click and come out at the other. R turns it');
       break;
@@ -148,15 +148,20 @@ addEventListener('keydown', (e) => {
   }
 });
 
+/** What the mouse points at follows from these. Looking for a way takes too long to do it in every frame. */
+let marked: readonly unknown[] = [];
 function mark() {
+  const now = [state, view, hover];
+  if (now.every((part, i) => part === marked[i])) return;
+  marked = now;
   const { placing, chosen, points } = view;
   const line = placing && isLine(placing) ? placing : null;
   const way = line && hover && points.length > 0 ? wayTo(state, line, points, hover) : undefined;
   map.mark({
     chosen, hover,
     ghost: placing && !isLine(placing) && hover ? { kind: placing, hex: hover, facing: view.facing, isGood: w.order(state, buildOrder(placing, hover)).ok } : null,
-    way: !line ? null : way ? { line, from: way.from, hexes: way.hexes, to: way.to, isGood: !way.problem }
-      : points.length > 0 ? { line, from: points[0]!, hexes: [], to: points[0]!, isGood: true } : null,
+    way: !line ? null : way ? { line, from: way.from, hexes: way.hexes, under: way.under, to: way.to, isGood: !way.problem }
+      : points.length > 0 ? { line, from: points[0]!, hexes: [], under: [], to: points[0]!, isGood: true } : null,
   });
 }
 

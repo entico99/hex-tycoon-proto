@@ -225,12 +225,17 @@ export const usesOf = ({ needs, isFuelled }: Recipe): readonly GoodId[] => goods
 /** What is laid tile by tile from one building to another. */
 export type LineKind = 'track' | 'aqueduct';
 export const LINES: Readonly<Record<LineKind, { readonly label: string; readonly about: string; readonly after: DiscoveryId }>> = {
-  track: { label: 'Stone Track', about: 'Goes from wall to wall of two buildings. Each further tile takes one more Basalt Block.', after: 'mites' },
-  aqueduct: { label: 'Brine Aqueduct', about: 'Brings brine from a Scoop-Wheel to a Fungal Vat. Each tile takes one brick. Side by side they need none.', after: 'fluids' },
+  track: { label: 'Stone Track', about: 'Goes from wall to wall of two buildings. Each further tile takes one more Basalt Block. It goes underground where something is in its way, for 6 bricks.', after: 'mites' },
+  aqueduct: { label: 'Brine Aqueduct', about: 'Brings brine from a Scoop-Wheel to a Fungal Vat. Each tile takes one brick. Side by side they need none. It goes underground too, for 6 bricks.', after: 'fluids' },
 };
-/** The price of a line with so many tiles. */
-export const lineCost = (kind: LineKind, tiles: number): Goods => (kind === 'track' ? plus(HOPPER_COST, TILE_COST, tiles) : plus({}, AQUEDUCT_COST, tiles));
-export const trackCost = (tiles: number): Goods => lineCost('track', tiles);
+/** An underpass (D77): so many tiles at most lie underground between its two ends, and the two ends cost this much. */
+export const TUNNEL_TILES = 3;
+export const TUNNEL_COST: Goods = { brick: 6 };
+/** So many tiles longer may a way be before a line goes underground instead. */
+export const TUNNEL_DETOUR = 4;
+/** The price of a line with so many tiles above the ground, and so many underpasses. */
+export const lineCost = (kind: LineKind, tiles: number, tunnels = 0): Goods =>
+  plus(kind === 'track' ? plus(HOPPER_COST, TILE_COST, tiles) : plus({}, AQUEDUCT_COST, tiles), TUNNEL_COST, tunnels);
 
 /** What `has` lacks of `needs`. */
 export const lacks = (has: Goods, needs: Goods): Goods =>

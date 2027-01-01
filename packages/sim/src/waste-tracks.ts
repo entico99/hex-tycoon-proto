@@ -1,6 +1,6 @@
 import { add, DIRECTIONS, equals, hexKey, type Axial } from './hex.ts';
 import { carryOf, HOPPER_MS, MITE_SPEED, TILE } from './mites.ts';
-import { HUNGRY_PERCENT, PASTE_MS, PEAT_MS, PEAT_PERCENT, type GoodId } from './waste-data.ts';
+import { HUNGRY_PERCENT, PASTE_MS, PEAT_MS, PEAT_PERCENT, TUNNEL_DETOUR, TUNNEL_TILES, type GoodId } from './waste-data.ts';
 
 /** Tracks with real mites in the wasteland (D73). They walk as on the test page (D71), but carry goods between buildings. */
 
@@ -28,10 +28,16 @@ export interface Larder {
 }
 export const EMPTY_LARDER: Larder = { food: 0, paste: 0, fedMs: 0, isOnPaste: false };
 
-export interface Track extends Larder {
-  readonly id: number;
+/** Where a track or an aqueduct lies. */
+export interface Way {
   /** The tiles between the two buildings. */
   readonly hexes: readonly Axial[];
+  /** Those of them that it crosses underground (D77). */
+  readonly under: readonly Axial[];
+}
+
+export interface Track extends Larder, Way {
+  readonly id: number;
   readonly from: TrackEnd;
   readonly to: TrackEnd;
   /** On the way to `to`, and back. The one in front comes first. */
@@ -40,9 +46,8 @@ export interface Track extends Larder {
 }
 
 /** Brine runs through an aqueduct from one building to another (D75). It holds none itself. */
-export interface Aqueduct {
+export interface Aqueduct extends Way {
   readonly id: number;
-  readonly hexes: readonly Axial[];
   readonly from: number;
   readonly to: number;
 }
@@ -66,46 +71,92 @@ export const flowOf = (track: Track): number =>
 
 const turnsGently = (a: number, b: number): boolean => [0, 1, 5].includes((b - a + 6) % 6);
 
-/** Whether a line of tiles goes from one building to another without a gap, a sharp turn or a tile used twice. */
-export function isLine(from: Axial, hexes: readonly Axial[], to: Axial): boolean {
+const has = (hexes: readonly Axial[], hex: Axial): boolean => hexes.some((h) => equals(h, hex));
+
+/** The stretches of a line above the ground and under it, one after the other, as places in `hexes`. `to` is the one after the last. */
+export function stretchesOf({ hexes, under }: Way): readonly { readonly from: number; readonly to: number; readonly isUnder: boolean }[] {
+  const all: { from: number; to: number; isUnder: boolean }[] = [];
+  hexes.forEach((hex, i) => {
+    const isUnder = has(under, hex);
+    const last = all.at(-1);
+    if (last?.isUnder === isUnder) last.to = i + 1;
+    else all.push({ from: i, to: i + 1, isUnder });
+  });
+  return all;
+}
+/** How many underpasses a line has. */
+export const tunnelsOf = (way: Way): number => stretchesOf(way).filter((s) => s.isUnder).length;
+
+/**
+ * Whether a line of tiles goes from one building to another without a gap, a sharp turn or a tile used twice.
+ * Underground it is straight and short, and a tile is either the end of one underpass or the beginning of another.
+ */
+export function isLine(from: Axial, hexes: readonly Axial[], to: Axial, under: readonly Axial[] = []): boolean {
   const all = [from, ...hexes, to];
   const ways = all.slice(1).map((hex, i) => DIRECTIONS.findIndex((d) => equals(add(all[i]!, d), hex)));
-  return hexes.length > 0 && new Set(all.map(hexKey)).size === all.length && ways.every((w, i) => w >= 0 && (i === 0 || turnsGently(ways[i - 1]!, w)));
+  if (hexes.length === 0 || new Set(all.map(hexKey)).size !== all.length || !ways.every((w, i) => w >= 0 && (i === 0 || turnsGently(ways[i - 1]!, w)))) return false;
+  const stretches = stretchesOf({ hexes, under });
+  return stretches.every(({ from: a, to: b, isUnder }, i) => {
+    const isBetween = i > 0 && i < stretches.length - 1;
+    // ways[k] leads to hexes[k].
+    return isUnder ? isBetween && b - a <= TUNNEL_TILES && ways.slice(a, b + 1).every((w) => w === ways[a]) : !isBetween || b - a >= 2;
+  });
 }
 
-/** The shortest line through these points that turns by 60 degrees at most, without the first and the last point. */
-export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boolean): readonly Axial[] | undefined {
-  interface Step { readonly hex: Axial; readonly way: number | null; readonly before: Step | null }
-  let end: Step = { hex: points[0]!, way: null, before: null };
-  const used = new Set([hexKey(end.hex)]);
-  for (const [i, goal] of points.slice(1).entries()) {
-    const isLast = i === points.length - 2;
-    const seen = new Set<string>();
-    const open: Step[] = [end];
-    let found: Step | undefined;
-    for (const step of open) {
-      if (equals(step.hex, goal)) {
-        found = step;
-        break;
+/**
+ * The best line through these points that turns by 60 degrees at most, without the first and the last point.
+ * It goes underground where `canDig` lets it, if the way around is much longer, or if a point lies under something.
+ */
+export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boolean, canDig: (hex: Axial) => boolean = () => false): Way | undefined {
+  /** `depth` counts the tiles since it went underground, and is ABOVE or OUT, on the tile where it just came out. `goal` is the next point. */
+  interface Step { readonly hex: Axial; readonly way: number | null; readonly depth: number; readonly goal: number; readonly before: Step | null }
+  const [ABOVE, OUT] = [0, -1];
+  const last = points.length - 1;
+  const ask = (rule: (hex: Axial) => boolean) => {
+    const known = new Map<string, boolean>();
+    return (hex: Axial, key: string): boolean => {
+      let is = known.get(key);
+      if (is === undefined) known.set(key, is = rule(hex));
+      return is;
+    };
+  };
+  const [free, dug] = [ask(isFree), ask(canDig)];
+  const seen = new Set<string>();
+  const open: Step[][] = [[{ hex: points[0]!, way: null, depth: ABOVE, goal: 1, before: null }]];
+  for (let cost = 0; cost < open.length; cost++) {
+    for (const step of open[cost] ?? []) {
+      if (step.goal > last) {
+        const hexes: Axial[] = [];
+        const under: Axial[] = [];
+        for (let s = step.before; s?.before; s = s.before) {
+          hexes.unshift(s.hex);
+          if (s.depth > 0) under.unshift(s.hex);
+        }
+        return { hexes, under };
       }
+      const own = `${hexKey(step.hex)}|${step.way}|${step.depth}|${step.goal}`;
+      if (seen.has(own)) continue;
+      seen.add(own);
       DIRECTIONS.forEach((d, way) => {
+        if (step.way !== null && !turnsGently(step.way, way) || step.depth > 0 && way !== step.way) return;
         const hex = add(step.hex, d);
-        const key = `${hexKey(hex)}|${way}`;
-        // Two buildings side by side need a way around, because a track has a tile at least.
-        if (isLast && step === end && equals(hex, goal)) return;
-        if (step.way !== null && !turnsGently(step.way, way) || seen.has(key) || used.has(hexKey(hex))) return;
-        if (!isFree(hex) && !(isLast && equals(hex, goal))) return;
-        seen.add(key);
-        open.push({ hex, way, before: step });
+        const key = hexKey(hex);
+        for (let s: Step | null = step; s; s = s.before) if (equals(s.hex, hex)) return;
+        const isGoal = equals(hex, points[step.goal]!);
+        const go = (depth: number, price: number) => (open[cost + price] ??= []).push({ hex, way, depth, goal: step.goal + (isGoal ? 1 : 0), before: step });
+        if (isGoal && step.goal === last) {
+          // Two buildings side by side need a way around, because a line has a tile at least.
+          if (step.before && step.depth <= 0) go(ABOVE, 1);
+          return;
+        }
+        if (free(hex, key)) go(step.depth > 0 ? OUT : ABOVE, 1);
+        if (step.depth > 0 ? step.depth < TUNNEL_TILES : step.depth === ABOVE && step.before) {
+          if (dug(hex, key)) go(step.depth + 1, step.depth > 0 ? 1 : 1 + TUNNEL_DETOUR);
+        }
       });
     }
-    if (!found) return undefined;
-    for (let s: Step | null = found; s && s !== end; s = s.before) used.add(hexKey(s.hex));
-    end = found;
   }
-  const hexes: Axial[] = [];
-  for (let s = end.before; s?.before; s = s.before) hexes.unshift(s.hex);
-  return new Set(hexes.map(hexKey)).size === hexes.length ? hexes : undefined;
+  return undefined;
 }
 
 /** New mites start empty at the hopper that loads, behind those that wait there. */

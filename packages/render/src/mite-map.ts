@@ -10,7 +10,7 @@ import { createSprites } from './sprites.ts';
 /** The map of the test page for Worker Mites (D71). The game does not use it yet. */
 
 /** From one waiting mite to the next, in world units. */
-const QUEUE_GAP = 11;
+export const QUEUE_GAP = 11;
 /** Mites keep to the right of the track, this far from its middle, so that both ways can be told apart. */
 const LANE = 7;
 /** How far a mite gets in one round of its legs. */

@@ -1,11 +1,11 @@
 import { add, DIRECTIONS, equals, hexKey, neighbors, type Axial } from './hex.ts';
 import {
-  BADGE_BRICKS, BADGE_MITES, BADGE_MORE_MITES, BADGES, buildingDef, DISCOVERIES, FUEL_ROOM, FUEL_ROUNDS, LARDER, trackCost, TRACK_MS, discoveryDef, GATHER_COUNT, GATHER_MS, goodDef, GOODS, goodsIn, HANDLE_MS, inWords, isFluid, lacks, lineCost, LINES, MACHINE_ROOM, MACHINE_ROUNDS,
+  BADGE_BRICKS, BADGE_MITES, BADGE_MORE_MITES, BADGES, buildingDef, DISCOVERIES, FUEL_ROOM, FUEL_ROUNDS, LARDER, TRACK_MS, discoveryDef, GATHER_COUNT, GATHER_MS, goodDef, GOODS, goodsIn, HANDLE_MS, inWords, isFluid, lacks, lineCost, LINES, MACHINE_ROOM, MACHINE_ROUNDS,
   MAX_JOBS, PACK_SLOTS, plus, recipeDef, RECIPES, REMOVE_MS, STEP_MS, STOCKPILE_ROOM, usesOf,
   type BadgeId, type BuildingKind, type DiscoveryId, type FoodId, type GoodId, type Goods, type LineKind, type Recipe,
 } from './waste-data.ts';
 import { canWalk, gatherable, landOf, placesAt, reach, stepToward } from './waste-land.ts';
-import { eat, EMPTY_LARDER, findLine, isLine, mitesOn, percentOf, putMites, runTrack, turnTrack, type Aqueduct, type Larder, type Track } from './waste-tracks.ts';
+import { eat, EMPTY_LARDER, findLine, isLine, tunnelsOf, mitesOn, percentOf, putMites, runTrack, turnTrack, type Aqueduct, type Larder, type Track, type Way } from './waste-tracks.ts';
 
 export * from './waste-data.ts';
 export * from './waste-land.ts';
@@ -16,7 +16,7 @@ export * from './waste-tracks.ts';
  * plain JSON and whole numbers, and `tick` and `order` are pure, like the rest of the sim.
  */
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 /** Worker Mites that stay in a machine and run it (D76). */
 export interface Crew extends Larder {
@@ -60,7 +60,7 @@ export type Job = {
   | { readonly type: 'stow' | 'take'; readonly building: number; readonly good: GoodId }
   | { readonly type: 'remove'; readonly building: number }
   /** `from` and `to` are where the two buildings stand, which may still have to be built. `done` counts the tiles. */
-  | { readonly type: LineKind; readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[] }
+  | ({ readonly type: LineKind; readonly from: Axial; readonly to: Axial } & Way)
   | { readonly type: 'assign' | 'recall'; readonly track: number; readonly amount: number }
   | { readonly type: 'feed'; readonly track: number; readonly good: FoodId; readonly amount: number }
   | { readonly type: 'lift'; readonly track: number }
@@ -118,7 +118,7 @@ export type Order =
   | { readonly type: 'lift' | 'reverse'; readonly track: number }
   | { readonly type: 'drain'; readonly aqueduct: number }
   /** From the building where mites load, or brine comes from, to the other one. */
-  | { readonly type: LineKind; readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[] }
+  | { readonly type: LineKind; readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[]; readonly under?: readonly Axial[] }
   | { readonly type: 'cancel'; readonly job: number }
   | { readonly type: 'discard'; readonly good: GoodId };
 
@@ -147,15 +147,20 @@ export function recipesAt(seed: number, kind: BuildingKind, hex: Axial): readonl
 }
 
 const trackOf = (state: State, id: number) => state.tracks.find((t) => t.id === id);
+const has = (hexes: readonly Axial[], hex: Axial): boolean => hexes.some((h) => equals(h, hex));
+/** Whether a track or an aqueduct lies on a tile, and not under it. */
+const liesOn = (hex: Axial) => ({ hexes, under }: Way): boolean => has(hexes, hex) && !has(under, hex);
 /** The track that lies on a tile. */
-export const trackAt = (state: State, hex: Axial): Track | undefined => state.tracks.find((t) => t.hexes.some((h) => equals(h, hex)));
+export const trackAt = (state: State, hex: Axial): Track | undefined => state.tracks.find(liesOn(hex));
+/** The track or the aqueduct that runs under a tile. There is one at most (D77). */
+export const tunnelAt = (state: State, hex: Axial): Track | Aqueduct | undefined => [...state.tracks, ...state.aqueducts].find((l) => has(l.under, hex));
 /** All tracks that end at a building. */
 export const tracksOf = (state: State, building: number): readonly Track[] =>
   state.tracks.filter((t) => t.from.building === building || t.to.building === building);
 
 const aqueductOf = (state: State, id: number) => state.aqueducts.find((a) => a.id === id);
 /** The aqueduct that lies on a tile. */
-export const aqueductAt = (state: State, hex: Axial): Aqueduct | undefined => state.aqueducts.find((a) => a.hexes.some((h) => equals(h, hex)));
+export const aqueductAt = (state: State, hex: Axial): Aqueduct | undefined => state.aqueducts.find(liesOn(hex));
 /** All aqueducts that end at a building. */
 export const aqueductsOf = (state: State, building: number): readonly Aqueduct[] => state.aqueducts.filter((a) => a.from === building || a.to === building);
 
@@ -194,6 +199,9 @@ export const machineRoom = (machine: Building): Goods => lacks(machine.stock, in
 
 const withoutFluids = (goods: Goods): Goods => Object.fromEntries(goodsIn(goods).filter(([id]) => !isFluid(id)));
 
+/** The price of a track or an aqueduct. What is underground takes only its two ends. */
+export const priceOf = (kind: LineKind, way: Way): Goods => lineCost(kind, way.hexes.length - way.under.length, tunnelsOf(way));
+
 /** What a job uses up. Rocky needs all of it in the pack before the work begins. */
 function needsOf(job: Job): Goods {
   switch (job.type) {
@@ -205,7 +213,7 @@ function needsOf(job: Job): Goods {
     case 'serve': return { [job.good]: job.amount };
     case 'research': return discoveryDef(job.discovery).price;
     case 'track':
-    case 'aqueduct': return lineCost(job.type, job.hexes.length);
+    case 'aqueduct': return priceOf(job.type, job);
     case 'assign': return { worker: job.amount };
     case 'feed': return { [job.good]: job.amount };
     default: return {};
@@ -247,7 +255,7 @@ const payable = (state: State, needs: Goods): string | undefined => {
 
 const isTaken = (state: State, hex: Axial): boolean =>
   buildingAt(state, hex) !== undefined || trackAt(state, hex) !== undefined || aqueductAt(state, hex) !== undefined
-  || state.jobs.some((j) => (j.type === 'build' ? covers(j, hex) : (j.type === 'track' || j.type === 'aqueduct') && j.hexes.some((h) => equals(h, hex))));
+  || state.jobs.some((j) => (j.type === 'build' ? covers(j, hex) : (j.type === 'track' || j.type === 'aqueduct') && liesOn(hex)(j)));
 
 /** Why a building cannot stand here, or undefined if it can. The price is not looked at. */
 export function siteProblem(state: State, hex: Axial, kind: BuildingKind, facing = 0): string | undefined {
@@ -265,8 +273,12 @@ export function siteProblem(state: State, hex: Axial, kind: BuildingKind, facing
 const isFreeForTrack = (state: State) => (hex: Axial): boolean =>
   canWalk(landOf(state.seed), hex) && !landOf(state.seed).findAt.has(hexKey(hex)) && !isTaken(state, hex);
 
-/** The tiles of a track or an aqueduct from a building through some points, the last of which may be a building. Undefined if there is no way. */
-export const trackWay = (state: State, points: readonly Axial[]): readonly Axial[] | undefined => findLine(points, isFreeForTrack(state));
+/** Where they can pass underground: under whatever there is but brine and rifts, with one of them under a tile. */
+const canDig = (state: State) => (hex: Axial): boolean =>
+  canWalk(landOf(state.seed), hex) && !tunnelAt(state, hex) && !state.jobs.some((j) => (j.type === 'track' || j.type === 'aqueduct') && has(j.under, hex));
+
+/** The way of a track or an aqueduct from a building through some points, the last of which may be a building. Undefined if there is none. */
+export const trackWay = (state: State, points: readonly Axial[]): Way | undefined => findLine(points, isFreeForTrack(state), canDig(state));
 
 /** What stands on a tile, or will stand there. */
 const planAt = (state: State, hex: Axial): Pick<Building, 'kind' | 'hex' | 'facing'> | undefined =>
@@ -305,12 +317,12 @@ export const isBackward = (state: State, from: Axial, to: Axial, line: LineKind)
 
 /**
  * A track or an aqueduct from the first point to the last, which may be a building, past those between them.
- * It is turned round if it would carry something only that way, and `hexes` is undefined if there is no way.
+ * It is turned round if it would carry something only that way, and `way` is undefined if there is none.
  */
-export function lineThrough(state: State, line: LineKind, points: readonly Axial[]): { readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[] | undefined } {
+export function lineThrough(state: State, line: LineKind, points: readonly Axial[]): { readonly from: Axial; readonly to: Axial; readonly way: Way | undefined } {
   const ordered = isBackward(state, points[0]!, points.at(-1)!, line) ? [...points].reverse() : points;
   const [from, to] = [outEnd(state, ordered[0]!), inEnd(state, ordered.at(-1)!)];
-  return { from, to, hexes: trackWay(state, [from, ...ordered.slice(1, -1), to]) };
+  return { from, to, way: trackWay(state, [from, ...ordered.slice(1, -1), to]) };
 }
 
 /** Does what the player asks, or says why not. The UI asks the same function what is allowed. */
@@ -447,15 +459,16 @@ export function order(state: State, asked: Order): Outcome {
       const [first, last] = isTurned ? [asked.to, asked.from] : [asked.from, asked.to];
       const [from, to] = [outEnd(state, first), inEnd(state, last)];
       const hexes = isTurned ? [...asked.hexes].reverse() : asked.hexes;
+      const way = { hexes, under: asked.under ?? [] };
       const { after } = LINES[type];
       if (!state.discoveries.includes(after)) return no(`Needs the discovery ${discoveryDef(after).label}`);
       if (!isLineEnd(state, from, type) || !isLineEnd(state, to, type)) {
         return no(type === 'track' ? 'A track goes from one building with goods to another' : 'An aqueduct goes from a Brine Scoop-Wheel to a Fungal Vat');
       }
       if (cargoBetween(state, from, to, type).length === 0) return no(`The ${buildingDef(kindAt(state, from)!).label} makes nothing that the ${buildingDef(kindAt(state, to)!).label} takes`);
-      if (!isLine(from, hexes, to) || !hexes.every(isFreeForTrack(state))) return no(`There is no way for ${type === 'track' ? 'a track' : 'an aqueduct'} here`);
-      const problem = payable(state, lineCost(type, hexes.length));
-      return problem ? no(problem) : addJob(state, { type, from, to, hexes });
+      if (!isLine(from, hexes, to, way.under) || !way.under.every((h) => has(hexes, h)) || !hexes.every((h) => (has(way.under, h) ? canDig : isFreeForTrack)(state)(h))) return no(`There is no way for ${type === 'track' ? 'a track' : 'an aqueduct'} here`);
+      const problem = payable(state, priceOf(type, way));
+      return problem ? no(problem) : addJob(state, { type, from, to, ...way });
     }
     case 'assign':
     case 'recall':
@@ -475,7 +488,7 @@ export function order(state: State, asked: Order): Outcome {
       if (!track) return no('There is no such track');
       const source = buildingOf(state, track.from.building)!;
       if (cargoBetween(state, buildingOf(state, track.to.building)!.hex, source.hex).length === 0) return no('Mites would find nothing to carry that way');
-      if (!isLine(endsOf(state, track.to.building, source.id)[0], [...track.hexes].reverse(), source.hex)) return no('It ends where goods only go in, or only come out');
+      if (!isLine(endsOf(state, track.to.building, source.id)[0], [...track.hexes].reverse(), source.hex, track.under)) return no('It ends where goods only go in, or only come out');
       const turned = turnTrack(track);
       const stock = turned.loads.reduce((sum, m) => plus(sum, { [m.good!]: m.load }), source.stock);
       return yes(withTrack(withBuilding(state, { ...source, stock }), turned.track));
@@ -651,9 +664,9 @@ function complete(state: State, job: Job): State {
       const [from, to] = [buildingAt(state, job.from), buildingAt(state, job.to)];
       if (!from || !to) return fail(state, `A building is missing, so Rocky left its ${job.type} out`);
       const paid = withPack({ ...state, nextId: state.nextId + 1 }, plus(pack, needsOf(job), -1));
-      if (job.type === 'aqueduct') return finish({ ...paid, aqueducts: [...state.aqueducts, { id: state.nextId, hexes: job.hexes, from: from.id, to: to.id }] });
+      if (job.type === 'aqueduct') return finish({ ...paid, aqueducts: [...state.aqueducts, { id: state.nextId, hexes: job.hexes, under: job.under, from: from.id, to: to.id }] });
       const end = ({ id }: Building) => ({ building: id, waitMs: 0, served: 0 });
-      const track: Track = { id: state.nextId, hexes: job.hexes, from: end(from), to: end(to), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
+      const track: Track = { id: state.nextId, hexes: job.hexes, under: job.under, from: end(from), to: end(to), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
       return finish({ ...paid, tracks: [...state.tracks, track] });
     }
     case 'assign': return finish(withPack(withTrack(state, putMites(trackOf(state, job.track)!, job.amount)), plus(pack, needsOf(job), -1)));
@@ -671,14 +684,14 @@ function complete(state: State, job: Job): State {
     }
     case 'lift': {
       const track = trackOf(state, job.track)!;
-      const back = plus(plus(pack, trackCost(track.hexes.length)), { worker: mitesOn(track), peat: track.food, paste: track.paste });
+      const back = plus(plus(pack, priceOf('track', track)), { worker: mitesOn(track), peat: track.food, paste: track.paste });
       const filled = track.out.reduce((sum, m) => (m.good ? plus(sum, { [m.good]: m.load }) : sum), back);
       if (!fitsPack(filled)) return fail(state, 'Rocky’s pack has no room for what comes back, so the track stays');
       return finish(withPack({ ...state, tracks: state.tracks.filter((t) => t !== track) }, filled));
     }
     case 'drain': {
       const aqueduct = aqueductOf(state, job.aqueduct)!;
-      const filled = plus(pack, lineCost('aqueduct', aqueduct.hexes.length));
+      const filled = plus(pack, priceOf('aqueduct', aqueduct));
       if (!fitsPack(filled)) return fail(state, 'Rocky’s pack has no room for what comes back, so the aqueduct stays');
       return finish(withPack({ ...state, aqueducts: state.aqueducts.filter((a) => a !== aqueduct) }, filled));
     }
@@ -886,10 +899,16 @@ export function tick(before: State, dt: number): State {
   return tell({ ...next, research: null, discoveries: [...next.discoveries, id] }, `Discovered: ${label}. New: ${unlocks}`);
 }
 
-/** Reads a save, or gives null for one that is broken or from another version: the land and the machines have changed too much (D76). */
+/** Reads a save, or gives null for one that is broken or from a version before 5: the land and the machines have changed too much (D76). */
 export function load(json: string): State | null {
   try {
-    const state = JSON.parse(json) as State;
+    const read = JSON.parse(json) as State;
+    // Nothing went underground before.
+    const above = <T extends object>(line: T) => ({ under: [], ...line });
+    const state: State = read.version !== 5 ? read : {
+      ...read, version: SAVE_VERSION, tracks: read.tracks.map(above), aqueducts: read.aqueducts.map(above),
+      jobs: read.jobs.map((j) => (j.type === 'track' || j.type === 'aqueduct' ? above(j) : j)),
+    };
     const isGood = state.version === SAVE_VERSION && Number.isSafeInteger(state.seed) && Array.isArray(state.jobs) && Array.isArray(state.buildings)
       && canWalk(landOf(state.seed), state.rocky.hex) && Object.keys(state.rocky.pack).every((id) => GOODS.some((g) => g.id === id));
     return isGood ? state : null;

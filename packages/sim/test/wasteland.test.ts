@@ -206,7 +206,7 @@ function line(first: Partial<w.Building>, last: Partial<w.Building>, more: Parti
     { ...base, id: 1, kind: 'stockpile', hex: at(0), ...first }, { ...base, id: 4, kind: 'stockpile', hex: at(7), ...last },
   ];
   const end = (building: number) => ({ building, waitMs: 0, served: 0 });
-  const track: w.Track = { id: 5, hexes: [1, 2, 3, 4, 5, 6].map(at), from: end(1), to: end(4), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
+  const track: w.Track = { id: 5, hexes: [1, 2, 3, 4, 5, 6].map(at), from: end(1), to: end(4), under: [], out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
   return { ...state, nextId: 6, buildings, tracks: [track], ...more };
 }
 const withMites = (state: w.State, count: number, food = 0): w.State => ({ ...state, tracks: [{ ...w.putMites(state.tracks[0]!, count), food }] });
@@ -264,7 +264,7 @@ describe('tracks', () => {
     for (const a of w.LAND) {
       for (const b of w.LAND) {
         if (distance(a, b) < 4 || w.siteProblem(state, a, 'lab') || w.siteProblem(state, b, 'lab')) continue;
-        const hexes = w.trackWay(state, [a, b]);
+        const hexes = w.trackWay(state, [a, b])?.hexes;
         if (hexes?.length === distance(a, b) - 1) return { a, b, hexes, state: { ...state, buildings: [pile(1, a), pile(2, b)] } };
       }
     }
@@ -273,17 +273,17 @@ describe('tracks', () => {
 
   test('the line found has no gap, no sharp turn and nothing in its way', () => {
     const blocked = new Set(['2,0', '2,-1', '1,1']);
-    const line = w.findLine([HOME, { q: 5, r: 0 }], (h) => distance(h, HOME) <= 6 && !blocked.has(hexKey(h)))!;
+    const line = w.findLine([HOME, { q: 5, r: 0 }], (h) => distance(h, HOME) <= 6 && !blocked.has(hexKey(h)))!.hexes;
     expect(w.isLine(HOME, line, { q: 5, r: 0 })).toBe(true);
     expect(line.some((h) => blocked.has(hexKey(h)))).toBe(false);
     expect(w.isLine(HOME, [{ q: 1, r: 0 }, { q: 1, r: 1 }], { q: 0, r: 2 })).toBe(true);
     expect(w.isLine(HOME, [{ q: 1, r: 0 }], { q: 0, r: 1 })).toBe(false); // it would turn back by 120 degrees
     // Two buildings side by side are joined by a loop.
-    expect(w.isLine(HOME, w.findLine([HOME, { q: 1, r: 0 }], () => true)!, { q: 1, r: 0 })).toBe(true);
+    expect(w.isLine(HOME, w.findLine([HOME, { q: 1, r: 0 }], () => true)!.hexes, { q: 1, r: 0 })).toBe(true);
   });
 
   test('a line goes through the points that the player chose', () => {
-    const line = w.findLine([HOME, { q: 2, r: -3 }, { q: 5, r: 0 }], (h) => distance(h, HOME) <= 7)!;
+    const line = w.findLine([HOME, { q: 2, r: -3 }, { q: 5, r: 0 }], (h) => distance(h, HOME) <= 7)!.hexes;
     expect(line.some((h) => hexKey(h) === '2,-3')).toBe(true);
     expect(w.isLine(HOME, line, { q: 5, r: 0 })).toBe(true);
   });
@@ -307,7 +307,7 @@ describe('tracks', () => {
     expect(refusal(bareLand, { type: 'track', from: a, to: b, hexes })).toContain('one building with goods');
     const done = until(given(bareLand, { type: 'build', kind: 'stockpile', hex: a }, { type: 'build', kind: 'stockpile', hex: b }, { type: 'track', from: a, to: b, hexes }), idle);
     const second = w.trackWay(done, [b, a])!;
-    const both = until(given(done, { type: 'track', from: b, to: a, hexes: second }), idle);
+    const both = until(given(done, { type: 'track', from: b, to: a, ...second }), idle);
     expect(w.tracksOf(both, both.buildings[0]!.id)).toHaveLength(2);
   });
 
@@ -319,12 +319,12 @@ describe('tracks', () => {
     expect(refusal(withEnds('lab', 'kiln'), order)).toContain('one building with goods');
     expect(refusal(withEnds('grinder', 'kiln'), order)).toBe('The Grinder makes nothing that the Kiln takes');
     const kiln = withEnds('kiln', 'stockpile');
-    const way1 = w.lineThrough(kiln, 'track', [a, b]);
-    expect(given(kiln, { type: 'track', ...way1, hexes: way1.hexes! }).jobs).toMatchObject([{ from: w.tilesOf(kiln.buildings[0]!)[1], to: b }]);
+    const { way: fromKiln, ...kilnEnds } = w.lineThrough(kiln, 'track', [a, b]);
+    expect(given(kiln, { type: 'track', ...kilnEnds, ...fromKiln! }).jobs).toMatchObject([{ from: w.tilesOf(kiln.buildings[0]!)[1], to: b }]);
     const ends = (from: Axial, to: Axial): w.State => ({ ...state, buildings: [{ ...state.buildings[0]!, kind: 'rig', hex: from }, { ...state.buildings[1]!, kind: 'kiln', hex: to }] });
     const clay = ends(shore, a);
     expect([w.cargoBetween(clay, shore, a), w.cargoBetween(clay, a, shore), w.isBackward(clay, a, shore, 'track')]).toEqual([['clay'], [], true]);
-    const way = w.lineThrough(clay, 'track', [a, shore]).hexes;
+    const way = w.lineThrough(clay, 'track', [a, shore]).way?.hexes;
     if (way) expect(given({ ...clay, rocky: { ...clay.rocky, pack: { block: 80, brick: 4 } } }, { type: 'track', from: a, to: shore, hexes: [...way].reverse() }).jobs).toMatchObject([{ from: shore, to: a, hexes: way }]);
     expect(way).toBeDefined();
   });
@@ -417,6 +417,89 @@ describe('tracks', () => {
 
 });
 
+describe('underpasses', () => {
+  const at = (q: number, r = 0): Axial => ({ q, r });
+  const row = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => at(from + i));
+  /** A strip of land from -5 to 9, one tile high, where some tiles are taken. */
+  const strip = (...taken: number[]) => [(h: Axial) => h.r === 0 && h.q >= -5 && h.q <= 9 && !taken.includes(h.q), (h: Axial) => h.r === 0 && h.q >= -5 && h.q <= 9] as const;
+
+  test('a line goes under up to three tiles in a row, and no more', () => {
+    expect(w.findLine([HOME, at(8)], ...strip(3, 4, 5))).toEqual({ hexes: row(1, 7), under: row(3, 5) });
+    expect(w.findLine([HOME, at(8)], ...strip(3, 4, 5, 6))).toBeUndefined();
+    // Nothing is between the building and what is in the way, so there is no room for the entrance.
+    expect(w.findLine([HOME, at(8)], ...strip(1))).toBeUndefined();
+  });
+
+  test('one line can have several, with an end and a beginning between them', () => {
+    const way = w.findLine([HOME, at(8)], ...strip(2, 5))!;
+    expect([way.under, w.tunnelsOf(way)]).toEqual([[at(2), at(5)], 2]);
+    expect(w.findLine([HOME, at(8)], ...strip(2, 3, 4, 6))).toBeUndefined(); // tile 5 cannot be both
+  });
+
+  test('a short way around is better, a long one is not', () => {
+    const land = (h: Axial) => distance(h, at(4)) <= 5;
+    const around = w.findLine([HOME, at(8)], (h) => land(h) && !equal(h, at(4)), land)!;
+    expect(around.under).toEqual([]);
+    const wall = w.findLine([HOME, at(8)], (h) => land(h) && h.q !== 4, land)!;
+    expect([wall.hexes.length, wall.under]).toEqual([7, [at(4)]]);
+    // A point on something that is in the way takes the line under it.
+    expect(w.findLine([HOME, at(4), at(8)], (h) => land(h) && !equal(h, at(4)), land)!.under).toEqual([at(4)]);
+  });
+  const equal = (a: Axial, b: Axial) => hexKey(a) === hexKey(b);
+
+  test('an underpass is straight and has an end on both sides', () => {
+    expect(w.isLine(HOME, row(1, 5), at(6), row(2, 4))).toBe(true);
+    expect(w.isLine(HOME, row(1, 4), at(5), row(2, 4))).toBe(false); // no exit
+    expect(w.isLine(HOME, row(1, 6), at(7), row(2, 5))).toBe(false); // too long
+    expect(w.isLine(HOME, [at(1), at(2), at(2, 1), at(2, 2)], at(2, 3), [at(2)])).toBe(false); // a turn underground
+    expect(w.isLine(HOME, [at(1), at(2), at(3), at(4), at(5)], at(6), [at(2), at(4)])).toBe(false);
+  });
+
+  /** A track of 6 tiles from 0 to 7, as in `line`, which another one crosses. */
+  const crossed = (): w.State => {
+    const start = line({ stock: { clay: 100 } }, {});
+    const pile = (id: number, hex: Axial): w.Building => ({ id, kind: 'stockpile', hex, stock: id === 20 ? { peat: 60 } : {}, recipe: null, workedMs: 0, heat: 0 });
+    const state = { ...start, nextId: 30, buildings: [...start.buildings, pile(20, at(3, -3)), pile(21, at(3, 3))], rocky: { ...start.rocky, pack: { block: 20, brick: 20 } } };
+    const seed = SEEDS.find((s) => !w.landOf(s).findAt.has('3,0') && w.trackWay({ ...state, seed: s }, [at(3, -3), at(3), at(3, 3)])?.hexes.length === 5);
+    expect(seed).toBeDefined();
+    return { ...state, seed: seed! };
+  };
+
+  test('a track passes under another for 6 bricks, and mites keep their speed', () => {
+    const state = crossed();
+    const { from, to, way } = w.lineThrough(state, 'track', [at(3, -3), at(3), at(3, 3)]);
+    expect(way!.under).toEqual([at(3)]);
+    expect(refusal(state, { type: 'track', from, to, hexes: way!.hexes })).toContain('no way');
+    const laid = until(given(state, { type: 'track', from, to, ...way! }), idle);
+    expect(laid.rocky.pack).toEqual({ block: 16, brick: 10 }) // 4 tiles above, 4 bricks for the hoppers
+    expect([w.trackAt(laid, at(3))!.id, w.tunnelAt(laid, at(3))!.id]).toEqual([5, laid.tracks[1]!.id]);
+    const second = { ...laid, tracks: [laid.tracks[0]!, { ...w.putMites(laid.tracks[1]!, 2), paste: 5 }] };
+    expect(stockOf(run(second, 60_000), 21).peat).toBeGreaterThan(20);
+    // Turned round it lies where it did, and all of it comes back.
+    const turned = given(laid, { type: 'reverse', track: laid.tracks[1]!.id });
+    expect(turned.tracks[1]!.under).toEqual([at(3)]);
+    expect(until(given(turned, { type: 'lift', track: laid.tracks[1]!.id }), idle).rocky.pack).toEqual({ block: 20, brick: 20 });
+  });
+
+  test('a tile holds one tunnel, and buildings can stand on it', () => {
+    const state = crossed();
+    const { from, to, way } = w.lineThrough(state, 'track', [at(3, -3), at(3), at(3, 3)]);
+    const laid = until(given(state, { type: 'track', from, to, ...way! }), idle);
+    const gone = until(given(laid, { type: 'lift', track: 5 }), idle);
+    expect(w.siteProblem(gone, at(3), 'lab')).toBeUndefined();
+    expect(w.trackWay(gone, [at(0), at(3), at(7)])?.under).not.toContainEqual(at(3));
+    const built = { ...gone, buildings: [...gone.buildings, { ...gone.buildings[0]!, id: 50, hex: at(3) }] };
+    // The tile is taken above and below.
+    expect(w.trackWay(built, [at(0), at(3), at(7)])).toBeUndefined();
+  });
+
+  test('a game from before there were any goes on', () => {
+    const state = line({ stock: { clay: 20 } }, {});
+    const old = { ...state, version: 5, tracks: state.tracks.map(({ under, ...track }) => track) };
+    expect(w.load(JSON.stringify(old))).toEqual({ ...state, version: w.SAVE_VERSION });
+  });
+});
+
 describe('machines that need a worker', () => {
   /** A Kiln or a Loom as Rocky builds it, in the middle. */
   const made = (kind: w.BuildingKind, pack: w.Goods, stock: w.Goods = {}, crew: Partial<w.Crew> = {}): w.State =>
@@ -488,7 +571,7 @@ describe('machines that need a worker', () => {
     const pile: w.Building = { id: 7, kind: 'stockpile', hex: far, stock: { peat: 60 }, recipe: null, workedMs: 0, heat: 0 };
     const way = [{ q: -3, r: 0 }, { q: -2, r: 0 }, near];
     const end = (building: number) => ({ building, waitMs: 0, served: 0 });
-    const track = w.putMites({ id: 8, hexes: way, from: end(7), to: end(1), out: [], back: [], ...w.EMPTY_LARDER }, 3);
+    const track = w.putMites({ id: 8, hexes: way, under: [], from: end(7), to: end(1), out: [], back: [], ...w.EMPTY_LARDER }, 3);
     const fed = run({ ...state, buildings: [...state.buildings, pile], tracks: [track] }, 200_000);
     expect([first(fed).stock.peat, first(fed).crew!.food]).toEqual([10, w.LARDER]);
   });
@@ -496,11 +579,11 @@ describe('machines that need a worker', () => {
   test('tracks end at the end where goods go in and begin where they come out', () => {
     const state = made('kiln', { block: 40, brick: 8 });
     const pile: w.Building = { id: 7, kind: 'stockpile', hex: { q: 0, r: -4 }, stock: {}, recipe: null, workedMs: 0, heat: 0 };
-    const both = { ...state, seed: SEEDS.find((seed) => w.lineThrough({ ...state, seed, buildings: [...state.buildings, pile] }, 'track', [pile.hex, HOME]).hexes)!, buildings: [...state.buildings, pile] };
+    const both = { ...state, seed: SEEDS.find((seed) => w.lineThrough({ ...state, seed, buildings: [...state.buildings, pile] }, 'track', [pile.hex, HOME]).way)!, buildings: [...state.buildings, pile] };
     const into = w.lineThrough(both, 'track', [pile.hex, { q: 1, r: 0 }]);
     const out = w.lineThrough(both, 'track', [HOME, pile.hex]);
     expect([into.to, out.from]).toEqual([HOME, { q: 1, r: 0 }]);
-    const laid = until(given(both, { type: 'track', ...into, hexes: into.hexes! }), idle);
+    const laid = until(given(both, { type: 'track', from: into.from, to: into.to, ...into.way! }), idle);
     expect(refusal(laid, { type: 'reverse', track: laid.tracks[0]!.id })).toContain('only go in');
     expect(refusal(laid, { type: 'turn', building: 1 })).toBe('Take up its tracks first');
   });
@@ -583,12 +666,12 @@ function playMites(seed: number) {
   go({ type: 'discard', good: 'clay' }, dig('basalt'), craft('block', 20));
   fetch('peat', 10);
   go({ type: 'fill', building: of('rig').id }, { type: 'work', building: of('loom').id, count: 1 });
-  const { from, to, hexes } = w.lineThrough(state, 'track', [of('rig').hex, of('kiln').hex]);
-  go({ type: 'track', from, to, hexes: hexes! });
+  const { from, to, way } = w.lineThrough(state, 'track', [of('rig').hex, of('kiln').hex]);
+  go({ type: 'track', from, to, ...way! });
   go({ type: 'recipe', building: of('loom').id, recipe: 'harness' }, { type: 'work', building: of('loom').id, count: 1 });
   go({ type: 'assign', track: state.tracks[0]!.id, amount: 1 });
   state = until(state, (s) => s.badges.includes('clay'));
-  return { state, minutes: ((state.tick - begun) * FIXED_STEP_MS) / 60_000, tiles: hexes!.length };
+  return { state, minutes: ((state.tick - begun) * FIXED_STEP_MS) / 60_000, tiles: way!.hexes.length };
 }
 
 test('the second step can be played through on every seed', () => {
@@ -603,7 +686,7 @@ describe('brine, paste and breeding', () => {
   const land = (pack: w.Goods, buildings: w.Building[]) => holding(pack, { nextId: 20, discoveries: ['kiln', 'mites', 'fluids'], buildings });
   const far = w.LAND.find((h) => distance(h, shore[0]!) === 4 && !w.siteProblem(w.newGame(1), h, 'lab') && w.trackWay(w.newGame(1), [shore[0]!, h]) !== undefined)!;
   const wheelAndVat = (pack: w.Goods = {}) => land(pack, [building(1, 'wheel', shore[0]!), building(2, 'vat', far, { peat: 10 })]);
-  const lay = (state: w.State, from = shore[0]!, to = far) => ({ type: 'aqueduct' as const, from, to, hexes: w.trackWay(state, [from, to])! });
+  const lay = (state: w.State, from = shore[0]!, to = far) => ({ type: 'aqueduct' as const, from, to, ...w.trackWay(state, [from, to])! });
 
   test('a Scoop-Wheel stands on the shore, and nobody carries its brine', () => {
     expect(w.siteProblem(w.newGame(1), HOME, 'wheel')).toBe('The Brine Scoop-Wheel stands on the shore of the brine pool');
@@ -702,9 +785,9 @@ function playFluids(seed: number) {
   state = until(state, (s) => s.discoveries.includes('fluids'));
   const wheels = site('wheel', of('kiln').hex);
   const pair = wheels.flatMap((a) => site('vat', of('kiln').hex).filter((b) => distance(a, b) > 1).map((b) => ({ a, b, way: w.trackWay(state, [a, b]) })))
-    .filter((p) => p.way && p.way.length <= 4).sort((x, y) => distance(x.b, HOME) - distance(y.b, HOME))[0]!;
+    .filter((p) => p.way && p.way.hexes.length <= 4).sort((x, y) => distance(x.b, HOME) - distance(y.b, HOME))[0]!;
   go({ type: 'build', kind: 'wheel', hex: pair.a }, { type: 'build', kind: 'vat', hex: pair.b });
-  go({ type: 'aqueduct', from: pair.a, to: pair.b, hexes: w.trackWay(state, [pair.a, pair.b])! });
+  go({ type: 'aqueduct', from: pair.a, to: pair.b, ...w.trackWay(state, [pair.a, pair.b])! });
   make('brick', 10);
   go({ type: 'build', kind: 'nursery', hex: site('nursery', of('vat').hex)[0]! });
   room();
