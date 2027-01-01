@@ -1,12 +1,9 @@
 import { UNIT } from './resources.ts';
 import type { SimState, Structure } from './state.ts';
-import { STRUCTURES, structureDef } from './structures.ts';
+import { structureDef } from './structures.ts';
 import { techDef, type TechId } from './techs.ts';
 
 const isStudio = ({ kind }: Structure): boolean => structureDef(kind).opensResearch === true;
-
-/** Components that one Studio uses per second at full speed, in milli-units. */
-const STUDIO_RATE = STRUCTURES.map((s) => structureDef(s.id)).find((s) => s.opensResearch)!.recipe!.consumes.metal!;
 
 /** Research takes a Research Studio that stands. What is known stays known without one (D53). */
 export const canResearch = (state: SimState): boolean => state.structures.some(isStudio);
@@ -15,17 +12,16 @@ export const canResearch = (state: SimState): boolean => state.structures.some(i
 export const researchProgress = ({ research }: SimState, tech: TechId) =>
   ({ used: research.progress[tech] ?? 0, total: (techDef(tech).components ?? 0) * UNIT });
 
-/** How long a Studio may work this tick, in milliseconds: not at all without a technology, and not longer than it needs. */
-export function studioTime(state: SimState, dt: number): number {
-  const { active } = state.research;
-  if (!active) return 0;
-  const { used, total } = researchProgress(state, active);
-  return Math.min(dt, Math.ceil((total - used) / STUDIO_RATE));
-}
+/**
+ * How long a Studio may work this tick, in milliseconds: not at all without a technology. The last tick
+ * is a whole one too, and `advanceResearch` gives back what was too much. Less than a whole tick would
+ * round down to nothing in a power shortage, so the research would never end (D67).
+ */
+export const studioTime = ({ research }: SimState, dt: number): number => (research.active ? dt : 0);
 
 /**
  * Counts what the Studios used up in this tick, and unlocks the technology once it has all it needs.
- * With several Studios the last tick can use more than that, so the rest goes back into them.
+ * The last tick can use more than that, so the rest goes back into them.
  */
 export function advanceResearch(state: SimState, produced: readonly Structure[]): SimState {
   const { active, progress } = state.research;

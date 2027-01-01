@@ -2,7 +2,7 @@ import {
   applyCommand, createInitialState, newStructure, openJobs, tick, type Axial, type Command, type SimState, type StructureKind,
 } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { inFrom, outTo } from '../../../packages/sim/test/helpers.ts';
+import { inFrom, outTo, takesAt } from '../../../packages/sim/test/helpers.ts';
 import { describePanel, NO_FOCUS, shownState, tapMode, type Mode } from '../src/panel.ts';
 import { describeRoute, dragRoute, routeOrder, startRoute, type Route } from '../src/route.ts';
 
@@ -17,8 +17,8 @@ function field(...list: [StructureKind, number, number][]): SimState {
     ...start, nextId: list.length + 1,
     map: { ...start.map, chunks: start.map.chunks.map((c) => ({ ...c, ...all })) },
     structures: list.map(([kind, q, r], i) => ({
-      // Grinders take in from the south-east to the north, and Extractors give out to the north-west.
-      ...newStructure(i + 1, kind, hex(q, r), {}), facing: kind === 'smelter' ? inFrom(0) : kind === 'extractor' ? outTo(3) : 0,
+      // Grinders take in from the south-east to the north, Extractors give out to the north-west, and Waste Processors take in from the south-east.
+      ...newStructure(i + 1, kind, hex(q, r), {}), facing: kind === 'smelter' ? inFrom(0) : kind === 'extractor' ? outTo(3) : kind === 'processor' ? takesAt(0) : 0,
     })),
   };
 }

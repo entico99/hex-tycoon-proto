@@ -40,7 +40,6 @@ test('own land offers every structure, with its price and time, or what is missi
     { label: 'Recycler', enabled: false },
     { label: 'Wetland', enabled: false },
     { label: 'Research Studio', enabled: false, detail: 'Costs 10 Components. Missing: 10 Components' },
-    { label: 'Basalt Extractor', enabled: false, detail: 'Research Basalt Extractor first' },
     { label: 'Crystal Focus', enabled: false, detail: 'Research Crystal Harness first' },
     { label: 'Junction', enabled: false, detail: 'Research Logistic Channel first' },
     { label: 'Corridor piece', enabled: true, detail: '0.2 s' },
@@ -1012,10 +1011,10 @@ test('research has a panel of its own, needs a Studio, and shows how far it is (
   const lines = (s: SimState, focus: Focus = open) => describePanel(s, focus).view!.lines;
   const offers = (s: SimState, focus: Focus = open) =>
     describePanel(s, focus).view!.actions.filter((a) => /^(Research|Pause) /.test(a.label)).map((a) => [a.label, a.enabled]);
-  const [channel, waste, basalt, crystal] = ['Research Logistic Channel: 40 Components', 'Research Waste Relief: 60 Components', 'Research Basalt Extractor: 80 Components', 'Research Crystal Harness: 100 Components'];
+  const [channel, waste, basalt, crystal] = ['Research Logistic Channel: 40 Components', 'Research Waste Relief: 60 Components', 'Research Basalt Digging: 80 Components', 'Research Crystal Harness: 100 Components'];
   expect(offers(before)).toEqual([[channel, false], [waste, false], [basalt, false], [crystal, false]]);
   expect(lines(before)).toEqual(['Research opens once a Research Studio stands. It uses up Components from a corridor, and needs power.']);
-  expect(describePanel(before, open).view!.actions[0]!.detail).toBe('Unlocks the Junction, which joins and splits corridors. Corridors can be upgraded to Belt, then to Trunk. Build a Research Studio first');
+  expect(describePanel(before, open).view!.actions[0]!.detail).toBe('Unlocks the Junction, which joins 2 corridors into 1 or splits 1 into 2. Corridors can be upgraded to Belt, then to Trunk. Build a Research Studio first');
 
   const state: SimState = {
     ...before, nextId: 5,

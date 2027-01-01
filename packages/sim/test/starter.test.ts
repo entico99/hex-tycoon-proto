@@ -4,7 +4,7 @@ import {
   structureById, structureDef, terrainAt, UNIT,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, StructureKind } from '../src/index.ts';
-import { banked, base, link, lit, play, run, settle, units, via, opened, seamed, inFrom, outTo } from './helpers.ts';
+import { banked, base, link, lit, play, run, settle, units, via, opened, seamed, inFrom, outTo, takesAt } from './helpers.ts';
 
 // The starter base and what it draws (D40)
 
@@ -30,7 +30,7 @@ const funded = (seed: number): SimState => {
 const starter = (seed: number): SimState => {
   const s = play(
     seamed(funded(seed), FIELD_3),
-    build('focus', FIELD_3), build('extractor', FIELD_1, outTo(3)), build('smelter', HOME, inFrom(5)), build('extractor', FIELD_2, outTo(2)), build('processor', FREE), build('depot', OUTSIDE),
+    build('focus', FIELD_3), build('extractor', FIELD_1, outTo(3)), build('smelter', HOME, inFrom(5)), build('extractor', FIELD_2, outTo(2)), build('processor', FREE, takesAt(1)), build('depot', OUTSIDE),
   );
   const site = (hex: Axial) => s.jobs.flatMap((j) => (j.type === 'build' && equals(j.hex, hex) ? [j.id] : []))[0]!;
   // The depot stands outside the ring, 2 hexes from the Grinder, so one piece joins them (D42).
@@ -97,7 +97,7 @@ test('the first loop fits around the first vent, in reach of its clamp, with no 
     }
     let s: SimState = { ...fresh, bots: [{ ...fresh.bots[0]!, cargo: { scrap: 180 * UNIT } }], structures: [newStructure(500, 'hub', { q: 1, r: -3 }, { metal: 30 })], nextId: 501 };
     for (const [kind, hex, facing] of [
-      ['clamp', VENT], ['smelter', HOME, inFrom(5)], ['extractor', FIELD_1, outTo(3)], ['extractor', FIELD_2, outTo(2)], ['processor', FREE], ['yard', WEST], ['depot', { q: -2, r: 0 }],
+      ['clamp', VENT], ['smelter', HOME, inFrom(5)], ['extractor', FIELD_1, outTo(3)], ['extractor', FIELD_2, outTo(2)], ['processor', FREE, takesAt(1)], ['yard', WEST], ['depot', { q: -2, r: 0 }],
     ] as [StructureKind, Axial, number?][]) s = settle(play(s, build(kind, hex, facing ?? 0)), seed);
     s = play(s, { type: 'link', from: at(s, WEST).id, to: at(s, { q: -2, r: 0 }).id });
     s = run(s, 60 * SECOND, seed);
@@ -111,6 +111,39 @@ test('the first loop fits around the first vent, in reach of its clamp, with no 
     expect(land.filter((h) => !buildingAt(s, h)).length).toBeGreaterThanOrEqual(5);
   }
 }, 20_000); // a minute of play in 100 regions
+
+test('from a new game to the first Junction, with one way into each Waste Processor (D67)', () => {
+  const VENT = { q: 0, r: -1 };
+  const STUDIO = { q: -1, r: -1 };
+  for (const seed of [0, 7, 42]) {
+    let s = createInitialState(seed);
+    const gather = (times: number) => {
+      const field = hexesOf(s.map).find((h) => isClaimed(s.map, h) && terrainAt(s.map, h)!.byHand && !buildingAt(s, h) && !equals(h, FIELD_1) && !equals(h, FIELD_2)) ?? FIELD_2;
+      for (let i = 0; i < times; i++) s = settle(play(s, { type: 'gather', hex: field }), seed);
+    };
+    // Every good in it was gathered by hand or made here.
+    for (const [kind, hex, facing, trips] of [
+      ['clamp', VENT, 0, 2], ['smelter', HOME, inFrom(5), 2], ['extractor', FIELD_1, outTo(3), 1], ['yard', WEST, 0, 1],
+    ] as [StructureKind, Axial, number, number][]) {
+      gather(trips);
+      s = settle(play(s, build(kind, hex, facing)), seed);
+    }
+    const until = (is: () => boolean) => {
+      for (let i = 0; i < 6000 && !is(); i++) s = run(s, 1, seed);
+      expect(is(), `seed ${seed}`).toBe(true);
+    };
+    const saved = (n: number) => until(() => units(s, at(s, WEST).id, 'metal') >= n);
+    saved(5);
+    s = settle(play(s, build('processor', FREE, takesAt(1))), seed);
+    saved(10);
+    s = settle(play(s, build('studio', STUDIO)), seed);
+    s = play(s, { type: 'link', from: at(s, WEST).id, to: at(s, STUDIO).id }, { type: 'research', tech: 'logistic-channel' });
+    until(() => s.techs.includes('logistic-channel'));
+    expect(at(s, HOME).venting).toBe(false);
+    // Ten minutes at most, all by one Grinder and one vent.
+    expect(s.elapsedMs).toBeLessThan(10 * 60_000);
+  }
+});
 
 test('the starter loop runs on one Focus, and a second one gives it full power', () => {
   const built = settle(starter(1));

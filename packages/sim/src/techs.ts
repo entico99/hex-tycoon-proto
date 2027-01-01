@@ -16,9 +16,9 @@ interface TechDef {
  */
 export const TECHS = [
   { id: 'power-network', label: 'Power Network', taps: 1 },
-  { id: 'logistic-channel', label: 'Logistic Channel', components: 40, effect: 'Unlocks the Junction, which joins and splits corridors. Corridors can be upgraded to Belt, then to Trunk' },
+  { id: 'logistic-channel', label: 'Logistic Channel', components: 40, effect: 'Unlocks the Junction, which joins 2 corridors into 1 or splits 1 into 2. Corridors can be upgraded to Belt, then to Trunk' },
   { id: 'waste-relief', label: 'Waste Relief', components: 60, effect: 'Basic Waste Processors clear twice as much Waste, and every building loses its Waste 50% faster by itself' },
-  { id: 'basalt-extractor', label: 'Basalt Extractor', components: 80, effect: 'Unlocks a building that gets Scrap out of Basalt Rock' },
+  { id: 'basalt-extractor', label: 'Basalt Digging', components: 80, effect: 'Salvage Extractors can stand on Basalt Rock, too, and get Scrap out of it' },
   { id: 'crystal-harness', label: 'Crystal Harness', components: 100, effect: 'Unlocks the Crystal Focus, which draws power from a Crystal Seam' },
   { id: 'electricity', label: 'Electricity' },
   { id: 'improved-sensors', label: 'Improved Sensors' },

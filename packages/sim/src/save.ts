@@ -18,13 +18,13 @@ import { terrainByCode } from './terrain.ts';
 import { createInitialState, generateMap, inMap, ORIGIN, sourceAt } from './world.ts';
 
 export const SAVE_FORMAT = 'hex-tycoon-save';
-export const SAVE_VERSION = 27;
+export const SAVE_VERSION = 28;
 
 /**
- * Older regions have no sources of power (D58), so nothing in them could be powered any more. They still
- * load, for tests and tools, but `loadGame` refuses them. Marcin wants no migration of old games for now.
+ * Regions before version 24 have no sources of power (D58), and buildings before version 28 have sides
+ * where there are plain walls now (D67). Those games still load, for tests and tools, but `loadGame` refuses them. Marcin wants no migration of old games for now.
  */
-export const OLDEST_PLAYABLE = 24;
+export const OLDEST_PLAYABLE = 28;
 
 export interface SaveFile {
   readonly format: typeof SAVE_FORMAT;
@@ -545,6 +545,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   },
   // There are orders to walk somewhere (D65). Nothing in an older save changes.
   26: (save) => save,
+  // Walls lost their ports, and the Basalt Extractor is gone (D67). `loadGame` refuses games from before, so nothing is fitted.
+  27: (save) => save,
 };
 
 /** Fixed prices of version 2, in micro-units. Ids 1 and 2 came free with the region. */
@@ -596,8 +598,7 @@ export function serialize(state: SimState, seed: number): string {
   return JSON.stringify(save);
 }
 
-/** Parses, migrates and validates a save. Throws SaveError on anything unusable. */
-export function deserialize(json: string): SaveFile {
+function parse(json: string): Json {
   let raw: unknown;
   try {
     raw = JSON.parse(json);
@@ -607,6 +608,12 @@ export function deserialize(json: string): SaveFile {
   if (!isObject(raw) || raw['format'] !== SAVE_FORMAT) {
     throw new SaveError('This file is not a save from this game.');
   }
+  return raw;
+}
+
+/** Parses, migrates and validates a save. Throws SaveError on anything unusable. */
+export function deserialize(json: string): SaveFile {
+  const raw = parse(json);
   let save = migrate(raw);
   const { state, seed } = save;
   if (needsRegion(state)) {
@@ -640,12 +647,14 @@ export function deserialize(json: string): SaveFile {
   return { format, version: SAVE_VERSION, seed: world, state: loaded };
 }
 
-/** Loads a game to play on. Throws SaveError on anything unusable, and on a game from before heat vents. */
+/** Loads a game to play on. Throws SaveError on anything unusable, and on a game from before the sides of D67. */
 export function loadGame(json: string): SaveFile {
-  const save = deserialize(json);
-  const { version } = JSON.parse(json) as SaveFile;
-  if (version < OLDEST_PLAYABLE) throw new OutdatedError('That game is from before heat vents and cannot go on');
-  return save;
+  // The version comes first: such a game may hold buildings that are gone.
+  const { version } = parse(json);
+  if (isCount(version) && version < OLDEST_PLAYABLE) {
+    throw new OutdatedError('That game is from before the new sides of buildings and cannot go on');
+  }
+  return deserialize(json);
 }
 
 /** The last two arguments exist so tests can exercise migrations before one ships. */

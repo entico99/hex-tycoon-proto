@@ -4,7 +4,7 @@ import {
   serialize, STRUCTURES, structureById, structureDef, newStructure, techDef, tick, UNIT, workDef,
 } from '../src/index.ts';
 import type { Axial, Command, SimState, TechId } from '../src/index.ts';
-import { banked, base, link, lit, litBase, opened, play, reasonFor, researched, run, settle, turned, units } from './helpers.ts';
+import { banked, base, link, facing, lit, litBase, opened, outTo, play, reasonFor, researched, run, settle, turned, units } from './helpers.ts';
 
 // The pace of the slice (D51) and the Research Studio (D53, D54)
 
@@ -139,10 +139,11 @@ test('moving or removing the Studio keeps what is known and what was used', () =
 
 test('every unlock stands alone, and taps never bring one', () => {
   expect(RESEARCH.map((t) => techDef(t).components)).toEqual([40, 60, 80, 100]);
+  const grounds = STRUCTURES.flatMap((s) => Object.values(structureDef(s.id).terrainTech ?? {}));
   for (const tech of RESEARCH) {
     expect(run(play(lab(), research(tech)), 2 * MINUTE).techs).toEqual([tech]);
     expect(techDef(tech).taps).toBeUndefined();
-    const opens = [...STRUCTURES.map((s) => structureDef(s.id)), ...CORRIDOR_TIERS, ...IMPROVEMENTS].some((x) => x.tech === tech);
+    const opens = [...STRUCTURES.map((s) => structureDef(s.id)), ...CORRIDOR_TIERS, ...IMPROVEMENTS].some((x) => x.tech === tech) || grounds.includes(tech);
     expect(opens, tech).toBe(true);
   }
 });
@@ -235,25 +236,24 @@ const rockAt = (s: SimState, { q, r }: Axial): SimState => ({
   },
 });
 
-test('a Basalt Extractor needs its technology and Basalt Rock, and then works like any other Extractor', () => {
+test('an Extractor stands on Basalt Rock once that is researched, and works there like anywhere else (D67)', () => {
   const ROCK = { q: 1, r: 0 };
-  const s = rockAt(lit(base(['yard', { q: 0, r: -1 }, { metal: 40 }], ['smelter', HOME], ['yard', { q: 0, r: 1 }])), ROCK);
-  const order = (hex: Axial, staged = false): Command => ({ type: 'build', kind: 'basalt', hex, staged });
-  for (const staged of [false, true]) expect(reasonFor(s, order(ROCK, staged))).toBe('Research Basalt Extractor first');
+  const s = rockAt(lit(base(['yard', { q: 0, r: -1 }, { scrap: 40 }], ['smelter', HOME], ['yard', { q: 0, r: 1 }])), ROCK);
+  const order = (hex: Axial, staged = false): Command => ({ type: 'build', kind: 'extractor', hex, facing: outTo(3), staged });
+  for (const staged of [false, true]) expect(reasonFor(s, order(ROCK, staged))).toBe('Research Basalt Digging first');
   const open = researched(s, 'basalt-extractor');
-  expect(reasonFor(open, order({ q: -1, r: 0 }))).toMatch(/^Cannot stand on (Ash Flat|Scrap Field)$/);
-  expect(reasonFor(open, { type: 'build', kind: 'extractor', hex: ROCK })).toBe('Cannot stand on Basalt Rock');
+  expect(reasonFor(open, order({ q: -1, r: 0 }))).toBe('Cannot stand on Ash Flat');
   const built = settle(play(open, order(ROCK)));
   const { id, status } = buildingAt(built, ROCK)!;
   expect(status).toBe('running');
-  expect(units(built, 1, 'metal')).toBe(25);
+  expect(units(built, 1, 'scrap')).toBe(20);
 
   // Straight into a Grinder, which takes no notice of where its Scrap is from.
-  const fed = run(play(built, { type: 'link', from: id, to: 2 }), 300);
+  const fed = run(play(built, { type: 'link', from: id, to: 2 }), 200);
   expect(structureById(fed, 2)!.speed).toBeGreaterThan(0);
   expect(units(fed, 2, 'metal')).toBeGreaterThan(5);
   expect(reasonFor(fed, { type: 'link', from: id, to: 3 })).toMatch(/one/i);
-  const stored = run(play(built, { type: 'link', from: id, to: 3 }), 300);
+  const stored = run(play(facing(built, id, outTo(4)), { type: 'link', from: id, to: 3 }), 300);
   expect(structureById(stored, 3)!.stores).toBe('scrap');
   expect(units(stored, 3, 'scrap')).toBeGreaterThan(30);
 
@@ -313,4 +313,13 @@ test('the cheapest land stays cheap, so five claims come quickly in every region
     // About two minutes of a single Extractor and depot.
     expect((before - s.expansion.bankedEu) / UNIT, `seed ${seed}`).toBeLessThanOrEqual(350);
   }
+});
+
+test('research also ends in a power shortage, however little is left of it (D67)', () => {
+  // A Focus of 2.0 for two Extractors, a Grinder and the Studio.
+  const s = play(litBase(['studio', HOME, { metal: 20 }], ['extractor', { q: 1, r: 0 }], ['extractor', { q: 0, r: 1 }], ['smelter', { q: 1, r: -1 }, { scrap: 20 }]), research('logistic-channel'));
+  const last = { ...s, research: { ...s.research, progress: { 'logistic-channel': 40 * UNIT - 1 } } };
+  const done = run(last, 2);
+  expect(done.techs).toContain('logistic-channel');
+  expect(units(done, 1, 'metal')).toBeCloseTo(20, 4);
 });

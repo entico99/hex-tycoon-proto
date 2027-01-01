@@ -4,7 +4,7 @@ import {
   structureDef, UNIT,
 } from '../src/index.ts';
 import type { SimState } from '../src/index.ts';
-import { banked, base, link, lit, networked, ownAll, play, reasonFor, researched, run, settle, units, seamed, withSource } from './helpers.ts';
+import { banked, base, facing, link, lit, networked, ownAll, play, reasonFor, researched, run, settle, units, seamed, withSource } from './helpers.ts';
 
 /** Away from the start. */
 const HOME = { q: 8, r: 2 };
@@ -225,7 +225,7 @@ test('building never needs power: everything but a tap can be ordered where none
   const chunks = s.map.chunks.map((c) => ({ ...c, terrain: 's'.repeat(64), deposits: '.'.repeat(64), seen: '1'.repeat(64) }));
   const dry = { ...s, map: { ...s.map, chunks } };
   for (const { id } of STRUCTURES) {
-    if (id === 'pump' || id === 'basalt' || structureDef(id).taps) continue; // those need Water beside them, Basalt Rock, or a source
+    if (id === 'pump' || structureDef(id).taps) continue; // those need Water beside them, or a source
     play(dry, { type: 'build', kind: id, hex: HOME });
   }
   const dark = settle(play(dry, { type: 'build', kind: 'extractor', hex: HOME }));
@@ -295,7 +295,7 @@ test('waste, water and power stay out of depots and yards', () => {
     expect(reasonFor(s, { type: 'link', from, to: 5 })).toBe('Storage Yard takes nothing from here');
   }
   // What a recycler makes is ordinary scrap.
-  expect(play(s, { type: 'link', from: 1, to: 4 }).corridors[0]).toMatchObject({ channel: 'solids' });
+  expect(play(facing(s, 1, 5), { type: 'link', from: 1, to: 4 }).corridors[0]).toMatchObject({ channel: 'solids' });
 });
 
 test('any two buildings share at most one channel, except at a hub or a Junction, where the link says which', () => {

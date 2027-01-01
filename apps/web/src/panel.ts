@@ -830,12 +830,12 @@ function describeRecipe({ techs }: SimState, structure: Structure): string[] {
 
 /** How many Grinders one building that only clears waste keeps up with, and how busy it is (D60). */
 function describeShare({ techs, corridors }: SimState, { id, kind }: Structure): string[] {
-  const { recipe, sides } = workDef(kind, techs);
+  const { recipe } = workDef(kind, techs);
   const [clears, made] = [recipe?.consumes.slag, structureDef('smelter').recipe!.produces.slag!];
-  if (!clears || sides) return [];
+  if (!clears || entries(recipe!.produces).length > 0) return [];
   const flows = corridors.filter((c) => c.to === id).map((c) => c.flow);
   return [
-    `Keeps up with ${Math.floor(clears / made)} Grinders. Each can have a corridor here, on any side.`,
+    `Keeps up with ${Math.floor(clears / made)} Grinders. It has one way in, so join their corridors with Junctions first.`,
     `Coming in: ${rate(flows.reduce((sum, f) => sum + f, 0))} of ${rate(clears)} Waste per s, from ${count(flows.length, 'corridor')}.`,
   ];
 }
@@ -908,7 +908,7 @@ function describeJunction(state: SimState, { id, stock }: Structure): string[] {
   const [ins, outs] = [state.corridors.filter((c) => c.to === id), state.corridors.filter((c) => c.from === id)];
   const flow = (list: readonly Corridor[]) => `${rate(list.reduce((sum, c) => sum + c.flow, 0))} per s`;
   return [
-    'Joins corridors and splits them. What comes in is shared out evenly, and what one corridor cannot take goes to the others.',
+    'Joins 2 corridors into 1, or splits 1 into 2 evenly. What one of the two cannot take goes to the other.',
     cargo ? `Carries: ${cargoLabel(cargo)}. In: ${count(ins.length, 'corridor')}, ${flow(ins)}. Out: ${count(outs.length, 'corridor')}, ${flow(outs)}.`
       : 'Carries nothing yet. Its first corridor decides what it carries.',
     ...(ins.length > 0 && outs.length === 0 ? ['⚠ Nothing leads on from here. Drag a corridor from it to a building.'] : []),

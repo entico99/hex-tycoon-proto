@@ -145,16 +145,17 @@ function joinNeighbors(state: SimState, id: number, staged: boolean): Pick<Conne
 
 /**
  * The rotation in which a new building gets the most corridors by itself. Of several, one that gives
- * to a building that uses the goods comes before one that gives to storage. With a single way out,
+ * to a building that uses the goods comes before one that gives to storage. With a single way in or out,
  * one toward land where a corridor can go on comes next. Then the first.
  */
 export function bestRotation(state: SimState, build: BuildOrder): number {
   const worths = DIRECTIONS.map((_, facing) => {
     const { links, lines } = autoConnect(state, { ...build, facing });
     const worth = 4 * (links.length + lines.length);
-    if (!structureDef(build.kind).singleOut) return worth;
-    const toUsers = links.some(({ neighbor }) => !isStorage(siteById(state, neighbor, openJobs(state))!.kind));
-    const next = add(build.hex, DIRECTIONS[fixedSides({ kind: build.kind, facing, forced: [] }).indexOf('out')] ?? { q: 0, r: 0 });
+    const { singleOut, sides = [] } = structureDef(build.kind);
+    if (sides.filter((s) => s !== 'none').length !== 1) return worth;
+    const toUsers = singleOut && links.some(({ neighbor }) => !isStorage(siteById(state, neighbor, openJobs(state))!.kind));
+    const next = add(build.hex, DIRECTIONS[fixedSides({ kind: build.kind, facing, forced: [] }).findIndex((s) => s !== 'none')] ?? { q: 0, r: 0 });
     const isOpen = isClaimed(state.map, next) && !terrainAt(state.map, next)?.noCorridor && !state.structures.some((s) => equals(s.hex, next));
     return worth + (toUsers ? 2 : 0) + (isOpen ? 1 : 0);
   });

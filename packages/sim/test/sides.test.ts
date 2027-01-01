@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import {
-  applyCommand, autoConnect, captureBlueprint, deserialize, serialize, bestRotation, buildingAt, DIRECTIONS, fixedSides, funds, portsOf, portViews, reconnect, sharedSide, structureById, UNIT, wrongEnd,
+  applyCommand, autoConnect, captureBlueprint, deserialize, serialize, bestRotation, buildingAt, DIRECTIONS, fixedSides, funds, portsOf, portViews, reconnect, sharedSide, sideToward, structureById, UNIT, wrongEnd,
 } from '../src/index.ts';
 import type { Axial, Command, PortWay, SimState, StructureKind } from '../src/index.ts';
-import { aimed, base, inFrom, link, lit, ownAll, play, reasonFor, run, SEED, settle, turned, units, via, outTo } from './helpers.ts';
+import { aimed, base, facing, takesAt, inFrom, link, lit, ownAll, play, reasonFor, run, SEED, settle, turned, units, via, outTo } from './helpers.ts';
 
 const HOME = { q: 0, r: 0 };
 const [EAST, NORTH_EAST, NORTH_WEST, WEST, SOUTH_WEST, SOUTH_EAST] = DIRECTIONS as [Axial, Axial, Axial, Axial, Axial, Axial];
@@ -178,21 +178,20 @@ test('a corridor that leans on the side next to it leaves the sides of others al
   expect(byCorridor.get(s.corridors[2]!.id)).toBe(1);
 });
 
-test('six Grinders reach one Waste Processor, each over a side of its own', () => {
-  // Three stand beside it, and three more send their Waste over a piece on the sides between them.
-  const beside = [0, 2, 4];
-  const spots = [...beside.map((i) => DIRECTIONS[i]!), ...[1, 3, 5].map((i) => ({ q: DIRECTIONS[i]!.q * 2, r: DIRECTIONS[i]!.r * 2 }))];
-  let s = ownAll(base(['processor', HOME], ...spots.map((hex): ['smelter', Axial] => ['smelter', hex])));
-  spots.forEach((_, n) => {
-    const id = n + 2;
-    const way = n < 3 ? { type: 'link', from: id, to: 1, channel: 'waste' } as const : via(id, [DIRECTIONS[[1, 3, 5][n - 3]!]!], HOME, 'waste');
-    const facing = [0, 1, 2, 3, 4, 5].find((f) => applyCommand(turned(s, id, f), way).ok)!;
-    s = settle(play(turned(s, id, facing), way));
-  });
-  expect(s.corridors).toHaveLength(6);
-  expect(new Set(portsOf(s, 1).byCorridor.values()).size).toBe(6);
-  s = { ...s, structures: s.structures.map((x) => (x.kind === 'smelter' ? { ...x, stock: { ...x.stock, slag: 5 * UNIT } } : x)) };
-  expect(run(s, 5).corridors.every((c) => c.flow > 0)).toBe(true);
+test('a Waste Processor takes one corridor, on its one side, until it is turned (D67)', () => {
+  const s = turned(turned(ownAll(base(['processor', HOME], ['smelter', DIRECTIONS[2]!, { slag: 5 }], ['smelter', DIRECTIONS[0]!, { slag: 5 }])), 2, 1), 3, 5);
+  const first = settle(play(s, { type: 'link', from: 2, to: 1 }));
+  expect(run(first, 5).corridors[0]!.flow).toBeGreaterThan(0);
+  expect(reasonFor(first, { type: 'link', from: 3, to: 1 })).toBe('Basic Waste Processor (0,0) has no port on its South-east side. Rotate it first');
+});
+
+test('a Recycler takes in on two sides across from each other, and gives out on one (D67)', () => {
+  expect(fixedSides({ kind: 'recycler', facing: 0, forced: [] })).toEqual(['out', 'none', 'in', 'none', 'none', 'in']);
+  for (let facing = 0; facing < 6; facing++) {
+    const sides = fixedSides({ kind: 'recycler', facing, forced: [] });
+    const ins = sides.flatMap((way, i) => (way === 'in' ? [i] : []));
+    expect(ins[1]! - ins[0]!).toBe(3);
+  }
 });
 
 // Sides that the player forces (D35)
@@ -264,10 +263,10 @@ const place = (kind: StructureKind, hex: Axial, inSide = 0, connect = true) =>
 const connections = (s: SimState, kind: StructureKind, hex: Axial, inSide = 0) =>
   autoConnect(s, { type: 'build', kind, hex, facing: inFrom(inSide) });
 /** Six buildings around HOME. */
-const crowd = () => aimed(base(
+const crowd = () => aimed(facing(base(
   ['yard', EAST, { scrap: 100 }], ['yard', NORTH_EAST, { metal: 20 }], ['hub', NORTH_WEST],
   ['extractor', WEST], ['processor', SOUTH_WEST], ['depot', SOUTH_EAST],
-), 4, HOME);
+), 5, takesAt(sideToward(SOUTH_WEST, HOME))), 4, HOME);
 
 test('all six rotations of a Grinder: the order is exactly the preview, and only the Grinder costs something', () => {
   for (let facing = 0; facing < 6; facing++) {
@@ -308,7 +307,7 @@ test('waste never goes into storage by itself, but to buildings that clear it', 
   }
   const dirty = (slag: number) => base(['yard', EAST, { scrap: 9 }], ['hub', NORTH_WEST, { slag }]);
   expect(connections(dirty(0), 'processor', HOME).skipped).toContainEqual({ neighbor: 2, reason: 'Holds no Waste' });
-  expect(connections(dirty(5), 'processor', HOME).links).toHaveLength(1);
+  expect(autoConnect(dirty(5), { type: 'build', kind: 'processor', hex: HOME, facing: takesAt(sideToward(HOME, NORTH_WEST)) }).links).toHaveLength(1);
 });
 
 test('storage is never linked to storage by itself, though the player can', () => {

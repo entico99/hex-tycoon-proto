@@ -45,6 +45,8 @@ export interface StructureDef {
   readonly tech?: TechId;
   /** Terrain it can stand on. Left out means any but water. */
   readonly terrain?: readonly TerrainId[];
+  /** What has to be researched before it can stand on some of that terrain (D67). */
+  readonly terrainTech?: Partial<Readonly<Record<TerrainId, TechId>>>;
   /** Terrain that has to be on a hex beside it, where the player has seen it. */
   readonly beside?: TerrainId;
   readonly slots: readonly Slot[];
@@ -78,8 +80,11 @@ export interface StructureDef {
    * A hub (D32): all its goods share this many slots, one stack each. It moves only while it is empty.
    */
   readonly storageSlots?: number;
-  /** A Junction: goods only pass through it, so corridors can join and split there. It goes on top of a laid piece (D63). */
-  readonly relay?: boolean;
+  /**
+   * A Junction: goods only pass through it, so corridors can join and split there. It goes on top of a
+   * laid piece (D63). It joins up to `branches` corridors into one, or splits one into as many (D67).
+   */
+  readonly relay?: { readonly branches: number };
   /** Whatever arrives becomes EU in the same tick (D22). It never holds goods. */
   readonly convertsToEu?: boolean;
   /** A Studio: it uses up Components for the technology that the player picked, and only for that (D54). */
@@ -99,12 +104,14 @@ export const YARD_SLOTS = 4;
 
 const yardRoom = (good: ResourceId) => YARD_SLOTS * RESOURCES.find((r) => r.id === good)!.stack;
 
-/** Goods come in on one half and go out on the other. */
-const HALVES = ['in', 'in', 'in', 'out', 'out', 'out'] as const;
 /** In at the top and the two walls beside it, out at the bottom and the two beside that, as in its picture (D62). */
 const TOP_TO_BOTTOM = ['out', 'in', 'in', 'in', 'out', 'out'] as const;
 /** One way out, at the bottom (D62). */
 const BOTTOM_OUT = ['none', 'none', 'none', 'none', 'none', 'out'] as const;
+/** One way in, at the top (D67). */
+const TOP_IN = ['none', 'none', 'in', 'none', 'none', 'none'] as const;
+/** In at the top and at the bottom across from it, and one way out beside the bottom (D67). */
+const TOP_AND_BOTTOM_IN = ['out', 'none', 'in', 'none', 'none', 'in'] as const;
 
 /**
  * All numbers are placeholders for balancing. Scrap only pays for what leads up to the Grinder.
@@ -116,7 +123,8 @@ export const STRUCTURES = [
     label: 'Salvage Extractor',
     cost: { scrap: 20 }, // one trip of gathering by hand, so a base can always start again (D46)
     buildTicks: 20,
-    terrain: ['scrap'],
+    terrain: ['scrap', 'rock'], // on rock it gives the same Scrap (D53, D67)
+    terrainTech: { rock: 'basalt-extractor' },
     slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { scrap: 2000 } },
     power: { uses: 1000 },
@@ -171,8 +179,8 @@ export const STRUCTURES = [
     storageSlots: HUB_SLOTS,
   },
   {
-    // One clears what 3 Grinders make, so it is worth a corridor from each (D60). Without it, or without
-    // power, waste still clears by absorption (D11).
+    // One clears what 3 Grinders make (D60), but has a single way in, so their waste has to be joined
+    // first (D67). Without it, or without power, waste still clears by absorption (D11).
     id: 'processor',
     label: 'Basic Waste Processor',
     cost: { metal: 5 },
@@ -184,6 +192,7 @@ export const STRUCTURES = [
       },
     ],
     recipe: { consumes: { slag: 1500 }, produces: {} },
+    sides: TOP_IN,
     power: { uses: 500 },
   },
   {
@@ -227,6 +236,8 @@ export const STRUCTURES = [
     beside: 'water',
     slots: [{ resource: 'water', capacity: 20, accepts: false, offers: true }],
     recipe: { consumes: {}, produces: { water: 2000 } },
+    sides: BOTTOM_OUT,
+    singleOut: true,
     power: { uses: 1000 },
   },
   {
@@ -244,7 +255,7 @@ export const STRUCTURES = [
       { resource: 'scrap', capacity: 20, accepts: false, offers: true },
     ],
     recipe: { consumes: { slag: 500, water: 1000 }, produces: { scrap: 250 } },
-    sides: HALVES,
+    sides: TOP_AND_BOTTOM_IN,
     power: { uses: 1000 },
     pickup: 'buffer',
   },
@@ -270,20 +281,6 @@ export const STRUCTURES = [
     opensResearch: true,
   },
   {
-    // Gives the same Scrap as a Salvage Extractor, so nothing further down the line has to know it (D53).
-    id: 'basalt',
-    label: 'Basalt Extractor',
-    cost: { metal: 15 },
-    buildTicks: 30,
-    tech: 'basalt-extractor',
-    terrain: ['rock'],
-    slots: [{ resource: 'scrap', capacity: 20, accepts: false, offers: true }],
-    recipe: { consumes: {}, produces: { scrap: 2000 } },
-    power: { uses: 1500 },
-    singleOut: true,
-    pickup: 'buffer',
-  },
-  {
     // The tap of a crystal seam: no fuel, no waste and no corridors (D30, D58).
     id: 'focus',
     label: 'Crystal Focus',
@@ -306,7 +303,7 @@ export const STRUCTURES = [
     slots: RESOURCES.map(({ id, channel }) => ({
       resource: id, capacity: JUNCTION_ROOM, accepts: true, offers: true, blocksRemoval: channel === 'waste',
     })),
-    relay: true,
+    relay: { branches: 2 },
   },
 ] as const satisfies readonly StructureDef[];
 

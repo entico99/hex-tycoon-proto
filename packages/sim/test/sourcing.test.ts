@@ -38,7 +38,6 @@ test('storage and machines that make goods for building have a role, and nothing
   const roles = STRUCTURES.map(({ id }) => [id, structureDef(id).pickup]).filter(([, role]) => role);
   expect(roles).toEqual([
     ['extractor', 'buffer'], ['smelter', 'buffer'], ['yard', 'storage'], ['hub', 'storage'], ['recycler', 'buffer'],
-    ['basalt', 'buffer'],
   ]);
   expect([PICKUP_ROLES, PICKUP_MODES]).toEqual([['storage', 'buffer'], ['allow', 'block']]);
 });

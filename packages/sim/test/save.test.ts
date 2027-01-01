@@ -14,6 +14,7 @@ import {
   lineProblem,
   linesOf,
   loadGame,
+  OutdatedError,
   migrate,
   newStructure,
   NO_DEPOSIT,
@@ -600,7 +601,7 @@ test('a version 24 save: no pair counts as unlinked yet (D61)', () => {
   const save = JSON.parse(serialize(opened(7), 7));
   const { unlinked, ...state } = save.state;
   expect(unlinked).toEqual([]);
-  expect(loadGame(JSON.stringify({ ...save, version: 24, state })).state).toEqual(save.state);
+  expect(deserialize(JSON.stringify({ ...save, version: 24, state })).state).toEqual(save.state);
   const broken = JSON.stringify({ ...save, state: { ...state, unlinked: [[1, 99]] } });
   expect(() => deserialize(broken)).toThrow(SaveError);
 });
@@ -613,7 +614,7 @@ test('a version 24 save: every Grinder keeps the ways of its sides, and every Ex
   const { unlinked: _, ...state } = save.state;
   // Before, the first side of an unturned Grinder was IN, and an Extractor had no way to stand.
   const old = { ...state, structures: state.structures.map((x: OldState) => ({ ...x, facing: x.kind === 'smelter' ? (x.facing + 1) % 6 : 0 })) };
-  expect(loadGame(JSON.stringify({ ...save, version: 24, state: old })).state).toEqual(s);
+  expect(deserialize(JSON.stringify({ ...save, version: 24, state: old })).state).toEqual(s);
 });
 
 test('a version 21 save: what was bought stays known, EU and all, and the Studio starts to need Components', () => {
@@ -630,10 +631,15 @@ test('a version 21 save: what was bought stays known, EU and all, and the Studio
   expect(run(picked, 1).structures.find((x) => x.id === studio.id)!.status).toBe('short-input');
 });
 
-test('a game from before heat vents still loads, but cannot be played on (D58)', () => {
-  expect(OLDEST_PLAYABLE).toBe(24);
-  expect(() => loadGame(fixture(22).json)).toThrow('before heat vents');
+test('a game from before the new sides of buildings still loads, but cannot be played on (D67)', () => {
+  expect(OLDEST_PLAYABLE).toBe(28);
+  expect(() => loadGame(fixture(22).json)).toThrow('before the new sides of buildings');
   const now = serialize(createInitialState(7), 7);
+  // Also one with a building that is gone.
+  const gone = JSON.parse(serialize(opened(7), 7));
+  gone.version = 27;
+  gone.state.structures[0].kind = 'basalt';
+  expect(() => loadGame(JSON.stringify(gone))).toThrow(OutdatedError);
   expect(loadGame(now)).toEqual(deserialize(now));
 });
 

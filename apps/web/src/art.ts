@@ -53,7 +53,6 @@ export const ART: ArtManifest = {
   buildings: {
     // A state gets a picture of its own like this: { tiers: [{ base, states: { no_power: { src: vector('extractor-no-power'), size: VECTOR_SIZE } } }] }
     extractor: EXTRACTOR,
-    basalt: EXTRACTOR,
     smelter: running('grinder', 6, 1, [74.3, 92.5, 101.4, 65]),
     clamp: {
       tiers: [{
@@ -79,7 +78,7 @@ export const ART: ArtManifest = {
 };
 
 /** Buildings whose files have another name than their id. */
-const THUMB_NAMES: Readonly<Partial<Record<StructureKind, string>>> = { smelter: 'grinder', basalt: 'extractor' };
+const THUMB_NAMES: Readonly<Partial<Record<StructureKind, string>>> = { smelter: 'grinder' };
 
 /** Small square pictures for buttons and slots. */
 export const THUMBS: {

@@ -226,6 +226,20 @@ export function junctionCargo(state: SimState, id: number, others: readonly Job[
   return site && cargoOf(site, linksOf(state, others));
 }
 
+/**
+ * Why a Junction takes no further corridor in or out (D67). It joins several into one, or splits one
+ * into several, but never both.
+ */
+function relayFull(site: Sited, way: PortWay, links: readonly Ends[]): string | undefined {
+  const { relay } = structureDef(site.kind);
+  if (!relay) return undefined;
+  const count = { in: links.filter((l) => l.to === site.id).length, out: links.filter((l) => l.from === site.id).length };
+  const then = { ...count, [way]: count[way] + 1 };
+  if (Math.min(then.in, then.out) <= 1 && Math.max(then.in, then.out) <= relay.branches) return undefined;
+  const now = count.in > 1 ? `joins ${count.in} corridors into 1` : count.out > 1 ? `splits 1 corridor into ${count.out}` : 'is full';
+  return `${at(site)} ${now} already. Build another Junction to go on`;
+}
+
 /** Why two buildings get no corridor on a channel, whatever way it would take. */
 function pairReason(source: Keeps & Sited, target: Keeps & Sited, channel: ChannelId, links: readonly Link[]): string | undefined {
   if (source.id === target.id) return 'Pick another structure';
@@ -239,8 +253,8 @@ function pairReason(source: Keeps & Sited, target: Keeps & Sited, channel: Chann
   const same = links.filter((c) => c.channel === channel);
   if (same.some((c) => c.from === source.id && c.to === target.id)) return 'Already linked';
   const isReturn = same.some((c) => c.from === target.id && c.to === source.id);
-  return isReturn && !canReturn(source, target, channel)
-    ? 'Already linked the other way. Corridors run one way' : undefined;
+  if (isReturn && !canReturn(source, target, channel)) return 'Already linked the other way. Corridors run one way';
+  return relayFull(source, 'out', links) ?? relayFull(target, 'in', links);
 }
 
 /** Why a building that keeps to one good would never let this corridor run. */
@@ -301,7 +315,7 @@ export function checkLine(state: SimState, line: Line, others: readonly Job[], i
   const gives = structureDef(from.kind).slots.some((s) => s.offers && resourceDef(s.resource).channel === line.channel);
   if (!gives) return `${nameOf(from)} gives nothing of that kind`;
   const isOwn = (link: Ends) => link.pieces?.includes(line.pieces[0]!.id) === true;
-  return outTaken(state, line.from, others, isOwn) ?? (fitsFacing(from, hex, 'out') ? undefined : wrongSide(from, hex, 'out'));
+  return outTaken(state, line.from, others, isOwn) ?? relayFull(from, 'out', linksOf(state, others)) ?? (fitsFacing(from, hex, 'out') ? undefined : wrongSide(from, hex, 'out'));
 }
 
 /** The lines that a building will join once these jobs are done. */
@@ -621,7 +635,9 @@ function checkPlacement(state: SimState, hex: Axial, kind: StructureKind, others
   const taken = takenReason(state, hex, others, onPiece);
   if (taken) return taken;
   if (!allowsTerrain(kind, terrain.id)) return `Cannot stand on ${terrain.label}`;
-  const { beside, taps } = structureDef(kind);
+  const { beside, taps, terrainTech } = structureDef(kind);
+  const locked = missingTech(state, terrainTech?.[terrain.id]);
+  if (locked) return locked;
   const source = sourceReason(state, hex, taps);
   if (source) return source;
   return beside && !touchesTerrain(state.map, hex, beside) ? `Must stand next to ${terrainDef(beside).label}` : undefined;
