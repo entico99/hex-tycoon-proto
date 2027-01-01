@@ -24,7 +24,7 @@ export type GoodId = (typeof GOODS)[number]['id'];
 export type Goods = Readonly<Partial<Record<GoodId, number>>>;
 
 export type DiscoveryId = 'kiln' | 'mites' | 'fluids';
-export type BuildingKind = 'lab' | 'stockpile' | 'kiln' | 'grinder' | 'rig' | 'harvester' | 'loom' | 'hopper';
+export type BuildingKind = 'lab' | 'stockpile' | 'kiln' | 'grinder' | 'rig' | 'harvester' | 'loom';
 export type FindKind = 'basalt' | 'quartz' | 'grove' | 'burrow' | 'rift' | 'brine';
 /** What lies under a building or beside it. `shore` is bare ground next to brine. */
 export type Place = FindKind | 'shore';
@@ -83,7 +83,6 @@ export const BUILDINGS: readonly BuildingDef[] = [
   { id: 'rig', label: 'Thumper-Chisel Rig', about: 'Digs basalt, quartz, clay or peat. Stands on the find, or on the shore.', cost: { grit: 4, brick: 8, cord: 2 }, buildMs: 20_000, after: 'mites', works: 'on' },
   { id: 'harvester', label: 'Bio-Harvester', about: 'Beside a burrow it catches wild mites or spins silk. Beside a grove it gives resin or peat.', cost: { brick: 6, cord: 4 }, buildMs: 20_000, after: 'mites', works: 'beside' },
   { id: 'loom', label: 'Harness Loom', about: 'Sews saddlebags, and puts them on wild mites.', cost: { brick: 10, cord: 5 }, buildMs: 20_000, after: 'mites' },
-  { id: 'hopper', label: 'Track Hopper', about: 'One end of a track. It loads from every building beside it, or unloads into them.', cost: { brick: 2 }, buildMs: 5000, after: 'mites' },
 ];
 
 export interface DiscoveryDef {
@@ -99,7 +98,7 @@ export interface DiscoveryDef {
 
 export const DISCOVERIES: readonly DiscoveryDef[] = [
   { id: 'kiln', label: 'Kiln Firing', price: { block: 10, peat: 10 }, ms: 60_000, unlocks: 'Kiln, Grinder, Ceramic Brick and Resin Sealant' },
-  { id: 'mites', label: 'Mite Husbandry & Extraction', price: { brick: 15, cord: 10 }, ms: 60_000, unlocks: 'Thumper-Chisel Rig, Bio-Harvester, Harness Loom, Track Hopper and Stone Track' },
+  { id: 'mites', label: 'Mite Husbandry & Extraction', price: { brick: 15, cord: 10 }, ms: 60_000, unlocks: 'Thumper-Chisel Rig, Bio-Harvester, Harness Loom and Stone Track' },
   { id: 'fluids', label: 'Fluid Trenching & Breeding', price: { brick: 20, sealant: 10 }, ms: 60_000, unlocks: 'Brine, Nutrient Paste and tamed mites', isLater: true },
 ];
 
@@ -146,8 +145,9 @@ export const MACHINE_ROOM = 40;
 export const FUEL_ROUNDS = 10;
 export const FUEL_ROOM = 10;
 
-/** Stone Track, for each tile. */
-export const TRACK_COST: Goods = { block: 1 };
+/** Stone Track, for each tile, and the two hoppers in the walls where it ends (D74). */
+export const TILE_COST: Goods = { block: 1 };
+export const HOPPER_COST: Goods = { brick: 4 };
 export const TRACK_MS = 2000;
 /** The speed of mites that eat Peat, and of those that eat nothing, in percent of what they do with paste. */
 export const PEAT_PERCENT = 50;
@@ -185,6 +185,9 @@ export const plus = (a: Goods, b: Goods, factor = 1): Goods =>
     const n = (a[id] ?? 0) + (b[id] ?? 0) * factor;
     return n === 0 ? [] : [[id, n]];
   }));
+
+/** The price of a track with so many tiles. */
+export const trackCost = (tiles: number): Goods => plus(HOPPER_COST, TILE_COST, tiles);
 
 /** What `has` lacks of `needs`. */
 export const lacks = (has: Goods, needs: Goods): Goods =>

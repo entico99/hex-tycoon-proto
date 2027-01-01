@@ -12,15 +12,15 @@ export interface TrackMite {
 }
 
 export interface TrackEnd {
-  /** Id of the hopper. */
-  readonly hopper: number;
+  /** Id of the building that the track ends at. The hopper is in its wall, and every track has its own. */
+  readonly building: number;
   readonly waitMs: number;
   readonly served: number;
 }
 
 export interface Track {
   readonly id: number;
-  /** The tiles between the two hoppers. */
+  /** The tiles between the two buildings. */
   readonly hexes: readonly Axial[];
   readonly from: TrackEnd;
   readonly to: TrackEnd;
@@ -50,7 +50,7 @@ export const flowOf = (track: Track): number =>
 
 const turnsGently = (a: number, b: number): boolean => [0, 1, 5].includes((b - a + 6) % 6);
 
-/** Whether a line of tiles goes from one hopper to another without a gap, a sharp turn or a tile used twice. */
+/** Whether a line of tiles goes from one building to another without a gap, a sharp turn or a tile used twice. */
 export function isLine(from: Axial, hexes: readonly Axial[], to: Axial): boolean {
   const all = [from, ...hexes, to];
   const ways = all.slice(1).map((hex, i) => DIRECTIONS.findIndex((d) => equals(add(all[i]!, d), hex)));
@@ -75,6 +75,8 @@ export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boole
       DIRECTIONS.forEach((d, way) => {
         const hex = add(step.hex, d);
         const key = `${hexKey(hex)}|${way}`;
+        // Two buildings side by side need a way around, because a track has a tile at least.
+        if (isLast && step === end && equals(hex, goal)) return;
         if (step.way !== null && !turnsGently(step.way, way) || seen.has(key) || used.has(hexKey(hex))) return;
         if (!isFree(hex) && !(isLast && equals(hex, goal))) return;
         seen.add(key);
@@ -129,4 +131,10 @@ export function runTrack(track: Track, dt: number, docks: Docks): Track {
     }
   }
   return { ...track, from, to, out, back, food, fedMs };
+}
+
+/** The same track the other way round. Mites turn on the spot and go on empty: what they carried is given back. */
+export function turnTrack(track: Track): { readonly track: Track; readonly loads: readonly TrackMite[] } {
+  const back = track.out.map((m): TrackMite => ({ ...m, good: null, load: 0 }));
+  return { track: { ...track, hexes: [...track.hexes].reverse(), from: track.to, to: track.from, out: track.back, back }, loads: track.out.filter((m) => m.good) };
 }

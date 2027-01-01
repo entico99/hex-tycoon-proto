@@ -186,17 +186,16 @@ describe('the kiln', () => {
   });
 });
 
-/** A hopper at each end of a straight track on bare ground, with what stands beside them. */
+/** A straight track of 6 tiles between two buildings. */
 function line(first: Partial<w.Building>, last: Partial<w.Building>, more: Partial<w.State> = {}): w.State {
   const state = holding({}, { discoveries: ['kiln', 'mites'] });
   const at = (q: number): Axial => ({ q, r: 0 });
   const base = { stock: {}, recipe: null, workedMs: 0, heat: 0 };
   const buildings: w.Building[] = [
-    { ...base, id: 1, kind: 'stockpile', hex: at(0), ...first }, { ...base, id: 2, kind: 'hopper', hex: at(1) },
-    { ...base, id: 3, kind: 'hopper', hex: at(8) }, { ...base, id: 4, kind: 'stockpile', hex: at(9), ...last },
+    { ...base, id: 1, kind: 'stockpile', hex: at(0), ...first }, { ...base, id: 4, kind: 'stockpile', hex: at(7), ...last },
   ];
-  const end = (hopper: number) => ({ hopper, waitMs: 0, served: 0 });
-  const track: w.Track = { id: 5, hexes: [2, 3, 4, 5, 6, 7].map(at), from: end(2), to: end(3), out: [], back: [], food: 0, fedMs: 0 };
+  const end = (building: number) => ({ building, waitMs: 0, served: 0 });
+  const track: w.Track = { id: 5, hexes: [1, 2, 3, 4, 5, 6].map(at), from: end(1), to: end(4), out: [], back: [], food: 0, fedMs: 0 };
   return { ...state, nextId: 6, buildings, tracks: [track], ...more };
 }
 const withMites = (state: w.State, count: number, food = 0): w.State => ({ ...state, tracks: [{ ...w.putMites(state.tracks[0]!, count), food }] });
@@ -247,15 +246,15 @@ describe('machines on finds', () => {
 });
 
 describe('tracks', () => {
-  const hopper = (id: number, hex: Axial): w.Building => ({ id, kind: 'hopper', hex, stock: {}, recipe: null, workedMs: 0, heat: 0 });
-  /** Two hoppers on free ground that a track can join. */
+  const pile = (id: number, hex: Axial): w.Building => ({ id, kind: 'stockpile', hex, stock: {}, recipe: null, workedMs: 0, heat: 0 });
+  /** Two Stockpiles on free ground that a track can join. */
   const pair = (pack: w.Goods = {}) => {
     const state = holding(pack, { nextId: 9, discoveries: ['kiln', 'mites'] });
     for (const a of w.LAND) {
       for (const b of w.LAND) {
-        if (distance(a, b) < 4 || w.siteProblem(state, a, 'hopper') || w.siteProblem(state, b, 'hopper')) continue;
+        if (distance(a, b) < 4 || w.siteProblem(state, a, 'lab') || w.siteProblem(state, b, 'lab')) continue;
         const hexes = w.trackWay(state, [a, b]);
-        if (hexes?.length === distance(a, b) - 1) return { a, b, hexes, state: { ...state, buildings: [hopper(1, a), hopper(2, b)] } };
+        if (hexes?.length === distance(a, b) - 1) return { a, b, hexes, state: { ...state, buildings: [pile(1, a), pile(2, b)] } };
       }
     }
     throw new Error('No place');
@@ -268,7 +267,8 @@ describe('tracks', () => {
     expect(line.some((h) => blocked.has(hexKey(h)))).toBe(false);
     expect(w.isLine(HOME, [{ q: 1, r: 0 }, { q: 1, r: 1 }], { q: 0, r: 2 })).toBe(true);
     expect(w.isLine(HOME, [{ q: 1, r: 0 }], { q: 0, r: 1 })).toBe(false); // it would turn back by 120 degrees
-    expect(w.findLine([HOME, { q: 1, r: 0 }], () => true)).toEqual([]);
+    // Two buildings side by side are joined by a loop.
+    expect(w.isLine(HOME, w.findLine([HOME, { q: 1, r: 0 }], () => true)!, { q: 1, r: 0 })).toBe(true);
   });
 
   test('a line goes through the points that the player chose', () => {
@@ -277,29 +277,61 @@ describe('tracks', () => {
     expect(w.isLine(HOME, line, { q: 5, r: 0 })).toBe(true);
   });
 
-  test('Rocky lays a tile in 2 seconds, for a Basalt Block each', () => {
-    const { a, b, hexes, state } = pair({ block: 20 });
+  test('Rocky lays a tile in 2 seconds, for a Basalt Block each and 4 bricks', () => {
+    const { a, b, hexes, state } = pair({ block: 20, brick: 4 });
     const order: w.Order = { type: 'track', from: a, to: b, hexes };
     expect(w.siteProblem(given(state, order), hexes[0]!, 'lab')).toContain('taken');
     const done = until(given(state, order), idle);
     expect(done.rocky.pack).toEqual({ block: 20 - hexes.length });
-    expect(done.tracks).toMatchObject([{ hexes, from: { hopper: 1 }, to: { hopper: 2 } }]);
-    expect(refusal(done, { type: 'track', from: b, to: a, hexes })).toContain('free Track Hopper');
+    expect(done.tracks).toMatchObject([{ hexes, from: { building: 1 }, to: { building: 2 } }]);
+    expect(refusal(done, { type: 'track', from: a, to: b, hexes })).toContain('no way');
     expect(refusal(done, { type: 'remove', building: 1 })).toContain('track');
     const lifted = until(given(done, { type: 'lift', track: done.tracks[0]!.id }), idle);
-    expect([lifted.tracks, lifted.rocky.pack]).toEqual([[], { block: 20 }]);
+    expect([lifted.tracks, lifted.rocky.pack]).toEqual([[], { block: 20, brick: 4 }]);
   });
 
-  test('a track can be ordered before its hoppers stand', () => {
-    const { a, b, hexes, state } = pair({ block: 20, brick: 4 });
+  test('a track can be ordered before its buildings stand, and a building can have several', () => {
+    const { a, b, hexes, state } = pair({ block: 50, brick: 8 });
     const bareLand = { ...state, buildings: [] };
-    expect(refusal(bareLand, { type: 'track', from: a, to: b, hexes })).toContain('free Track Hopper');
-    const done = until(given(bareLand, { type: 'build', kind: 'hopper', hex: a }, { type: 'build', kind: 'hopper', hex: b }, { type: 'track', from: a, to: b, hexes }), idle);
-    expect(done.tracks).toHaveLength(1);
+    expect(refusal(bareLand, { type: 'track', from: a, to: b, hexes })).toContain('one building with goods');
+    const done = until(given(bareLand, { type: 'build', kind: 'stockpile', hex: a }, { type: 'build', kind: 'stockpile', hex: b }, { type: 'track', from: a, to: b, hexes }), idle);
+    const second = w.trackWay(done, [b, a])!;
+    const both = until(given(done, { type: 'track', from: b, to: a, hexes: second }), idle);
+    expect(w.tracksOf(both, both.buildings[0]!.id)).toHaveLength(2);
+  });
+
+  test('a track has a direction that carries something, and turns round if only the other way does', () => {
+    const { a, b, hexes, state } = pair({ block: 20, brick: 4 });
+    const shore = w.LAND.find((h) => w.recipesAt(state.seed, 'rig', h).some((r) => r.id === 'dig-clay'))!;
+    const withEnds = (from: w.BuildingKind, to: w.BuildingKind): w.State => ({ ...state, buildings: [{ ...state.buildings[0]!, kind: from }, { ...state.buildings[1]!, kind: to }] });
+    const order: w.Order = { type: 'track', from: a, to: b, hexes };
+    expect(refusal(withEnds('lab', 'kiln'), order)).toContain('one building with goods');
+    expect(refusal(withEnds('grinder', 'kiln'), order)).toBe('The Grinder makes nothing that the Kiln takes');
+    expect(given(withEnds('kiln', 'stockpile'), order).jobs).toMatchObject([{ from: a, to: b }]);
+    const ends = (from: Axial, to: Axial): w.State => ({ ...state, buildings: [{ ...state.buildings[0]!, kind: 'rig', hex: from }, { ...state.buildings[1]!, kind: 'kiln', hex: to }] });
+    const clay = ends(shore, a);
+    expect([w.cargoBetween(clay, shore, a), w.cargoBetween(clay, a, shore), w.isBackward(clay, a, shore)]).toEqual([['clay'], [], true]);
+    const way = w.trackWay(clay, [a, shore]);
+    if (way) expect(given({ ...clay, rocky: { ...clay.rocky, pack: { block: 80, brick: 4 } } }, { type: 'track', from: a, to: shore, hexes: way }).jobs).toMatchObject([{ from: shore, to: a, hexes: [...way].reverse() }]);
+    expect(way).toBeDefined();
+  });
+
+  test('a track can be turned, and no goods or mites are lost', () => {
+    const before = run(withMites(line({ stock: { clay: 200 } }, {}), 6, 10), 20_000);
+    const after = given(before, { type: 'reverse', track: 5 });
+    const clay = (s: w.State) => s.buildings.reduce((sum, x) => sum + (x.stock.clay ?? 0), 0) + s.tracks[0]!.out.reduce((sum, m) => sum + m.load, 0);
+    expect(after.tracks[0]).toMatchObject({ from: { building: 4 }, to: { building: 1 }, hexes: [...before.tracks[0]!.hexes].reverse() });
+    expect([clay(after), w.mitesOn(after.tracks[0]!)]).toEqual([200, 6]);
+    const end = run(after, 60_000);
+    expect([clay(end), w.mitesOn(end.tracks[0]!)]).toEqual([200, 6]);
+    expect(end.tracks[0]!.from.served + stockOf(end, 1).clay!).toBeGreaterThan(stockOf(after, 1).clay!);
+    const grinder = line({ kind: 'grinder', recipe: 'grind' }, {});
+    expect(refusal(grinder, { type: 'reverse', track: 5 })).toBeUndefined();
+    expect(refusal(line({ kind: 'harvester', recipe: 'catch' }, {}), { type: 'reverse', track: 5 })).toContain('nothing to carry');
   });
 
   test('mites come to a track and back with what they carry', () => {
-    const { a, b, hexes, state } = pair({ block: 10, worker: 3, peat: 10 });
+    const { a, b, hexes, state } = pair({ block: 10, brick: 4, worker: 3, peat: 10 });
     const laid = until(given(state, { type: 'track', from: a, to: b, hexes }), idle);
     const track = laid.tracks[0]!.id;
     const busy = until(given(laid, { type: 'assign', track, amount: 3 }, { type: 'feed', track, amount: 10 }), idle);
@@ -319,29 +351,42 @@ describe('tracks', () => {
     expect(count(end, 'clay')).toBe(200);
   });
 
-  test('a hopper serves one mite per second', () => {
+  test('a wall serves one mite per second', () => {
     const end = run(withMites(line({ stock: { clay: 200 } }, {}), 30, 20), 10_000);
     expect(end.tracks[0]!.from.served).toBe(10);
   });
 
-  test('a Kiln gets Clay and Peat over one track in the right shares, and never clogs', () => {
-    const pile = { id: 7, kind: 'stockpile' as const, hex: { q: 1, r: -1 }, stock: { peat: 100 }, recipe: null, workedMs: 0, heat: 0 };
+  test('a Kiln gets Clay and Peat over two tracks, and nothing clogs', () => {
     const start = line({ stock: { clay: 160 } }, { kind: 'kiln', recipe: 'brick' });
-    const end = run(withMites({ ...start, buildings: [...start.buildings, pile] }, 12, 20), 360_000);
+    const [track] = start.tracks;
+    const pile: w.Building = { id: 7, kind: 'stockpile', hex: { q: 1, r: 4 }, stock: { peat: 100 }, recipe: null, workedMs: 0, heat: 0 };
+    const second = { ...track!, id: 8, hexes: [{ q: 2, r: 4 }, { q: 3, r: 4 }], from: { ...track!.from, building: 7 } };
+    const end = run({ ...start, buildings: [...start.buildings, pile], tracks: [w.putMites(track!, 8), w.putMites(second, 2)] }, 420_000);
     expect(stockOf(end, 4).brick).toBe(w.MACHINE_ROOM);
-    expect(end.badges).toContain('clay');
-    expect(end.badges).toContain('four');
+    expect(end.badges).toEqual(expect.arrayContaining(['clay', 'four']));
     expect(stockOf(end, 4).clay).toBeLessThanOrEqual(20);
-    expect(end.tracks[0]!.out).toEqual([]); // all wait empty for the Kiln
+    expect(end.tracks.flatMap((t) => t.out)).toEqual([]); // all wait empty until the Kiln has room
   });
 
-  test('mites eat Peat, take it from beside a hopper, and crawl without it', () => {
+  test('mites eat Peat, take it from the building at either end, and crawl without it', () => {
     const fed = withMites(line({ stock: { clay: 200 } }, {}), 4, 1);
     expect([w.percentOf(fed.tracks[0]!), w.percentOf(run(fed, 31_000).tracks[0]!)]).toEqual([50, 25]);
-    const pile = { id: 7, kind: 'stockpile' as const, hex: { q: 8, r: 1 }, stock: { peat: 9 }, recipe: null, workedMs: 0, heat: 0 };
-    const self = run({ ...fed, buildings: [...fed.buildings, pile] }, 121_000);
-    expect(w.percentOf(self.tracks[0]!)).toBe(50);
-    expect(stockOf(self, 7).peat).toBeLessThan(9);
+    const kiln = run(withMites(line({ stock: { clay: 200 } }, { kind: 'kiln', recipe: 'sealant', stock: { peat: 5 } }), 4), 61_000);
+    expect(w.percentOf(kiln.tracks[0]!)).toBe(50);
+    expect(stockOf(kiln, 4).peat).toBe(1);
+  });
+
+  test('a game with hoppers on tiles goes on: they become track', () => {
+    const now = withMites(line({ stock: { clay: 200 } }, { kind: 'kiln', recipe: 'brick' }), 3, 5);
+    const [track] = now.tracks;
+    const hoppers = [1, 6].map((q, i) => ({ id: 20 + i, kind: 'hopper', hex: { q, r: 0 }, stock: {}, recipe: null, workedMs: 0, heat: 0 }));
+    const old = { ...now, version: 2, buildings: [...now.buildings, ...hoppers], tracks: [{ ...track, hexes: track!.hexes.slice(1, -1), from: { hopper: 20, waitMs: 0, served: 9 }, to: { hopper: 21, waitMs: 0, served: 9 } }] };
+    const loaded = w.load(JSON.stringify(old))!;
+    expect(loaded.tracks).toMatchObject([{ hexes: track!.hexes, from: { building: 1 }, to: { building: 4 } }]);
+    expect(loaded.buildings).toHaveLength(2);
+    expect(run(loaded, 90_000).badges).toContain('clay');
+    const alone = w.load(JSON.stringify({ ...old, buildings: hoppers }))!;
+    expect([alone.tracks, alone.rocky.pack]).toEqual([[], { worker: 3, peat: 5, block: 4, brick: 4 }]);
   });
 });
 
@@ -418,13 +463,9 @@ function playMites(seed: number) {
   go({ type: 'discard', good: 'clay' }, dig('basalt'), craft('block', 10));
   fetch('peat', 10);
   go({ type: 'fill', building: of('rig').id }, { type: 'fill', building: of('loom').id });
-  const ends = (b: w.Building) => neighbors(b.hex).filter((h) => !w.siteProblem(state, h, 'hopper'));
-  const ways = ends(of('rig')).flatMap((from) => ends(of('kiln')).flatMap((to) => {
-    const hexes = hexKey(from) === hexKey(to) ? undefined : w.trackWay(state, [from, to]);
-    return hexes?.length ? [{ from, to, hexes }] : [];
-  })).sort((a, b) => a.hexes.length - b.hexes.length);
-  const { from, to, hexes } = ways[0]!;
-  go({ type: 'build', kind: 'hopper', hex: from }, { type: 'build', kind: 'hopper', hex: to }, { type: 'track', from, to, hexes });
+  const [from, to] = [of('rig').hex, of('kiln').hex];
+  const hexes = w.trackWay(state, [from, to])!;
+  go({ type: 'track', from, to, hexes });
   go({ type: 'recipe', building: of('loom').id, recipe: 'harness' }, { type: 'take', building: of('harvester').id, good: 'wild' });
   go({ type: 'fill', building: of('loom').id });
   state = until(state, (s) => (w.owned(s).worker ?? 0) >= 1);
@@ -444,6 +485,6 @@ test('a save goes on exactly as the game did', () => {
   const loaded = w.load(JSON.stringify(state))!;
   expect(run(loaded, 20_000)).toEqual(run(state, 20_000));
   const { tracks, badges, ...first } = state;
-  expect(w.load(JSON.stringify({ ...first, version: 1, buildings: [{ id: 99, kind: 'lab', hex: HOME, stock: {}, recipe: null, workedMs: 0 }] }))).toMatchObject({ version: 2, tracks, badges, buildings: [{ heat: 0 }] });
+  expect(w.load(JSON.stringify({ ...first, version: 1, buildings: [{ id: 99, kind: 'lab', hex: HOME, stock: {}, recipe: null, workedMs: 0 }] }))).toMatchObject({ version: 3, tracks, badges, buildings: [{ heat: 0 }] });
   expect([w.load('{'), w.load('{}'), w.load(JSON.stringify({ ...state, version: 0 }))]).toEqual([null, null, null]);
 });

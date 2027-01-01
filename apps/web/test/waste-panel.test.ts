@@ -32,7 +32,7 @@ test('the pack shows stacks', () => {
 
 test('the build bar grows with what is discovered', () => {
   expect(toolsOf(start)).toEqual(['lab', 'stockpile', 'kiln', 'grinder']);
-  expect(toolsOf({ ...start, discoveries: ['kiln', 'mites'] }).slice(4)).toEqual(['rig', 'harvester', 'loom', 'hopper', 'track']);
+  expect(toolsOf({ ...start, discoveries: ['kiln', 'mites'] }).slice(4)).toEqual(['rig', 'harvester', 'loom', 'track']);
   expect(buildPanel(start, view)).toContain('class="next"');
 });
 
@@ -50,6 +50,17 @@ describe('panels', () => {
     expect(buildPanel(start, view)).toContain('title="Needs the discovery Kiln Firing"');
     expect(rockyPanel(start, view)).toContain('title="Needs 5 Basalt more"');
     expect(tilePanel({ ...start, buildings: [kiln] }, { ...view, chosen: kiln.hex })).toContain('Waits for goods');
+  });
+
+  test('a track names its two ends, and turns only where that makes sense', () => {
+    const pile: w.Building = { ...kiln, id: 2, kind: 'stockpile', recipe: null, hex: { q: 0, r: -2 } };
+    const grinder: w.Building = { ...kiln, id: 2, kind: 'grinder', recipe: 'grind', hex: { q: 0, r: -2 } };
+    const end = (building: number) => ({ building, waitMs: 0, served: 0 });
+    const track: w.Track = { id: 3, hexes: [{ q: 0, r: -1 }, { q: 0, r: 0 }], from: end(2), to: end(1), out: [], back: [], food: 0, fedMs: 0 };
+    const panel = (first: w.Building, chosen: w.Building['hex']) => tilePanel({ ...start, buildings: [kiln, first], tracks: [track] }, { ...view, chosen });
+    expect(panel(pile, track.hexes[0]!)).toMatch(/load at the <b>Stockpile<\/b> and unload at the <b>Kiln<\/b>[^]*Reverse/);
+    expect(panel(grinder, track.hexes[0]!)).not.toContain('Reverse');
+    expect(panel(pile, kiln.hex)).toContain('From the Stockpile');
   });
 
   test('jobs are named', () => {

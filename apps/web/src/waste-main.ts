@@ -75,19 +75,23 @@ function place(hex: Axial) {
   refresh();
 }
 
-/** A track begins at a hopper and ends at another. Clicks between them are points that it passes. */
+/** A track goes from one building to another. Clicks between them are points that it passes. */
 function placeTrack(hex: Axial) {
   const { points } = view;
-  const isHopper = w.isFreeHopper(state, hex);
+  const isEnd = w.isTrackEnd(state, hex);
   if (points.length === 0) {
-    if (isHopper) view = { ...view, points: [hex] };
-    else say('A track begins at a Track Hopper without one. Click the one where mites load');
+    if (isEnd) view = { ...view, points: [hex] };
+    else say('A track begins at a building. Click the one where mites load');
     return refresh();
   }
-  const { hexes, problem } = wayTo(state, points, hex);
+  if (equals(points[0]!, hex)) {
+    view = { ...view, points: [] };
+    return refresh();
+  }
+  const { from, to, hexes, problem } = wayTo(state, points, hex);
   if (problem) say(problem);
-  else if (!isHopper) view = { ...view, points: [...points, hex] };
-  else if (run({ type: 'track', from: points[0]!, to: hex, hexes })) view = { ...view, chosen: null, placing: null, points: [] };
+  else if (!isEnd) view = { ...view, points: [...points, hex] };
+  else if (run({ type: 'track', from, to, hexes })) view = { ...view, chosen: null, placing: null, points: [] };
   refresh();
 }
 
@@ -99,9 +103,10 @@ function act(asked: Act) {
       const problem = buildProblem(state, asked.kind);
       if (problem) say(problem);
       view = { ...view, placing: problem || view.placing === asked.kind ? null : asked.kind, points: [] };
-      if (view.placing === 'track') say('Click the hopper where mites load, then the one where they unload');
+      if (view.placing === 'track') say('Click the building where mites load, then the one where they unload');
       break;
     }
+    case 'choose': view = { ...view, chosen: asked.hex }; break;
     case 'ask-restart': view = { ...view, isRestarting: true }; break;
     case 'restart':
       state = w.newGame(newSeed());
@@ -141,7 +146,7 @@ function mark() {
   map.mark({
     chosen, hover,
     ghost: placing && !isTrack && hover ? { kind: placing, hex: hover, isGood: w.order(state, { type: 'build', kind: placing, hex: hover }).ok } : null,
-    way: way && hover ? { from: points[0]!, hexes: way.hexes, to: hover, isGood: !way.problem }
+    way: way && hover ? { from: way.from, hexes: way.hexes, to: way.to, isGood: !way.problem }
       : isTrack && points.length > 0 ? { from: points[0]!, hexes: [], to: points[0]!, isGood: true } : null,
   });
 }

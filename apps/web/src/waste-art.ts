@@ -2,7 +2,7 @@ import type { WasteArt } from '@hex/render';
 import { wasteland } from '@hex/sim';
 import { ART, MITE_ART } from './art.ts';
 
-/** Pictures of the wasteland (D72), all in `public/art`. Buildings have no rails, because a hopper fits any side. */
+/** Pictures of the wasteland (D72), all in `public/art`. Buildings have no rails, because a track can end at any wall. */
 const vector = (name: string): string => `art/${name}.svg`;
 const two = (name: string): readonly string[] => [0, 1].map((i) => vector(`find-${name}-${i}`));
 
@@ -23,7 +23,6 @@ export const WASTE_ART: WasteArt = {
     rig: { src: vector('waste-rig'), part: vector('waste-rig-part') },
     harvester: { src: vector('waste-harvester'), glow: vector('waste-harvester-glow') },
     loom: { src: vector('waste-loom'), part: vector('waste-loom-part'), slides: true },
-    hopper: { src: vector('waste-hopper') },
   },
   mite: MITE_ART.empty,
   goods: GOOD_ICONS,
