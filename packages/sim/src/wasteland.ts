@@ -1044,6 +1044,20 @@ function cargoFor(from: Building, to: Building, track: Track, most: number): { g
   return best;
 }
 
+/** Mites that have work, on tracks and in crews together. */
+const atWork = ({ tracks, buildings }: State): number => tracks.reduce((sum, t) => sum + mitesOn(t), 0) + buildings.reduce((sum, b) => sum + (b.crew?.mites ?? 0), 0);
+const storedBricks = ({ buildings }: State): number => buildings.reduce((sum, b) => (b.kind === 'stockpile' ? sum + (b.stock.brick ?? 0) : sum), 0);
+
+/** How far a goal that counts something is. Undefined for the others. */
+export function badgeCount(state: State, id: BadgeId): { readonly now: number; readonly goal: number } | undefined {
+  switch (id) {
+    case 'four': return { now: atWork(state), goal: BADGE_MITES };
+    case 'twelve': return { now: atWork(state), goal: BADGE_MORE_MITES };
+    case 'store': return { now: storedBricks(state), goal: BADGE_BRICKS };
+    default: return undefined;
+  }
+}
+
 /** Mites walk, load, unload and eat. */
 function runTracks(before: State, dt: number): State {
   let state = before;
@@ -1074,7 +1088,7 @@ function runTracks(before: State, dt: number): State {
     });
     state = withTrack(state, ran);
   }
-  const count = state.tracks.reduce((sum, t) => sum + mitesOn(t), 0) + state.buildings.reduce((sum, b) => sum + (b.crew?.mites ?? 0), 0);
+  const count = atWork(state);
   if (state.buildings.some((b) => b.kind === 'kiln' && b.crew?.mites === buildingDef('kiln').places)) state = withBadge(state, 'crew');
   if (count >= BADGE_MITES) state = withBadge(state, 'four');
   if (state.discoveries.includes('fluids')) {
@@ -1082,7 +1096,7 @@ function runTracks(before: State, dt: number): State {
     if (state.tracks.some((t) => t.isOnPaste || t.paste > 0)) state = withBadge(state, 'paste');
     if (state.buildings.some((b) => b.stock.tamed)) state = withBadge(state, 'bred');
   }
-  if (state.discoveries.includes('mites') && state.buildings.reduce((sum, b) => (b.kind === 'stockpile' ? sum + (b.stock.brick ?? 0) : sum), 0) >= BADGE_BRICKS) state = withBadge(state, 'store');
+  if (state.discoveries.includes('mites') && storedBricks(state) >= BADGE_BRICKS) state = withBadge(state, 'store');
   return state;
 }
 

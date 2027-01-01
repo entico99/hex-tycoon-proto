@@ -839,7 +839,7 @@ Discovery 3 of the locked table: 20 Ceramic Bricks and 10 Resin Sealant unlock t
 - **The Mite Nursery** makes 3 Tamed Mites from 1 Wild Mite and 3 Nutrient Paste in 15 seconds. The Loom has a recipe of its own for tamed ones (Claude).
 - **Paste feeds mites** at full speed, Peat at half. One paste feeds one mite for 4 minutes, twice as long as Peat (Claude). A track holds 20 of each. Paste comes first, and mites switch to it at once. They take it from a Vat or a Stockpile at either end, or Rocky brings it.
 - **Discoveries come in order** (Claude). Before, the third could be made without the second.
-- **Three more badges** (Claude): feed a track with paste, breed tamed mites, deploy 12 Worker Mites.
+- **Three more badges** (Claude): feed a track with paste, breed tamed mites, put 12 mites to work on tracks or in crews, which count together. Goals that count show how far they are.
 - A scripted run on 20 seeds takes about 10.6 minutes from the first track to paste and the first tamed mites, without pauses. The plan said 10.8 for this step.
 
 ### D76. The wasteland: machines that need a worker

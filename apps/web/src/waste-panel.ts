@@ -108,7 +108,7 @@ function breedingGoal(state: w.State): Goal {
     if (of('nursery').length === 0) return build('nursery', 'One wild mite and 3 Nutrient Paste become three tamed mites.');
     return { title: 'Breed mites', text: 'Bring a wild mite and 3 Nutrient Paste to the Nursery. Beside the burrow, a Bio-Harvester catches wild ones.', needs: { wild: 1, paste: 3 } };
   }
-  if (!has('twelve')) return { title: 'Grow the herd', text: 'The Loom makes workers from tamed mites too: switch what it makes. Put 12 to work, on your tracks and in your machines.' };
+  if (!has('twelve')) return { title: 'Grow the herd', text: 'The Loom makes workers from tamed mites too: switch what it makes. Right-click a track, a Kiln or a Loom to add them. All of them count together, 12 in all.' };
   const next = w.discoveryDef('revival');
   if (w.goodsIn(w.lacks(w.owned(state), next.price)).length > 0) return { title: `Save up for ${next.label}`, text: 'A second Rocky lies somewhere in its shell.', needs: next.price };
   return { title: 'You made it!', text: `This would pay for ${next.label}. The second Rocky comes with the next version.`, needs: next.price };
@@ -117,7 +117,11 @@ function breedingGoal(state: w.State): Goal {
 export function goalPanel(state: w.State): string {
   const { title, text, needs, share } = goalOf(state);
   const badges = w.BADGES.filter(({ after }) => after === state.discoveries.at(-1));
-  return `<h1>${title}</h1><p>${text}</p>${needs ? `<div class="row">${chips(needs, w.owned(state))}</div>` : ''}${share === undefined ? '' : bar(share)}${badges.length > 0 ? `<div class="row">${badges.map(({ id, label }) => `<span class="badge${state.badges.includes(id) ? ' done' : ''}">${state.badges.includes(id) ? '✓' : '○'} ${label}</span>`).join('')}</div>` : ''}`;
+  return `<h1>${title}</h1><p>${text}</p>${needs ? `<div class="row">${chips(needs, w.owned(state))}</div>` : ''}${share === undefined ? '' : bar(share)}${badges.length > 0 ? `<div class="row">${badges.map(({ id, label }) => {
+    const isDone = state.badges.includes(id);
+    const count = isDone ? undefined : w.badgeCount(state, id);
+    return `<span class="badge${isDone ? ' done' : ''}">${isDone ? '✓' : '○'} ${label}${count ? ` <b>${count.now} / ${count.goal}</b>` : ''}</span>`;
+  }).join('')}</div>` : ''}`;
 }
 
 /** What a job is, in a few words. */

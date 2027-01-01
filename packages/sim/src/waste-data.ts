@@ -191,11 +191,11 @@ export const LARDER = 20;
 export const BADGES = [
   { id: 'clay', label: 'Automate Clay to Kiln', after: 'mites' },
   { id: 'crew', label: 'Crew a Kiln', after: 'mites' },
-  { id: 'four', label: 'Deploy 4 Worker Mites', after: 'mites' },
+  { id: 'four', label: 'Put 4 mites on tracks or in machines', after: 'mites' },
   { id: 'store', label: 'Store 50 Ceramic Bricks', after: 'mites' },
   { id: 'paste', label: 'Feed a track with Paste', after: 'fluids' },
   { id: 'bred', label: 'Breed Tamed Mites', after: 'fluids' },
-  { id: 'twelve', label: 'Deploy 12 Worker Mites', after: 'fluids' },
+  { id: 'twelve', label: 'Put 12 mites on tracks or in machines', after: 'fluids' },
 ] as const;
 export type BadgeId = (typeof BADGES)[number]['id'];
 export const BADGE_MITES = 4;

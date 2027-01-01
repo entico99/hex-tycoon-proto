@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
-import { buildPanel, costPanel, dragTo, goalOf, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, rockyPanel, slotsOf, tilePanel, toolsOf, turnOf, waitText, type View } from '../src/waste-panel.ts';
+import { buildPanel, costPanel, dragTo, goalOf, goalPanel, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, rockyPanel, slotsOf, tilePanel, toolsOf, turnOf, waitText, type View } from '../src/waste-panel.ts';
 
 const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, route: null, copied: null, isRestarting: false };
 const start = w.newGame(1);
@@ -202,4 +202,11 @@ test('the price of a track is shown for each part', () => {
   const way = { from: { q: 0, r: 0 }, to: { q: 5, r: 0 }, hexes: [1, 2, 3, 4].map((q) => ({ q, r: 0 })), under: [] };
   const html = costPanel(state, { ...view, placing: 'track', points: [way.from] }, way.to, way);
   expect(html).toMatch(/5 tiles.*Both ends.*3 Basalt Block missing/s);
+});
+
+test('goals that count mites say where they go and how many work already', () => {
+  const crewed: w.Building = { ...kiln, facing: 0, crew: { mites: 2, ...w.EMPTY_LARDER } };
+  const state = { ...start, discoveries: ['kiln', 'mites', 'fluids'] as const, buildings: [crewed] };
+  expect(goalPanel(state)).toMatch(/12 mites on tracks or in machines <b>2 \/ 12</);
+  expect(goalPanel({ ...state, badges: ['twelve'] })).not.toContain('/ 12');
 });
