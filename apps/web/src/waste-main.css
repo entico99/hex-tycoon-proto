@@ -248,3 +248,39 @@ body {
 #toast.on {
   opacity: 1;
 }
+
+#menu {
+  z-index: 1;
+  width: max-content;
+  max-width: 320px;
+  padding: 6px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+}
+
+#menu h2 {
+  margin: 2px 4px 5px;
+}
+
+#menu .row {
+  margin: 0 0 0 4px;
+  min-height: 34px;
+}
+
+#menu button.item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+}
+
+#menu button.item:hover {
+  border-color: #46535a;
+  background: #283135;
+}
+
+#menu button.item > span:nth-of-type(1) {
+  flex: 1;
+}

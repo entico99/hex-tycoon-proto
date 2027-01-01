@@ -5,7 +5,7 @@ import { equals, FIXED_STEP_MS, wasteland as w, type Axial } from '@hex/sim';
 import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
 import { WASTE_ART } from './waste-art.ts';
-import { buildPanel, buildProblem, goalPanel, isLine, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, wayTo, type Act, type View } from './waste-panel.ts';
+import { buildPanel, buildProblem, goalPanel, isLine, isOpenGround, menuPanel, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, wayTo, type Act, type View } from './waste-panel.ts';
 
 /** The new game in the wasteland (D72), at /wasteland.html, beside the old one until it can replace it. */
 
@@ -13,6 +13,8 @@ const SAVE_KEY = 'hex-wasteland.auto';
 const SAVE_MS = 5000;
 const TOAST_MS = 4500;
 const PAN = 60;
+/** Between the mouse and the menu of a right click, in pixels. */
+const MENU_GAP = 14;
 
 const part = (id: string) => document.querySelector<HTMLElement>(`#${id}`)!;
 const toast = part('toast');
@@ -31,15 +33,19 @@ function save() {
   } catch { /* The game goes on without saves. */ }
 }
 
-const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, isRestarting: false };
+const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, isRestarting: false };
 let state = restore();
 let view = NO_VIEW;
 let hover: Axial | null = null;
 
 const map = createWasteMap(part('field'), WASTE_ART, {
   onTap(hex) {
+    if (isClosing) return;
     if (view.placing) return place(hex);
-    view = { ...view, chosen: hex };
+    // Open ground has nothing to look at, so a click there sends Rocky.
+    const isWalk = isOpenGround(state, hex);
+    view = { ...view, chosen: isWalk ? null : hex };
+    if (isWalk) run({ type: 'walk', hex });
     refresh();
   },
   onHover(hex) {
@@ -47,12 +53,33 @@ const map = createWasteMap(part('field'), WASTE_ART, {
     hover = hex;
     mark();
   },
-  onRightClick(hex) {
+  onRightClick(hex, at) {
     if (view.placing) view = { ...view, placing: null, points: [] };
-    else run({ type: 'walk', hex });
+    else {
+      view = { ...view, menu: hex };
+      menuAt = at;
+    }
     refresh();
   },
 }, FIXED_STEP_MS);
+
+/** Where the menu was opened, and whether the press that is going on closed one. Such a press does nothing else on the map. */
+let menuAt = { x: 0, y: 0 };
+let isClosing = false;
+const menu = part('menu');
+function closeMenu(): boolean {
+  if (!view.menu) return false;
+  view = { ...view, menu: null };
+  refresh();
+  return true;
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!menu.contains(e.target as Node)) isClosing = closeMenu();
+}, { capture: true });
+document.addEventListener('wheel', (e) => {
+  if (!menu.contains(e.target as Node)) closeMenu();
+}, { capture: true, passive: true });
+menu.addEventListener('contextmenu', (e) => e.preventDefault());
 
 let toastTimer = 0;
 function say(text: string) {
@@ -98,6 +125,7 @@ function placeLine(line: w.LineKind, hex: Axial) {
 }
 
 function act(asked: Act) {
+  view = { ...view, menu: null };
   if (asked.type !== 'restart') view = { ...view, isRestarting: false };
   switch (asked.type) {
     case 'pick': view = { ...view, picked: view.picked === asked.good ? null : asked.good }; break;
@@ -136,7 +164,11 @@ addEventListener('keydown', (e) => {
   const way = pans[e.code];
   const key = e.code === 'Minus' ? '-' : e.code === 'Equal' ? '=' : /^Digit\d$/.test(e.code) ? e.code.slice(5) : '';
   const kind = key ? toolsOf(state)[TOOL_KEYS.indexOf(key)] : undefined;
-  if (way) map.panBy(...way);
+  if (e.code === 'Escape' && closeMenu()) return;
+  if (way) {
+    closeMenu();
+    map.panBy(...way);
+  }
   else if (kind) act({ type: 'place', kind });
   else if (e.code === 'KeyR' && view.placing) {
     // Directions count counterclockwise, R turns clockwise.
@@ -158,7 +190,7 @@ function mark() {
   const line = placing && isLine(placing) ? placing : null;
   const way = line && hover && points.length > 0 ? wayTo(state, line, points, hover) : undefined;
   map.mark({
-    chosen, hover,
+    chosen: view.menu ?? chosen, hover,
     ghost: placing && !isLine(placing) && hover ? { kind: placing, hex: hover, facing: view.facing, isGood: w.order(state, buildOrder(placing, hover)).ok } : null,
     way: !line ? null : way ? { line, from: way.from, hexes: way.hexes, under: way.under, to: way.to, isGood: !way.problem }
       : points.length > 0 ? { line, from: points[0]!, hexes: [], under: [], to: points[0]!, isGood: true } : null,
@@ -172,6 +204,14 @@ function show(id: string, html: string) {
   setHtml(part(id), html);
 }
 
+function showMenu() {
+  const html = menuPanel(state, view);
+  if (shown.get('menu') === html && !html) return;
+  show('menu', html);
+  // It stays on the screen, also when it grows.
+  Object.assign(menu.style, { left: `${Math.max(4, Math.min(menuAt.x + MENU_GAP, innerWidth - menu.offsetWidth - 4))}px`, top: `${Math.max(4, Math.min(menuAt.y, innerHeight - menu.offsetHeight - 4))}px` });
+}
+
 function refresh() {
   map.show(state);
   mark();
@@ -179,6 +219,7 @@ function refresh() {
   show('rocky', rockyPanel(state, view));
   show('tile', tilePanel(state, view));
   show('build', buildPanel(state, view));
+  showMenu();
 }
 refresh();
 

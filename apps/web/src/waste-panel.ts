@@ -17,6 +17,8 @@ export interface View {
   readonly points: readonly Axial[];
   /** The way a long building will point. */
   readonly facing: number;
+  /** The tile whose menu is open. */
+  readonly menu: Axial | null;
   readonly isRestarting: boolean;
 }
 
@@ -116,8 +118,7 @@ export function jobText(state: w.State, job: w.Job): string {
     case 'build': return `Build the ${w.buildingDef(job.kind).label}`;
     case 'fill': return `Bring ${w.inWords(job.goods)} to the ${at(job.building)}`;
     case 'work': {
-      const { kind, recipe } = state.buildings.find((b) => b.id === job.building)!;
-      return `Work the ${w.buildingDef(kind).label}: ${w.goodDef(w.goodsIn(w.recipeDef(recipe!)!.gives)[0]![0]).label}, ${job.done} of ${job.count} rounds`;
+      return `Work the ${at(job.building)}: ${w.goodDef(w.goodsIn(w.recipeDef(job.recipe)!.gives)[0]![0]).label}, ${job.done} of ${job.count} rounds`;
     }
     case 'staff': return `Put ${job.amount} ${job.amount === 1 ? 'mite' : 'mites'} into the ${at(job.building)}`;
     case 'dismiss': return `Take ${job.amount} ${job.amount === 1 ? 'mite' : 'mites'} out of the ${at(job.building)}`;
@@ -160,7 +161,7 @@ export function rockyPanel(state: w.State, { picked, isRestarting }: View): stri
   return `<h2>Rocky’s pack</h2><div class="slots">${cells.join('')}</div>
 ${held ? `<div class="row"><span class="grow">${state.rocky.pack[held]} ${w.goodDef(held).label}</span>${button({ type: 'discard', good: held }, 'Throw away')}</div>` : ''}
 <h2>Make by hand</h2>${byHand.join('')}
-<h2>Orders</h2>${jobs.length > 0 ? jobs.join('') : '<p class="quiet">None. Click a find on the map, or right-click to send Rocky somewhere.</p>'}
+<h2>Orders</h2>${jobs.length > 0 ? jobs.join('') : '<p class="quiet">None. Left-click open ground to send Rocky there. Right-click anything for what Rocky can do.</p>'}
 <h2>Game</h2><div class="row">${isRestarting ? `<span class="grow">Lose this game?</span>${button({ type: 'restart' }, 'Start over')}` : button({ type: 'ask-restart' }, 'New game')}</div>`;
 }
 
@@ -315,6 +316,65 @@ export function tilePanel(state: w.State, { chosen }: View): string {
     : gives.length > 0 ? ['Shore of the brine pool', 'Soft clay lies here. It never runs out. You can also build on it.']
     : ['Bare ground', 'Room for a building.'];
   return `<h2>${title}</h2><p class="quiet">${about}</p>${below ? `<div class="row"><span class="grow">${'aqueduct' === lineOf(state, below) ? 'An aqueduct' : 'A track'} runs below</span>${button({ type: 'choose', hex: below.hexes[0]! }, 'Show')}</div>` : ''}${site ? '' : gives.map((good) => `<div class="row">${icon(good)}<span class="grow">${w.goodDef(good).label}</span>${ask(state, { type: 'gather', hex: chosen, good }, `Gather ${w.GATHER_COUNT}`)}</div>`).join('')}`;
+}
+
+/** Whether a click on a tile sends Rocky there: on open ground, with nothing to look at. */
+export const isOpenGround = (state: w.State, hex: Axial): boolean => {
+  const land = w.landOf(state.seed);
+  return w.canWalk(land, hex) && !land.findAt.has(hexKey(hex)) && w.gatherable(land, hex).length === 0 && !w.buildingAt(state, hex) && !w.trackAt(state, hex) && !w.aqueductAt(state, hex)
+    && !state.jobs.some((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, hex)));
+};
+
+/** The menu of a right click: in short words, what Rocky can do there. */
+export function menuPanel(state: w.State, { menu: hex }: View): string {
+  if (!hex) return '';
+  const item = (order: w.Order, label: string, more = '') => {
+    const outcome = w.order(state, order);
+    return button(order, `${label}${more ? `<span>${more}</span>` : ''}`, { refusal: outcome.ok ? undefined : outcome.reason, css: 'item' });
+  };
+  const good = (id: w.GoodId, verb: string) => `${icon(id)}<span>${verb} ${w.goodDef(id).label}</span>`;
+  const plain = (label: string) => `<span>${label}</span>`;
+  const building = w.buildingAt(state, hex);
+  const track = building ? undefined : w.trackAt(state, hex);
+  const aqueduct = building ? undefined : w.aqueductAt(state, hex);
+  const land = w.landOf(state.seed);
+  const hasMites = state.discoveries.includes('mites');
+  const hasPaste = state.discoveries.includes('fluids');
+  let title = '';
+  const items: string[] = [];
+  if (building) {
+    const { id, kind } = building;
+    const def = w.buildingDef(kind);
+    title = def.label;
+    const recipes = w.recipesAt(state.seed, kind, building.hex).filter((r) => !r.after || state.discoveries.includes(r.after));
+    const makes = (r: w.Recipe) => w.goodsIn(r.gives)[0]![0];
+    const nameOf = (r: w.Recipe) => r.label ?? w.goodDef(makes(r)).label;
+    if (def.places) {
+      items.push(...recipes.map((r) => `<div class="row">${icon(makes(r))}<span class="grow">${nameOf(r)}</span>${[1, 5, 10].map((count) => ask(state, { type: 'work', building: id, recipe: r.id, count }, `×${count}`)).join('')}</div>`));
+      if (hasMites) items.push(item({ type: 'staff', building: id, amount: 1 }, good('worker', 'Add'), `${building.crew?.mites ?? 0} / ${def.places}`));
+      if (building.crew?.mites) items.push(...(hasPaste ? ['paste', 'peat'] as const : ['peat'] as const).map((food) => item({ type: 'serve', building: id, good: food, amount: 5 }, good(food, 'Feed 5'))));
+    } else if (recipes.length > 1) items.push(...recipes.map((r) => button({ type: 'recipe', building: id, recipe: r.id }, `${icon(makes(r))}<span>Make ${nameOf(r)}</span>`, { css: 'item', isOn: r.id === building.recipe })));
+    if (building.recipe && w.usesOf(w.recipeDef(building.recipe)!).some((g) => !w.isFluid(g))) items.push(item({ type: 'fill', building: id }, plain('Fill up')));
+    items.push(...w.goodsIn(w.readyIn(building)).filter(([g]) => !w.isFluid(g)).map(([g, n]) => item({ type: 'take', building: id, good: g }, good(g, 'Take'), String(n))));
+    if (kind === 'stockpile') items.push(...w.goodsIn(state.rocky.pack).filter(([g]) => w.stockpileRoom(building, g) > 0).map(([g, n]) => item({ type: 'stow', building: id, good: g }, good(g, 'Store'), String(n))));
+    if (kind === 'lab') items.push(...w.DISCOVERIES.filter((d) => !d.isLater && !state.discoveries.includes(d.id)).map((d) => item({ type: 'research', discovery: d.id }, plain(d.label), chips(d.price))));
+  } else if (track) {
+    title = 'Stone Track';
+    items.push(item({ type: 'assign', track: track.id, amount: 1 }, good('worker', 'Add'), String(w.mitesOn(track))));
+    if (w.mitesOn(track) > 0) items.push(...(hasPaste ? ['paste', 'peat'] as const : ['peat'] as const).map((food) => item({ type: 'feed', track: track.id, good: food, amount: 5 }, good(food, 'Feed 5'))));
+    const turn: w.Order = { type: 'reverse', track: track.id };
+    if (w.order(state, turn).ok) items.push(item(turn, plain('Reverse')));
+  } else if (aqueduct) {
+    title = 'Brine Aqueduct';
+    items.push(item({ type: 'drain', aqueduct: aqueduct.id }, plain('Take up')));
+  } else {
+    const kind = land.findAt.get(hexKey(hex));
+    const gives = w.gatherable(land, hex);
+    title = kind ? w.FINDS[kind].label : gives.length > 0 ? 'Shore' : '';
+    items.push(...gives.map((g) => item({ type: 'gather', hex, good: g }, good(g, 'Gather'), String(w.GATHER_COUNT))));
+  }
+  if (w.canWalk(land, hex)) items.push(item({ type: 'walk', hex }, plain('Walk here')));
+  return items.length === 0 ? '' : `${title ? `<h2>${title}</h2>` : ''}${items.join('')}`;
 }
 
 /** Why something in the build bar cannot be ordered now, wherever it would stand. */

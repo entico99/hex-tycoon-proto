@@ -549,6 +549,20 @@ describe('machines that need a worker', () => {
     expect(w.owned(end)).toEqual({ worker: 1 });
   });
 
+  test('work can be ordered for any recipe ahead, and the machine changes when Rocky begins', () => {
+    const state = made('loom', { cord: 3, wild: 1 });
+    expect(refusal(state, { type: 'work', building: 1, recipe: 'harness', count: 1 })).toBe('Needs 1 Fiber Saddlebag more');
+    const planned = given(state, { type: 'work', building: 1, recipe: 'sew', count: 1 }, { type: 'work', building: 1, recipe: 'harness', count: 1 });
+    expect([first(planned).recipe, w.forecast(planned)]).toEqual(['sew', { worker: 1 }]);
+    const end = until(planned, idle);
+    expect([first(end).recipe, w.owned(end)]).toEqual(['harness', { worker: 1 }]);
+    expect(refusal(state, { type: 'work', building: 1, recipe: 'harness-tamed', count: 1 })).toContain('Fluid Trenching');
+    expect(refusal(state, { type: 'work', building: 1, recipe: 'brick', count: 1 })).toBe('Rocky cannot work here');
+    // Before version 7, work had no recipe of its own.
+    const old = { ...planned, version: 6, jobs: planned.jobs.slice(0, 1).map((j) => ({ ...j, recipe: undefined })) };
+    expect(w.load(JSON.stringify(old))!.jobs).toMatchObject([{ recipe: 'sew' }]);
+  });
+
   test('one mite gives half speed, two give all of it, and food counts as on a track', () => {
     const bricks = (crew: Partial<w.Crew>) => first(run(made('kiln', {}, { clay: 20, peat: 10 }, crew), 60_000)).stock.brick;
     expect([bricks({ mites: 2, paste: 20 }), bricks({ mites: 1, paste: 20 }), bricks({ mites: 2, food: 20 }), bricks({ mites: 2 })]).toEqual([20, 10, 10, 4]);

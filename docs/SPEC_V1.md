@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D77 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D78 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -866,6 +866,15 @@ Marcin asked for a way over or under tracks on 2027-01-01 (21:32): straight only
 - **Price**: 6 Ceramic Bricks for each, and nothing for the tiles underground (Claude). It comes with the Stone Track, and with the Brine Aqueduct in discovery 3.
 - **Laid by itself** (Claude): a line goes underground where something is in its way and the way around would be more than 4 tiles longer. A click on something in the way takes the line under it.
 - **Mites keep their speed** and are out of sight. A dashed line joins the two mouths, and the one where they went in shows how many of them stand in a queue below.
+
+### D78. The wasteland: left click moves, right click opens a menu
+
+Marcin asked for it on 2027-01-01 (21:48), in short words. It is for the wasteland only; the old game keeps D65.
+
+- **A left click on open ground** sends Rocky there. On a building, a track, a resource or the shore it opens the panel, as before (Claude).
+- **A right click** opens a menu with what Rocky can do there: gather, work every recipe of a Kiln or a Loom, research, fill, take, store, add and feed mites, and Walk here. What is refused is dimmed and says why. Removing things stays in the panel (Claude).
+- **Work for any recipe can be ordered ahead.** The machine changes to it when Rocky begins, and keeps it (Claude).
+- A press elsewhere, Esc or the wheel closes the menu and does nothing else on the map. A right click still leaves what is being placed (Claude).
 
 ## Rules and numbers
 

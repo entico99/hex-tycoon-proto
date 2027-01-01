@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
-import { buildPanel, goalOf, jobText, rockyPanel, slotsOf, tilePanel, toolsOf, waitText, type View } from '../src/waste-panel.ts';
+import { buildPanel, goalOf, isOpenGround, jobText, menuPanel, rockyPanel, slotsOf, tilePanel, toolsOf, waitText, type View } from '../src/waste-panel.ts';
 
-const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, isRestarting: false };
+const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, isRestarting: false };
 const start = w.newGame(1);
 const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind && w.isOnLand(f.hex))!.hex;
 const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
@@ -117,4 +117,37 @@ test('a machine that needs a worker says so, and offers Rocky and its places', (
   expect(job.ok && jobText(job.state, job.state.jobs[0]!)).toBe('Work the Kiln: Ceramic Brick, 0 of 5 rounds');
   // Both of its tiles open the same panel.
   expect(tilePanel(working, { ...view, chosen: w.tilesOf(working.buildings[0]!)[1]! })).toContain('<h2>Kiln</h2>');
+});
+
+describe('the menu of a right click', () => {
+  const at = (state: w.State, menu: w.Building['hex']) => menuPanel(state, { ...view, menu });
+  const discoveries = ['kiln', 'mites'] as const;
+
+  test('offers what can be gathered, and a walk everywhere', () => {
+    expect(at(start, find('basalt'))).toMatch(/Gather Basalt.*Walk here/s);
+    const bare = w.LAND.find((h) => isOpenGround(start, h))!;
+    expect(at(start, bare)).toContain('Walk here');
+    expect(at(start, bare)).not.toContain('Gather');
+    expect(at(start, { q: 40, r: 0 })).toBe('');
+    expect(menuPanel(start, view)).toBe('');
+  });
+
+  test('offers every recipe of a machine that Rocky can work', () => {
+    const loom: w.Building = { ...kiln, kind: 'loom', recipe: 'sew', facing: 0, crew: { mites: 0, ...w.EMPTY_LARDER } };
+    const menu = at({ ...start, discoveries, buildings: [loom] }, kiln.hex);
+    expect(menu).toMatch(/Fiber Saddlebag.*×1.*Worker Mite.*×10/s);
+    expect(menu).toContain('0 / 2');
+  });
+
+  test('offers what is left to research', () => {
+    const menu = at({ ...start, discoveries: ['kiln'], buildings: [{ ...kiln, kind: 'lab', recipe: null }] }, kiln.hex);
+    expect(menu).toContain('Mite Husbandry');
+    expect(menu).not.toContain('Kiln Firing');
+  });
+
+  test('a left click walks on open ground only', () => {
+    expect(isOpenGround(start, find('basalt'))).toBe(false);
+    const bare = w.LAND.find((h) => isOpenGround(start, h))!;
+    expect(isOpenGround({ ...start, buildings: [{ ...kiln, kind: 'lab', recipe: null, hex: bare }] }, bare)).toBe(false);
+  });
 });

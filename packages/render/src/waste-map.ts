@@ -76,7 +76,7 @@ export interface WasteMarks {
 interface Hooks {
   onTap(hex: Axial): void;
   onHover(hex: Axial | null, at: Point): void;
-  onRightClick(hex: Axial): void;
+  onRightClick(hex: Axial, at: Point): void;
 }
 
 /** How much of the present job is done, from 0 to 1. Null while Rocky walks or has nothing to do. */
@@ -84,7 +84,7 @@ export function progressOf({ rocky, jobs, buildings }: wasteland.State): number 
   const job = jobs[0];
   if (job?.type === 'work' && wasteland.goodsIn(job.goods).length === 0) {
     const machine = buildings.find((b) => b.id === job.building)!;
-    return (job.done + machine.workedMs / wasteland.recipeDef(machine.recipe!)!.ms) / job.count;
+    return (job.done + (machine.recipe === job.recipe ? machine.workedMs / wasteland.recipeDef(job.recipe)!.ms : 0)) / job.count;
   }
   if (!job || rocky.workMs === 0 && job.done === 0) return null;
   return (job.done + Math.min(1, rocky.workMs / wasteland.jobMs(job))) / ('count' in job ? job.count : 1);
@@ -185,7 +185,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     onZoom: (anchor, factor) => moveCamera(zoomAt(camera, view, anchor, factor, MIN_ZOOM)),
     onTap: (point) => hooks.onTap(hexAt(point)),
     onHover: (point) => hooks.onHover(point && hexAt(point), point ?? { x: 0, y: 0 }),
-    onRightClick: (point) => hooks.onRightClick(hexAt(point)),
+    onRightClick: (point) => hooks.onRightClick(hexAt(point), point),
     onGrab: () => false, onDrag() {}, onDrop() {},
   });
 
