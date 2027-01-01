@@ -18,6 +18,11 @@ const STRIDE = 8.7;
 /** Below this zoom the hexes have no outlines. */
 const GRID_ZOOM = 0.35;
 
+/** After the last turn of the wheel the ground is painted anew in this time. Until then it is only stretched. */
+const SETTLE_MS = 120;
+/** It is painted earlier if it has shrunk to this share, before its edges show too much. */
+const MIN_STRETCH = 0.7;
+
 const COLORS = {
   ground: '#0d1011', grid: '#222a2c', hopper: '#3b464a', outline: '#8fa39f', selected: '#ffffff', text: '#e6ebe4',
   loaded: '#d79b70', empty: '#9aa9ad',
@@ -120,6 +125,9 @@ export function createMiteMap(root: HTMLElement, art: MiteArt, ends: (track: Mit
   let steppedAt = 0;
   let selected: number | null = null;
   let isStillStale = true;
+  let zoomedAt = -Infinity;
+  /** The camera that the ground was painted for. */
+  let painted: Camera | undefined;
   const laid = new Map<readonly Axial[], Drawn>();
   const sprites = createSprites(() => (isStillStale = true));
 
@@ -137,10 +145,12 @@ export function createMiteMap(root: HTMLElement, art: MiteArt, ends: (track: Mit
       Object.assign(canvas.style, { width: `${view.width}px`, height: `${view.height}px` });
     }
     isStillStale = true;
+    painted = undefined;
   };
   addEventListener('resize', resize);
 
   const moveCamera = (next: Camera) => {
+    if (next.zoom !== camera.zoom) zoomedAt = performance.now();
     camera = next;
     isStillStale = true;
   };
@@ -202,9 +212,11 @@ export function createMiteMap(root: HTMLElement, art: MiteArt, ends: (track: Mit
       for (const { hex, shape, turns } of drawn.pieces) {
         const picture = art.track[shape];
         if (!picture || !sprites.has(picture.src)) continue;
-        const size = Math.max(1, Math.round(picture.size * px));
+        // Pictures are kept in a few sizes and fitted from those, because a new one is slow to make.
+        const kept = 2 ** Math.ceil(Math.log2(picture.size * px));
+        const size = picture.size * px;
         const { x, y } = hexToWorld(hex);
-        ctx.drawImage(sprites.get(picture.src, size, size, { isUnderLens: false, turns }), Math.round(left + x * scale - size / 2), Math.round(top + y * scale - size / 2));
+        ctx.drawImage(sprites.get(picture.src, kept, kept, { isUnderLens: false, turns }), left + x * scale - size / 2, top + y * scale - size / 2, size, size);
       }
       ctx.setTransform(scale, 0, 0, scale, left, top);
       const names = ends(track);
@@ -240,7 +252,16 @@ export function createMiteMap(root: HTMLElement, art: MiteArt, ends: (track: Mit
         ctx.globalAlpha = 1;
       }
     }
+    canvas.style.transform = '';
+    painted = camera;
     isStillStale = false;
+  }
+
+  /** Stretches the painted ground to where the camera is now. */
+  function stretchStill(from: Camera) {
+    const stretch = camera.zoom / from.zoom;
+    const [x, y] = [(from.x - camera.x) * camera.zoom, (from.y - camera.y) * camera.zoom];
+    still.canvas.style.transform = `translate(${x}px, ${y}px) scale(${stretch})`;
   }
 
   function drawMites(now: number) {
@@ -291,7 +312,11 @@ export function createMiteMap(root: HTMLElement, art: MiteArt, ends: (track: Mit
 
   const frame = (now: number) => {
     const began = performance.now();
-    if (isStillStale) drawStill();
+    if (isStillStale) {
+      const isZooming = painted && now - zoomedAt < SETTLE_MS && camera.zoom / painted.zoom > MIN_STRETCH;
+      if (isZooming) stretchStill(painted!);
+      else drawStill();
+    }
     drawMites(now);
     hooks.onFrame(performance.now() - began);
     requestAnimationFrame(frame);
