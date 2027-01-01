@@ -1,11 +1,11 @@
-import { add, DIRECTIONS, equals, hexKey, neighbors, type Axial } from './hex.ts';
+import { add, DIRECTIONS, distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
 import {
   BADGE_BRICKS, BADGE_MITES, BADGE_MORE_MITES, BADGES, buildingDef, DISCOVERIES, FUEL_ROOM, FUEL_ROUNDS, LARDER, TRACK_MS, discoveryDef, GATHER_COUNT, GATHER_MS, goodDef, GOODS, goodsIn, HANDLE_MS, inWords, isFluid, lacks, lineCost, LINES, MACHINE_ROOM, MACHINE_ROUNDS,
   MAX_JOBS, PACK_SLOTS, plus, recipeDef, RECIPES, REMOVE_MS, STEP_MS, STOCKPILE_ROOM, usesOf,
   type BadgeId, type BuildingKind, type DiscoveryId, type FoodId, type GoodId, type Goods, type LineKind, type Recipe,
 } from './waste-data.ts';
 import { canWalk, gatherable, landOf, placesAt, reach, stepToward } from './waste-land.ts';
-import { eat, EMPTY_LARDER, findLine, isLine, tunnelsOf, mitesOn, percentOf, putMites, runTrack, turnTrack, type Aqueduct, type Larder, type Track, type Way } from './waste-tracks.ts';
+import { eat, EMPTY_LARDER, findLine, isLine, tunnelsOf, mitesOn, percentOf, putMites, runTrack, turnTrack, type Aqueduct, type Larder, type Track, type TrackMite, type Way } from './waste-tracks.ts';
 
 export * from './waste-data.ts';
 export * from './waste-land.ts';
@@ -65,6 +65,8 @@ export type Job = {
   | { readonly type: 'feed'; readonly track: number; readonly good: FoodId; readonly amount: number }
   | { readonly type: 'lift'; readonly track: number }
   | { readonly type: 'drain'; readonly aqueduct: number }
+  /** A track or an aqueduct gets another way between the same two buildings (D80). `back` is what comes back of its price. */
+  | ({ readonly type: 'reroute'; readonly line: number; readonly goods: Goods; readonly back: Goods } & Way)
 );
 
 export interface Rocky {
@@ -120,6 +122,7 @@ export type Order =
   | { readonly type: 'drain'; readonly aqueduct: number }
   /** From the building where mites load, or brine comes from, to the other one. */
   | { readonly type: LineKind; readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[]; readonly under?: readonly Axial[] }
+  | ({ readonly type: 'reroute'; readonly line: number } & Way)
   | { readonly type: 'cancel'; readonly job: number }
   | { readonly type: 'discard'; readonly good: GoodId };
 
@@ -209,6 +212,7 @@ function needsOf(job: Job): Goods {
     case 'craft': return plus({}, recipeDef(job.recipe)!.needs, job.count - job.done);
     case 'build': return buildingDef(job.kind).cost;
     case 'work':
+    case 'reroute':
     case 'fill': return job.goods;
     case 'staff': return { worker: job.amount };
     case 'serve': return { [job.good]: job.amount };
@@ -242,6 +246,7 @@ export function forecast(state: State): Goods {
       const inside = lacks(plus(job.goods, beside), plus({}, recipe.needs, job.count - job.done));
       if (machine.recipe !== job.recipe) goods = plus(goods, Object.fromEntries(goodsIn(inside).filter(([id]) => !uses[id])), -1);
     }
+    else if (job.type === 'reroute') goods = plus(goods, job.back);
     else if (job.type === 'dismiss') goods = plus(goods, { worker: job.amount });
     else if (job.type === 'recall') goods = plus(goods, { worker: job.amount });
     else if (job.type === 'remove') goods = plus(goods, buildingDef(buildingOf(state, job.building)!.kind).cost);
@@ -264,9 +269,12 @@ const payable = (state: State, needs: Goods): string | undefined => {
   return goodsIn(missing).length > 0 ? `Needs ${inWords(missing)} more` : undefined;
 };
 
+/** A job that lays tiles, and where. */
+const lays = (job: Job): job is Job & { readonly type: LineKind | 'reroute' } => job.type === 'track' || job.type === 'aqueduct' || job.type === 'reroute';
+
 const isTaken = (state: State, hex: Axial): boolean =>
   buildingAt(state, hex) !== undefined || trackAt(state, hex) !== undefined || aqueductAt(state, hex) !== undefined
-  || state.jobs.some((j) => (j.type === 'build' ? covers(j, hex) : (j.type === 'track' || j.type === 'aqueduct') && liesOn(hex)(j)));
+  || state.jobs.some((j) => (j.type === 'build' ? covers(j, hex) : lays(j) && liesOn(hex)(j)));
 
 /** Why a building cannot stand here, or undefined if it can. The price is not looked at. */
 export function siteProblem(state: State, hex: Axial, kind: BuildingKind, facing = 0): string | undefined {
@@ -286,10 +294,80 @@ const isFreeForTrack = (state: State) => (hex: Axial): boolean =>
 
 /** Where they can pass underground: under whatever there is but brine and rifts, with one of them under a tile. */
 const canDig = (state: State) => (hex: Axial): boolean =>
-  canWalk(landOf(state.seed), hex) && !tunnelAt(state, hex) && !state.jobs.some((j) => (j.type === 'track' || j.type === 'aqueduct') && has(j.under, hex));
+  canWalk(landOf(state.seed), hex) && !tunnelAt(state, hex) && !state.jobs.some((j) => lays(j) && has(j.under, hex));
 
 /** The way of a track or an aqueduct from a building through some points, the last of which may be a building. Undefined if there is none. */
-export const trackWay = (state: State, points: readonly Axial[]): Way | undefined => findLine(points, isFreeForTrack(state), canDig(state));
+export function trackWay(state: State, points: readonly Axial[]): Way | undefined {
+  const isFree = isFreeForTrack(state);
+  // Points that lie side by side were laid by hand, tile by tile. They stay as they are, and only the rest is looked for.
+  const isNext = (i: number) => distance(points[i]!, points[i + 1]!) === 1;
+  const all = points.length - 1;
+  let [lead, tail] = [0, 0];
+  while (lead < all && isNext(lead)) lead++;
+  if (lead === all && all > 1) {
+    const hexes = points.slice(1, -1);
+    const under = hexes.filter((h) => !isFree(h));
+    if (isLine(points[0]!, hexes, points[all]!, under) && under.every(canDig(state))) return { hexes, under };
+  }
+  while (tail < all && isNext(all - tail - 1)) tail++;
+  if (tail > lead) {
+    const back = trackWay(state, [...points].reverse());
+    return back && { hexes: [...back.hexes].reverse(), under: back.under };
+  }
+  // The search goes on from two tiles above the ground, so that it keeps to the gentle turn there.
+  let seam = lead - 1;
+  while (seam > 0 && !(isFree(points[seam]!) && isFree(points[seam + 1]!))) seam--;
+  if (lead === all || seam <= 0) return findLine(points, isFree, canDig(state));
+  const kept = points.slice(1, seam + 1);
+  const rest = findLine(points.slice(seam), (h) => isFree(h) && !has(kept, h), (h) => canDig(state)(h) && !has(kept, h));
+  return rest && { hexes: [...kept, ...rest.hexes], under: [...kept.filter((h) => !isFree(h)), ...rest.under] };
+}
+
+/** The two tiles of the buildings that a line joins, and the state as if it did not lie there. */
+function without(state: State, id: number): { readonly ends: readonly [Axial, Axial]; readonly rest: State; readonly line: Track | Aqueduct; readonly kind: LineKind } | undefined {
+  const track = trackOf(state, id);
+  if (track) return { kind: 'track', line: track, ends: endsOf(state, track.from.building, track.to.building), rest: { ...state, tracks: state.tracks.filter((t) => t !== track) } };
+  const aqueduct = aqueductOf(state, id);
+  return aqueduct && { kind: 'aqueduct', line: aqueduct, ends: endsOf(state, aqueduct.from, aqueduct.to), rest: { ...state, aqueducts: state.aqueducts.filter((a) => a !== aqueduct) } };
+}
+
+/** What another way for a line costs, and what comes back. */
+export function rerouteCost(state: State, id: number, way: Way): { readonly pays: Goods; readonly back: Goods } {
+  const { kind, line } = without(state, id)!;
+  const [old, now] = [priceOf(kind, line), priceOf(kind, way)];
+  return { pays: lacks(old, now), back: lacks(now, old) };
+}
+
+/** A way for a line of which the tile at `index` is pulled to `goal`. As much as makes sense of the rest stays. Undefined if there is none. */
+export function bendWay(state: State, id: number, way: Way, index: number, goal: Axial): Way | undefined {
+  const { ends, rest } = without(state, id)!;
+  const [isFree, isDug] = [isFreeForTrack(rest), canDig(rest)];
+  const all = [ends[0], ...way.hexes, ends[1]];
+  const last = all.length - 1;
+  const at = index + 1;
+  const isAbove = (i: number) => i < 0 || i > last || !has(way.under, all[i]!);
+  let best: { readonly way: Way; readonly cost: number } | undefined;
+  for (let wide = 1, found = 0; found < 4 && wide <= last; wide++) {
+    if (best) found++;
+    const [a, b] = [Math.max(0, at - wide), Math.min(last, at + wide)];
+    if (![a - 1, a, b, b + 1].every(isAbove)) continue;
+    if (equals(goal, all[a]!) || equals(goal, all[b]!)) continue;
+    const [head, tail] = [all.slice(0, a), all.slice(b + 1)];
+    const kept = [...head, ...tail];
+    // One more tile on each side keeps the turns there gentle.
+    const points = [...head.slice(-1), all[a]!, goal, all[b]!, ...tail.slice(0, 1)];
+    const middle = findLine(points, (h) => isFree(h) && !has(kept, h), (h) => isDug(h) && !has(kept, h));
+    if (!middle) continue;
+    const bent: Way = { hexes: [...head.slice(1), ...middle.hexes, ...tail.slice(0, -1)], under: [...way.under.filter((h) => has(kept, h)), ...middle.under] };
+    if (!isLine(ends[0], bent.hexes, ends[1], bent.under)) continue;
+    const cost = 2 * bent.hexes.length + bent.hexes.filter((h) => !has(way.hexes, h)).length;
+    if (!best || cost < best.cost) best = { way: bent, cost };
+  }
+  return best?.way;
+}
+
+/** The tiles that Rocky has to lay for another way: those that are new, or go under the ground or out of it. */
+export const newTiles = (line: Way, way: Way): readonly Axial[] => way.hexes.filter((h) => !has(line.hexes, h) || has(line.under, h) !== has(way.under, h));
 
 /** What stands on a tile, or will stand there. */
 const planAt = (state: State, hex: Axial): Pick<Building, 'kind' | 'hex' | 'facing'> | undefined =>
@@ -511,6 +589,7 @@ export function order(state: State, asked: Order): Outcome {
     case 'reverse': {
       const track = trackOf(state, asked.track);
       if (!track) return no('There is no such track');
+      if (state.jobs.some((j) => j.type === 'reroute' && j.line === track.id)) return no('Rocky still has work on this track');
       const source = buildingOf(state, track.from.building)!;
       if (cargoBetween(state, buildingOf(state, track.to.building)!.hex, source.hex).length === 0) return no('Mites would find nothing to carry that way');
       if (!isLine(endsOf(state, track.to.building, source.id)[0], [...track.hexes].reverse(), source.hex, track.under)) return no('It ends where goods only go in, or only come out');
@@ -520,12 +599,25 @@ export function order(state: State, asked: Order): Outcome {
     }
     case 'lift':
       if (!trackOf(state, asked.track)) return no('There is no such track');
-      if (state.jobs.some((j) => 'track' in j && j.track === asked.track)) return no('Rocky still has work on this track');
+      if (state.jobs.some((j) => ('track' in j && j.track === asked.track) || (j.type === 'reroute' && j.line === asked.track))) return no('Rocky still has work on this track');
       return addJob(state, { type: 'lift', track: asked.track });
     case 'drain':
       if (!aqueductOf(state, asked.aqueduct)) return no('There is no such aqueduct');
+      if (state.jobs.some((j) => j.type === 'reroute' && j.line === asked.aqueduct)) return no('Rocky still has work on this aqueduct');
       if (state.jobs.some((j) => j.type === 'drain' && j.aqueduct === asked.aqueduct)) return no('This aqueduct is being taken up');
       return addJob(state, { type: 'drain', aqueduct: asked.aqueduct });
+    case 'reroute': {
+      const { line: id, hexes, under } = asked;
+      const found = without(state, id);
+      if (!found) return no('There is no such line');
+      const { ends, rest, line, kind } = found;
+      if (state.jobs.some((j) => (j.type === 'reroute' && j.line === id) || (j.type === 'lift' && j.track === id) || (j.type === 'drain' && j.aqueduct === id))) return no('Rocky still has work on it');
+      if (!isLine(ends[0], hexes, ends[1], under) || !under.every((h) => has(hexes, h)) || !hexes.every((h) => (has(under, h) ? canDig : isFreeForTrack)(rest)(h))) return no(`There is no way for ${kind === 'track' ? 'a track' : 'an aqueduct'} here`);
+      if (hexes.length === line.hexes.length && newTiles(line, asked).length === 0) return no('It lies like this already');
+      const { pays, back } = rerouteCost(state, id, asked);
+      const problem = payable(state, pays);
+      return problem ? no(problem) : addJob(state, { type: 'reroute', line: id, hexes, under, goods: pays, back });
+    }
     case 'cancel':
       return yes(withJobs(state, state.jobs.filter((j) => j.id !== asked.job)));
     case 'discard':
@@ -556,6 +648,7 @@ const withPack = (state: State, pack: Goods): State => ({ ...state, rocky: { ...
 const siteOf = (state: State, job: Job): Axial | undefined =>
   job.type === 'research' ? labOf(state)?.hex
     : job.type === 'track' || job.type === 'aqueduct' ? job.hexes[job.done]
+    : job.type === 'reroute' ? (newTiles(without(state, job.line)!.line, job)[job.done] ?? job.hexes[0])
     : job.type === 'drain' ? aqueductOf(state, job.aqueduct)!.hexes[0]
     : 'track' in job ? buildingOf(state, trackOf(state, job.track)!.from.building)!.hex
     : 'hex' in job ? job.hex : 'building' in job ? buildingOf(state, job.building)!.hex : state.rocky.hex;
@@ -620,7 +713,8 @@ export function jobMs(job: Job): number {
     case 'lift':
     case 'drain': return REMOVE_MS;
     case 'track':
-    case 'aqueduct': return TRACK_MS;
+    case 'aqueduct':
+    case 'reroute': return TRACK_MS;
     default: return HANDLE_MS;
   }
 }
@@ -719,6 +813,19 @@ function complete(state: State, job: Job): State {
       const filled = track.out.reduce((sum, m) => (m.good ? plus(sum, { [m.good]: m.load }) : sum), back);
       if (!fitsPack(filled)) return fail(state, 'Rocky’s pack has no room for what comes back, so the track stays');
       return finish(withPack({ ...state, tracks: state.tracks.filter((t) => t !== track) }, filled));
+    }
+    case 'reroute': {
+      const { line } = without(state, job.line)!;
+      const tiles = newTiles(line, job).length;
+      if (job.done + 1 < tiles) return again(state, tiles);
+      const filled = plus(plus(pack, job.goods, -1), job.back);
+      if (!fitsPack(filled)) return fail(state, 'Rocky’s pack has no room for what comes back, so the old way stays');
+      const { hexes, under } = job;
+      const track = trackOf(state, line.id);
+      // Mites keep their share of the way.
+      const moved = (mites: readonly TrackMite[]) => mites.map((m) => ({ ...m, at: Math.floor((m.at * hexes.length) / line.hexes.length) }));
+      return finish(withPack(track ? withTrack(state, { ...track, hexes, under, out: moved(track.out), back: moved(track.back) })
+        : { ...state, aqueducts: state.aqueducts.map((a) => (a.id === line.id ? { ...a, hexes, under } : a)) }, filled));
     }
     case 'drain': {
       const aqueduct = aqueductOf(state, job.aqueduct)!;

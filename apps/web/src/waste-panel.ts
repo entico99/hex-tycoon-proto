@@ -1,5 +1,5 @@
 import { progressOf } from '@hex/render';
-import { equals, hexKey, TILE, wasteland as w, type Axial } from '@hex/sim';
+import { distance, equals, hexKey, neighbors, TILE, wasteland as w, type Axial } from '@hex/sim';
 import { GOOD_ICONS, LINE_ICONS, WASTE_ART } from './waste-art.ts';
 
 /** Turns the state of the wasteland into the panels of its page (D72). What is allowed it asks the sim. */
@@ -19,6 +19,8 @@ export interface View {
   readonly facing: number;
   /** The tile whose menu is open. */
   readonly menu: Axial | null;
+  /** A finished line that gets another way: every way that the player made of it, the last one first to be taken back, and the one that a drag makes now. */
+  readonly route: { readonly line: number; readonly ways: readonly w.Way[]; readonly bent: w.Way | null } | null;
   /** What the player copied of a machine, to paste into others of its kind (D79). */
   readonly copied: { readonly kind: w.BuildingKind; readonly recipe: string } | null;
   readonly isRestarting: boolean;
@@ -28,7 +30,10 @@ export interface View {
 export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'ask-restart' | 'restart' }
   /** Turns what is being placed, by sixths of a full turn to the right. */
   | { readonly type: 'turn-ghost'; readonly by: number }
-  | { readonly type: 'copy' | 'paste'; readonly building: number };
+  | { readonly type: 'copy' | 'paste'; readonly building: number }
+  /** Begins to change the way of a line, takes back the last pin or bend, agrees with the new way, or leaves it. */
+  | { readonly type: 'route'; readonly line: number }
+  | { readonly type: 'take-back' | 'agree' | 'leave' };
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (good: w.GoodId) => `<img class="icon" src="${GOOD_ICONS[good]}" alt="" />`;
@@ -135,6 +140,7 @@ export function jobText(state: w.State, job: w.Job): string {
     case 'take': return `Take ${w.goodDef(job.good).label} from the ${at(job.building)}`;
     case 'remove': return `Take down the ${at(job.building)}`;
     case 'track': return `Lay track, ${job.done} of ${job.hexes.length}`;
+    case 'reroute': return `Change the route of the ${state.aqueducts.some((a) => a.id === job.line) ? 'aqueduct' : 'track'}`;
     case 'aqueduct': return `Lay aqueduct, ${job.done} of ${job.hexes.length}`;
     case 'drain': return 'Take up the aqueduct';
     case 'assign': return `Put ${job.amount} ${job.amount === 1 ? 'mite' : 'mites'} on the track`;
@@ -230,7 +236,7 @@ function trackPanel(state: w.State, track: w.Track): string {
 <div class="row">${icon('worker')}<span class="grow">${count} Worker ${count === 1 ? 'Mite' : 'Mites'}<small>${count > 0 ? `carry up to ${perMinute} a minute` : 'Rocky brings them from the Loom'}</small></span>${ask(state, { type: 'recall', track: id, amount: 1 }, '−1')}${ask(state, { type: 'assign', track: id, amount: 1 }, '+1')}${ask(state, { type: 'assign', track: id, amount: 5 }, '+5')}</div>
 ${food(track.food, 'peat', 'Peat', 'Half speed')}${state.discoveries.includes('fluids') || track.paste > 0 ? food(track.paste, 'paste', 'Nutrient Paste', 'Full speed') : ''}<p class="quiet">${speed === 100 ? 'They eat paste and walk at full speed.' : speed === w.PEAT_PERCENT ? 'They eat Peat and walk at half speed.' : 'They are hungry and walk at a quarter of full speed.'}</p>
 ${waits ? `<p><b>${waits}</b></p>` : ''}
-<div class="row">${ask(state, { type: 'lift', track: id }, 'Take up')}<span class="quiet">Blocks, bricks and mites come back</span></div>`;
+<div class="row">${button({ type: 'route', line: id }, 'Change route')}${ask(state, { type: 'lift', track: id }, 'Take up')}<span class="quiet">Blocks, bricks and mites come back</span></div>`;
 }
 
 const nameAt = (state: w.State, id: number) => w.buildingDef(state.buildings.find((b) => b.id === id)!.kind).label;
@@ -238,7 +244,7 @@ const nameAt = (state: w.State, id: number) => w.buildingDef(state.buildings.fin
 function aqueductPanel(state: w.State, aqueduct: w.Aqueduct): string {
   const { id, from, to } = aqueduct;
   return `<h2>Brine Aqueduct</h2><p class="quiet">Brine flows from the <b>${nameAt(state, from)}</b> to the <b>${nameAt(state, to)}</b>, ${lengthOf(aqueduct)}.</p>
-<div class="row">${ask(state, { type: 'drain', aqueduct: id }, 'Take up')}<span class="quiet">Bricks come back</span></div>`;
+<div class="row">${button({ type: 'route', line: id }, 'Change route')}${ask(state, { type: 'drain', aqueduct: id }, 'Take up')}<span class="quiet">Bricks come back</span></div>`;
 }
 
 /** What a machine can make now. */
@@ -413,8 +419,10 @@ export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
     if (w.mitesOn(track) > 0) items.push(...(hasPaste ? ['paste', 'peat'] as const : ['peat'] as const).map((food) => item({ type: 'feed', track: track.id, good: food, amount: 5 }, good(food, 'Feed 5'))));
     const turn: w.Order = { type: 'reverse', track: track.id };
     if (w.order(state, turn).ok) items.push(item(turn, plain('Reverse')));
+    items.push(button({ type: 'route', line: track.id }, plain('Change route'), { css: 'item' }));
   } else if (aqueduct) {
     title = 'Brine Aqueduct';
+    items.push(button({ type: 'route', line: aqueduct.id }, plain('Change route'), { css: 'item' }));
     items.push(item({ type: 'drain', aqueduct: aqueduct.id }, plain('Take up')));
   } else {
     const kind = land.findAt.get(hexKey(hex));
@@ -452,14 +460,83 @@ export function toolsOf(state: w.State): readonly Tool[] {
 /** The keys of the build bar, as they stand on the keyboard. */
 export const TOOL_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 
-export function buildPanel(state: w.State, { placing }: View): string {
+/** What a tile and the ends of a line cost, in words: each part has its own price. */
+const partsOf = (line: w.LineKind): readonly (readonly [w.Goods, string])[] => [[w.plus(w.lineCost(line, 1), w.lineCost(line, 0), -1), 'a tile'], ...(line === 'track' ? [[w.lineCost(line, 0), 'both ends'] as const] : [])];
+
+/** What is said and asked while a line is drawn, or gets another way. */
+function linePanel(state: w.State, { placing, points, route }: View): string {
+  if (route) {
+    const way = route.ways.at(-1)!;
+    const outcome = w.order(state, { type: 'reroute', line: route.line, ...way });
+    const { pays, back } = w.rerouteCost(state, route.line, way);
+    const price = [w.goodsIn(pays).length > 0 ? `costs ${chips(pays)}` : '', w.goodsIn(back).length > 0 ? `gives back ${chips(back)}` : ''].filter(Boolean).join(', ');
+    return `<div class="row"><b>Drag any tile of it to where it should go.</b>${price ? `<span>It ${price}</span>` : ''}${button({ type: 'agree' }, 'Lay it (Enter)', { refusal: outcome.ok ? undefined : outcome.reason })}${route.ways.length > 1 ? button({ type: 'take-back' }, 'Undo (Backspace)') : ''}${button({ type: 'leave' }, 'Leave (Esc)')}</div>`;
+  }
+  if (!placing || !isLine(placing)) return '';
+  const hint = points.length === 0 ? `Click the building where ${placing === 'track' ? 'mites load' : 'brine comes from'}, or hold the button there and drag.` : 'Click open ground to pin the route there, or drag from its last point tile by tile. Click a building to end it.';
+  return `<div class="row"><b>${hint}</b>${points.length > 0 ? button({ type: 'take-back' }, 'Undo (Backspace)') : ''}</div>`;
+}
+
+/** What stands at the mouse while a line is drawn: what each part of it costs, and what is missing. `drawn` is how it goes to the mouse. */
+export function costPanel(state: w.State, view: View, hover: Axial | null, drawn?: ReturnType<typeof wayTo>): string {
+  const row = (text: string, goods: w.Goods) => `<div class="row"><span class="grow">${text}</span>${chips(goods)}</div>`;
+  const parts = (line: w.LineKind, way: w.Way, more: number) => {
+    const [tiles, tunnels] = [way.hexes.length - way.under.length + more, w.tunnelsOf(way)];
+    const ends = w.lineCost(line, 0);
+    return [row(`${tiles} ${tiles === 1 ? 'tile' : 'tiles'}`, w.plus(w.lineCost(line, tiles), ends, -1)), ...(w.goodsIn(ends).length > 0 ? [row('Both ends', ends)] : []),
+      ...(tunnels > 0 ? [row(tunnels === 1 ? 'Underpass' : `${tunnels} underpasses`, w.plus({}, w.TUNNEL_COST, tunnels))] : [])].join('');
+  };
+  const red = (text: string) => `<p class="bad">${text}</p>`;
+  const lacking = (price: w.Goods) => {
+    const missing = w.lacks(w.forecast(state), price);
+    return w.goodsIn(missing).length > 0 ? red(`${w.inWords(missing)} missing`) : '';
+  };
+  if (view.route) {
+    const { line, ways, bent } = view.route;
+    const way = bent ?? ways.at(-1)!;
+    if (!bent && ways.length === 1) return '';
+    const { pays, back } = w.rerouteCost(state, line, way);
+    return `${parts(state.tracks.some((t) => t.id === line) ? 'track' : 'aqueduct', way, 0)}${w.goodsIn(pays).length > 0 ? row('You pay', pays) : ''}${w.goodsIn(back).length > 0 ? row('Comes back', back) : ''}${lacking(pays)}`;
+  }
+  const { placing, points } = view;
+  if (!placing || !isLine(placing) || !hover || !drawn || equals(points[0]!, hover)) return '';
+  const way = drawn;
+  if (way.hexes.length === 0) return way.problem ? red(way.problem) : '';
+  // Until it has reached a building, the tile under the mouse counts too.
+  const isEnd = w.isLineEnd(state, hover, placing);
+  if (!isEnd && !equals(way.to, hover)) return red(way.problem!);
+  const price = w.lineCost(placing, way.hexes.length - way.under.length + (isEnd ? 0 : 1), w.tunnelsOf(way));
+  const short = lacking(price);
+  return `${parts(placing, way, isEnd ? 0 : 1)}${short || (way.problem ? red(way.problem) : '')}`;
+}
+
+/** The tiles of a line that is dragged by hand, with the next tile under the mouse. Going back takes tiles away, and sharp corners are cut. */
+export function dragTo(path: readonly Axial[], goal: Axial): readonly Axial[] {
+  let all = [...path];
+  while (!equals(all.at(-1)!, goal)) {
+    const last = all.at(-1)!;
+    const next = neighbors(last).reduce((a, b) => (distance(b, goal) < distance(a, goal) ? b : a));
+    const seen = all.findIndex((h) => equals(h, next));
+    if (seen >= 0) all = all.slice(0, seen);
+    while (all.length > 1 && distance(all.at(-2)!, next) === 1) all.pop();
+    all.push(next);
+  }
+  return all;
+}
+
+/** The points of a line that are marked: not the tiles between two others that were dragged. */
+export const pinsOf = (points: readonly Axial[]): readonly Axial[] =>
+  points.filter((hex, i) => i > 0 && !(points[i + 1] && distance(points[i - 1]!, hex) === 1 && distance(hex, points[i + 1]!) === 1));
+
+export function buildPanel(state: w.State, view: View): string {
+  const { placing } = view;
   const goal = goalOf(state).build;
   const turns = placing && !isLine(placing) && w.buildingDef(placing).isLong;
-  const title = turns ? `<div class="row"><b>${w.buildingDef(placing).label}: goods go in at the mouse and come out at the other end.</b>${button({ type: 'turn-ghost', by: -1 }, '↺')}${button({ type: 'turn-ghost', by: 1 }, '↻ R')}</div>` : '<h1>Build</h1>';
+  const title = turns ? `<div class="row"><b>${w.buildingDef(placing).label}: goods go in at the mouse and come out at the other end.</b>${button({ type: 'turn-ghost', by: -1 }, '↺')}${button({ type: 'turn-ghost', by: 1 }, '↻ R')}</div>` : linePanel(state, view) || '<h1>Build</h1>';
   return `${title}<div class="tools">${toolsOf(state).map((tool, i) => {
     const { label, cost, about } = isLine(tool) ? { ...w.LINES[tool], cost: w.lineCost(tool, 1) } : w.buildingDef(tool);
     const src = isLine(tool) ? LINE_ICONS[tool] : WASTE_ART.buildings[tool].src;
-    return button({ type: 'place', kind: tool }, `<img src="${src}" alt="" /><span>${TOOL_KEYS[i]} ${label}</span><span>${chips(cost)}</span>`, { refusal: buildProblem(state, tool), isOn: tool === placing, title: about, ...(tool === goal ? { css: 'next' } : {}) });
+    return button({ type: 'place', kind: tool }, `<img src="${src}" alt="" /><span>${TOOL_KEYS[i]} ${label}</span>${isLine(tool) ? partsOf(tool).map(([goods, what]) => `<span>${chips(goods)} ${what}</span>`).join('') : `<span>${chips(cost)}</span>`}`, { refusal: buildProblem(state, tool), isOn: tool === placing, title: about, ...(tool === goal ? { css: 'next' } : {}) });
   }).join('')}</div>`;
 }
 
@@ -469,6 +546,11 @@ export function buildPanel(state: w.State, { placing }: View): string {
  */
 export function wayTo(state: w.State, line: w.LineKind, points: readonly Axial[], last: Axial): { readonly from: Axial; readonly to: Axial; readonly problem?: string } & w.Way {
   const { from, to, way } = w.lineThrough(state, line, [...points, last]);
+  // While it is dragged underground it is shown as far as it lies above.
+  for (let n = points.length - 1; !way && n >= Math.max(1, points.length - w.TUNNEL_TILES); n--) {
+    const begun = w.lineThrough(state, line, points.slice(0, n + 1));
+    if (begun.way && distance(points.at(-1)!, last) === 1) return { from: begun.from, to: begun.to, ...begun.way, problem: `It is underground here. Go on straight to where it comes up, after ${w.TUNNEL_TILES} tiles at most` };
+  }
   if (!way) return { from, to, hexes: [], under: [], problem: `There is no way for ${line === 'track' ? 'a track' : 'an aqueduct'} here. It turns by 60 degrees at most, and goes underground for ${w.TUNNEL_TILES} tiles at most` };
   if (!w.isLineEnd(state, last, line)) return { from, to, ...way };
   const outcome = w.order(state, { type: line, from, to, ...way });

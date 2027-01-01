@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D79 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D80 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -890,6 +890,15 @@ Marcin decided it on 2027-01-01 (22:31 to 22:35). It is for the Kiln and the Har
 - **A new machine waits for a recipe** if it has a choice, and sets itself if not. An order to Rocky to work a recipe sets it too (Claude). Machines in running games keep theirs.
 - **When the recipe changes**, what is left goes back to a Stockpile at the entry that holds that good. Otherwise it lies ready (Claude).
 - **Settings can be copied** to machines of the same kind, from the menu or with Ctrl+C and Ctrl+V. Today that is the recipe alone; goods, mites and direction are no settings (Claude).
+
+### D80. The wasteland: prices and routes of lines
+
+Marcin asked on 2027-01-01 (22:58) that each segment of a track has its own cost, and for a way to change the route by hand. It covers tracks and aqueducts.
+
+- **The prices stay** (Claude): a tile of track takes 1 Basalt Block, both ends together 4 bricks, an underpass 6, and a tile of aqueduct 1 brick. The build bar now names each part, and the running total stands at the mouse, with what is missing in red.
+- **Drawing by hand**: a click on open ground pins the route there. Holding the button and dragging lays it tile by tile, without looking for a way: going back takes tiles away, a sharp corner is cut, and what is in the way is passed underground. Backspace takes back the last point (Claude).
+- **Change route** (Claude), in the panel and the menu of a finished line: drag any tile elsewhere, as often as needed, and agree with Enter. The rest of the line stays where that makes sense.
+- Only the difference in price is paid or comes back. Rocky lays the new tiles, and the line runs on its old way until all of them are there. Mites, food and direction stay, and mites keep their share of the way (Claude).
 
 ## Rules and numbers
 

@@ -132,6 +132,7 @@ Marcin locked the design on 2027-01-01. It replaces the economy of the slice abo
 - [ ] Trial: Kiln and Loom on two tiles, worked by mites or Rocky, and a larger start (D76), and Marcin has played it
 - [ ] Underpasses for tracks and aqueducts (D77), and Marcin has played it
 - [ ] Stockpiles that trade with machines they touch, machines that wait for a recipe, and copied settings (D79), and Marcin has played it
+- [ ] The price of each part of a track, and routes by hand (D80), and Marcin has played it
 - [ ] Discoveries 4 to 6: the second Rocky, steam and glass
 - [ ] Discovery 7 and Spire Stage 1, on the map of 20 tiles a side
 - [ ] The wasteland replaces the old game

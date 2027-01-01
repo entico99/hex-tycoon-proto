@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
-import { buildPanel, goalOf, isOpenGround, jobText, menuPanel, pasteOrder, rockyPanel, slotsOf, tilePanel, toolsOf, turnOf, waitText, type View } from '../src/waste-panel.ts';
+import { buildPanel, costPanel, dragTo, goalOf, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, rockyPanel, slotsOf, tilePanel, toolsOf, turnOf, waitText, type View } from '../src/waste-panel.ts';
 
-const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, copied: null, isRestarting: false };
+const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, route: null, copied: null, isRestarting: false };
 const start = w.newGame(1);
 const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind && w.isOnLand(f.hex))!.hex;
 const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
@@ -183,4 +183,23 @@ test('the panel names the Stockpiles that touch a machine', () => {
   const state = { ...start, buildings: [long, pile] };
   expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('Gets Clay');
   expect(tilePanel(state, { ...view, chosen: pile.hex })).toContain('Supplies the Kiln');
+});
+
+test('a line dragged by hand has no sharp corners, and going back takes tiles away', () => {
+  const at = (q: number, r = 0) => ({ q, r });
+  const path = dragTo([at(0)], at(4));
+  expect(path).toEqual([at(0), at(1), at(2), at(3), at(4)]);
+  expect(dragTo(path, at(2))).toEqual([at(0), at(1), at(2)]);
+  // The corner at (2, 0) would be too sharp, so it is cut.
+  expect(dragTo([at(0), at(1), at(2)], at(1, 1))).toEqual([at(0), at(1), at(1, 1)]);
+  expect(pinsOf([at(0), at(1), at(2), at(3)])).toEqual([at(3)]);
+  expect(pinsOf([at(0), at(3), at(3, 3)])).toEqual([at(3), at(3, 3)]);
+});
+
+test('the price of a track is shown for each part', () => {
+  const state = { ...start, discoveries: ['kiln', 'mites'] as const, rocky: { ...start.rocky, pack: { brick: 4, block: 2 } } };
+  expect(buildPanel(state, view)).toMatch(/a tile.*both ends/s);
+  const way = { from: { q: 0, r: 0 }, to: { q: 5, r: 0 }, hexes: [1, 2, 3, 4].map((q) => ({ q, r: 0 })), under: [] };
+  const html = costPanel(state, { ...view, placing: 'track', points: [way.from] }, way.to, way);
+  expect(html).toMatch(/5 tiles.*Both ends.*3 Basalt Block missing/s);
 });

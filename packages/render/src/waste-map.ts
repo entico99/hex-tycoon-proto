@@ -72,13 +72,18 @@ export interface WasteMarks {
   readonly hover: Axial | null;
   readonly ghost: { readonly kind: wasteland.BuildingKind; readonly hex: Axial; readonly facing: number; readonly isGood: boolean } | null;
   /** A track or an aqueduct that is being drawn, from where mites load or brine comes from. */
-  readonly way: ({ readonly line: wasteland.LineKind; readonly from: Axial; readonly to: Axial; readonly isGood: boolean } & wasteland.Way) | null;
+  /** `pins` are points that the player gave it. */
+  readonly way: ({ readonly pins: readonly Axial[]; readonly line: wasteland.LineKind; readonly from: Axial; readonly to: Axial; readonly isGood: boolean } & wasteland.Way) | null;
 }
 
 interface Hooks {
   onTap(hex: Axial): void;
   onHover(hex: Axial | null, at: Point): void;
   onRightClick(hex: Axial, at: Point): void;
+  /** A drag with the left button begins here. True takes it, so that it does not move the map. */
+  onGrab(hex: Axial): boolean;
+  onDrag(hex: Axial, at: Point): void;
+  onDrop(): void;
 }
 
 /** How much of the present job is done, from 0 to 1. Null while Rocky walks or has nothing to do. */
@@ -89,7 +94,7 @@ export function progressOf({ rocky, jobs, buildings }: wasteland.State): number 
     return (job.done + (machine.recipe === job.recipe ? machine.workedMs / wasteland.recipeDef(job.recipe)!.ms : 0)) / job.count;
   }
   if (!job || rocky.workMs === 0 && job.done === 0) return null;
-  return (job.done + Math.min(1, rocky.workMs / wasteland.jobMs(job))) / ('count' in job ? job.count : 1);
+  return Math.min(1, (job.done + Math.min(1, rocky.workMs / wasteland.jobMs(job))) / ('count' in job ? job.count : 'hexes' in job ? job.hexes.length : 1));
 }
 
 /** What holds a machine up: a good that is missing, one that it is full of, or a worker when all else is there. */
@@ -189,7 +194,9 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     onTap: (point) => hooks.onTap(hexAt(point)),
     onHover: (point) => hooks.onHover(point && hexAt(point), point ?? { x: 0, y: 0 }),
     onRightClick: (point) => hooks.onRightClick(hexAt(point), point),
-    onGrab: () => false, onDrag() {}, onDrop() {},
+    onGrab: (point) => hooks.onGrab(hexAt(point)),
+    onDrag: (point) => hooks.onDrag(hexAt(point), point),
+    onDrop: () => hooks.onDrop(),
   });
 
   const enter = (ctx: CanvasRenderingContext2D) => {
@@ -590,6 +597,16 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         if (job.type === 'track') drawDocks(ctx, drawn);
         ctx.globalAlpha = 1;
       }
+      if (job.type === 'reroute') {
+        const track = state.tracks.find((t) => t.id === job.line);
+        const aqueduct = state.aqueducts.find((a) => a.id === job.line);
+        const line = track ? 'track' : 'aqueduct';
+        const drawn = lay(job, track ? wasteland.endsOf(state, track.from.building, track.to.building) : wasteland.endsOf(state, aqueduct!.from, aqueduct!.to));
+        ctx.globalAlpha = 0.45;
+        drawLine(ctx, line, drawn);
+        ctx.globalAlpha = 1;
+        drawTunnels(ctx, drawn, COLORS.below);
+      }
       if (job.type !== 'build') return;
       ctx.globalAlpha = 0.3 + (i === 0 ? 0.6 * (share ?? 0) : 0);
       const { at, angle, size } = poseOf(job);
@@ -630,6 +647,16 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         drawTunnels(ctx, drawn, color);
       }
       mark(to, color, 2.5);
+      for (const pin of marks.way.pins) {
+        const { x, y } = hexToWorld(pin);
+        ctx.beginPath();
+        ctx.arc(x, y, 7, 0, 2 * Math.PI);
+        ctx.fillStyle = COLORS.mark;
+        ctx.fill();
+        ctx.strokeStyle = COLORS.ring;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
     }
     if (marks.ghost) {
       ctx.globalAlpha = 0.65;
@@ -735,6 +762,9 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       } else if (!equals(old.rocky.hex, next.rocky.hex)) walker = passes(walker, hexToWorld(next.rocky.hex));
       const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}:${hexKey(b.hex)}:${b.facing ?? ''}:${b.crew?.mites ?? ''}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : wasteland.joinsOf(s, b).map((j) => `${j.way}${j.good}`)}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()} ${s.aqueducts.map((a) => a.id).join()}`;
       if (old && looks(old) !== looks(next)) isStillStale = true;
+      // Another way for a line.
+      const ways = (s: wasteland.State) => [...s.tracks, ...s.aqueducts].map((l) => l.hexes);
+      if (old && (old.tracks !== next.tracks || old.aqueducts !== next.aqueducts) && ways(old).some((hexes, i) => hexes !== ways(next)[i])) isStillStale = true;
       const jams = (s: wasteland.State) => JSON.stringify(jamsOf(s));
       if (old && old.tracks !== next.tracks && jams(old) !== jams(next)) isMovingStale = true;
       const waits = (s: wasteland.State) => JSON.stringify(s.buildings.map((b) => waitOf(s, b)));

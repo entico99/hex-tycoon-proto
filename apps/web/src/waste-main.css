@@ -204,6 +204,7 @@ body {
 
 .chip {
   display: inline-flex;
+  vertical-align: middle;
   align-items: center;
   gap: 3px;
 }
@@ -247,6 +248,27 @@ body {
 
 #toast.on {
   opacity: 1;
+}
+
+/* The price of a line, beside the mouse. */
+#cost {
+  top: 0;
+  left: 0;
+  width: max-content;
+  min-width: 150px;
+  max-width: 250px;
+  padding: 7px 10px 3px;
+  pointer-events: none;
+}
+
+.card .bad {
+  margin-bottom: 4px;
+  color: #ff8a75;
+}
+
+#build .row button {
+  width: auto;
+  padding: 4px 9px;
 }
 
 #menu {

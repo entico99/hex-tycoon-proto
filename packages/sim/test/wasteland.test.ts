@@ -699,6 +699,73 @@ describe('machines that need a worker', () => {
   });
 });
 
+describe('a route by hand', () => {
+  const at = (q: number, r = 0): Axial => ({ q, r });
+  const pile = (id: number, hex: Axial, stock: w.Goods = {}): w.Building => ({ id, kind: 'stockpile', hex, stock, recipe: null, workedMs: 0, heat: 0 });
+  const seed = Array.from({ length: 3000 }, (_, i) => i).find((s) => w.LAND.filter((h) => h.r <= 0 && h.r >= -2 && h.q >= -3 && h.q <= 3 && distance(h, HOME) <= 3).every((h) => !w.landOf(s).findAt.has(hexKey(h)) && w.canWalk(w.landOf(s), h)));
+  const piles = (pack: w.Goods = {}): w.State => ({ ...holding(pack, { nextId: 20, discoveries: ['kiln', 'mites', 'fluids'] }), seed: seed!, buildings: [pile(1, at(-3), { clay: 200 }), pile(2, at(3))] });
+  const laid = (pack: w.Goods = {}, more: Partial<w.Track> = {}): w.State => {
+    const end = (building: number) => ({ building, waitMs: 0, served: 0 });
+    return { ...piles(pack), tracks: [{ id: 9, hexes: [-2, -1, 0, 1, 2].map((q) => at(q)), under: [], from: end(1), to: end(2), out: [], back: [], ...w.EMPTY_LARDER, ...more }] };
+  };
+  const line = (state: w.State) => state.tracks[0]!;
+
+  test('tiles that were laid side by side stay as they are', () => {
+    const hand = [at(-3), at(-2, -1), at(-1, -2), at(0, -2), at(1, -2), at(2, -2), at(3, -2)];
+    const state = piles();
+    expect(w.trackWay(state, hand)).toEqual({ hexes: hand.slice(1, -1), under: [] });
+    const rest = w.trackWay(state, [...hand, at(3)])!;
+    expect(rest.hexes.slice(0, 6)).toEqual(hand.slice(1, 7));
+    expect(w.isLine(at(-3), rest.hexes, at(3), rest.under)).toBe(true);
+    const back = w.trackWay(state, [at(3), ...[...hand].reverse()])!;
+    expect(back.hexes).toEqual([...rest.hexes].reverse());
+  });
+
+  test('a tile of a finished track can be pulled elsewhere', () => {
+    const state = laid();
+    const bent = w.bendWay(state, 9, line(state), 2, at(0, -1))!;
+    expect(bent.hexes).toContainEqual(at(0, -1));
+    expect(w.isLine(at(-3), bent.hexes, at(3), bent.under)).toBe(true);
+    expect(w.bendWay(state, 9, line(state), 2, at(3))).toBeUndefined();
+    const again = w.bendWay(state, 9, bent, bent.hexes.findIndex((h) => hexKey(h) === hexKey(at(0, -1))), at(0, -2))!;
+    expect(again.hexes).toContainEqual(at(0, -2));
+  });
+
+  test('Rocky lays only what is new, and mites go on meanwhile', () => {
+    const before = laid({ block: 10 });
+    const mites = { ...before, tracks: [w.putMites({ ...line(before), food: 20 }, 2)] };
+    const bent = w.bendWay(mites, 9, line(mites), 2, at(0, -2))!;
+    const more = bent.hexes.length - 5;
+    expect(more).toBeGreaterThan(0);
+    const ordered = given(mites, { type: 'reroute', line: 9, ...bent });
+    expect(w.forecast(ordered).block).toBe(10 - more);
+    expect(refusal(ordered, { type: 'reroute', line: 9, ...bent })).toContain('still has work');
+    expect(refusal(ordered, { type: 'lift', track: 9 })).toContain('still has work');
+    expect(w.siteProblem(ordered, at(0, -2), 'stockpile')).toBe('This tile is taken');
+    expect(line(run(ordered, 1000)).hexes).toEqual(line(mites).hexes);
+    const end = until(ordered, idle);
+    expect([line(end).hexes, w.mitesOn(line(end)), end.rocky.pack]).toEqual([bent.hexes, 2, { block: 10 - more }]);
+    expect(run(end, 60_000).buildings[1]!.stock.clay).toBeGreaterThan(0);
+    // Back again, the blocks come back.
+    const straight = until(given(end, { type: 'reroute', line: 9, hexes: line(mites).hexes, under: [] }), idle);
+    expect(straight.rocky.pack).toEqual({ block: 10 });
+  });
+
+  test('another way is refused without the goods, or if it is the same', () => {
+    const state = laid();
+    const bent = w.bendWay(state, 9, line(state), 2, at(0, -2))!;
+    expect(refusal({ ...state }, { type: 'reroute', line: 9, ...bent })).toContain('Basalt Block');
+    expect(refusal(state, { type: 'reroute', line: 9, hexes: line(state).hexes, under: [] })).toBe('It lies like this already');
+    expect(refusal(state, { type: 'reroute', line: 9, hexes: [at(-2), at(2)], under: [] })).toContain('no way');
+  });
+
+  test('an aqueduct gets another way too', () => {
+    const state = { ...piles({ brick: 20 }), aqueducts: [{ id: 9, from: 1, to: 2, hexes: line(laid()).hexes, under: [] }] };
+    const bent = w.bendWay(state, 9, state.aqueducts[0]!, 2, at(0, -2))!;
+    expect(until(given(state, { type: 'reroute', line: 9, ...bent }), idle).aqueducts[0]!.hexes).toEqual(bent.hexes);
+  });
+});
+
 test('50 stored bricks are a goal', () => {
   const state = { ...built('stockpile', {}, { brick: 50 }), discoveries: ['kiln', 'mites'] as const };
   expect(run(state, 100).badges).toEqual(['store']);
