@@ -136,6 +136,8 @@ describe('the menu of a right click', () => {
     const loom: w.Building = { ...kiln, kind: 'loom', recipe: 'sew', facing: 0, crew: { mites: 0, ...w.EMPTY_LARDER } };
     const menu = at({ ...start, discoveries, buildings: [loom] }, kiln.hex);
     expect(menu).toMatch(/Fiber Saddlebag.*×1.*Worker Mite.*×10/s);
+    expect(menu).toContain('Cord from Silk');
+    expect(menu).toContain('Cord from Peat');
     expect(menu).toContain('0 / 2');
   });
 

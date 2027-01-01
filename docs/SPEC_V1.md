@@ -806,7 +806,7 @@ Discovery 2 of the locked table: 15 Ceramic Bricks and 10 Fiber Cord unlock the 
 
 - **The Thumper-Chisel Rig** stands on basalt, quartz, a grove or the clay shore and digs 20 a minute. One Peat lasts for 10 (Claude). On a grove it digs Peat and feeds itself. Rocky can no longer gather on the tile of a Rig.
 - **The Bio-Harvester** stands beside a burrow, for 4 wild mites or 20 Mite Silk a minute, or beside a grove, for 20 Resin or Peat (the last two rates are Claude's). The player picks one at a time (Claude). It needs no fuel (Claude).
-- **The Harness Loom** sews a Fiber Saddlebag from 3 Fiber Cord, and makes a Worker Mite from a saddlebag and a wild mite, one or the other.
+- **The Harness Loom** sews a Fiber Saddlebag from 3 Fiber Cord, and makes a Worker Mite from a saddlebag and a wild mite, one or the other. It also makes Fiber Cord (Marcin, 22:24): 2 Mite Silk or 2 Peat give 2 in 4 seconds, twice the yield by hand and as much as one sewing Loom uses (Claude). Both recipes by hand stay, because the first Loom costs cord.
 - **Hoppers are in the walls** (D74), not on tiles of their own.
 - **Stone Track** costs 1 Basalt Block and 2 seconds for each tile. It turns by 60 degrees at most, needs bare ground, and finds its own way between two buildings. The player can add points that it has to pass.
 - **Mites** carry 2, and walk and queue as in D71. A mite takes only what the far end has room for, with all that is on its way there. Of several goods it takes the one that the far end needs for the most rounds, so one track can bring a Kiln both Clay and Peat (Claude).

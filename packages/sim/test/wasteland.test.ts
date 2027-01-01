@@ -249,6 +249,13 @@ describe('machines on finds', () => {
     expect(done.rocky.pack).toEqual({ peat: 6 });
   });
 
+  test('a Loom spins twice as much cord as Rocky does by hand, from silk or peat', () => {
+    for (const [recipe, needs] of [['loom-cord', { silk: 2 }], ['loom-cord-peat', { peat: 2 }]] as const) {
+      const state = given(built('loom', {}, needs), { type: 'recipe', building: 1, recipe });
+      expect(run(state, 4000).buildings[0]!.stock).toEqual({ cord: 2 });
+    }
+  });
+
   test('a Loom sews a saddlebag and puts it on a wild mite', () => {
     const sewn = run(built('loom', {}, { cord: 3, wild: 1 }), 6000);
     expect(sewn.buildings[0]!.stock).toEqual({ wild: 1, saddlebag: 1 });
