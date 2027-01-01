@@ -1,0 +1,327 @@
+import { distance, equals, hexKey, neighbors, wasteland, type Axial } from '@hex/sim';
+import type { RobotArt } from './art.ts';
+import { HOME, pan, screenToWorld, zoomAt, type Camera } from './camera.ts';
+import { attachCameraInput } from './input.ts';
+import { EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point } from './layout.ts';
+import { riftOutline, riftShape } from './rift.ts';
+import { createSprites } from './sprites.ts';
+import { newWalker, passes, strideFrame, walk, type Walker } from './walker.ts';
+
+/** The map of the wasteland (D72): the ground with its finds and buildings on one canvas, and on another what moves. */
+
+const MIN_ZOOM = 0.5;
+/** Above and below the land at the start, for the panels there, in pixels. */
+const MARGIN = 250;
+const SPIRE_SIZE = 6.4;
+const PICTURE_SIZE = 250 / 116;
+const DOWN = Math.PI / 2;
+
+const COLORS = {
+  fog: '#0c0e0f', fogLine: '#151a1c', land: '#2a2b28', landLight: '#2f302c', line: '#3a3b36', border: '#7d735c',
+  brine: '#1f5256', brineDeep: '#1a464b', shore: '#79b3a5', good: '#8ccf9a', bad: '#e0654f', chosen: '#ffffff', ring: '#f0a040', ringBack: 'rgb(0 0 0 / 0.55)',
+  scorched: '#1b1513', lava: ['#7a2413', '#d9501c', '#ffb347'],
+};
+const FIND_GROUND: Readonly<Partial<Record<wasteland.FindKind, string>>> = { basalt: '#25292b', quartz: '#2e3133', grove: '#2b2a1e', burrow: '#2f2822', rift: '#241e1b' };
+
+export interface WasteArt {
+  /** Pictures of finds, of which each tile takes one. Rifts and brine are drawn. */
+  readonly finds: Readonly<Partial<Record<wasteland.FindKind, readonly string[]>>>;
+  readonly clay: string;
+  readonly spire: string;
+  /** `glow` shows while it works, `part` turns. */
+  readonly buildings: Readonly<Record<wasteland.BuildingKind, { readonly src: string; readonly glow?: string; readonly part?: string }>>;
+  readonly goods: Readonly<Record<wasteland.GoodId, string>>;
+  readonly robot: RobotArt;
+}
+
+/** What the player points at. */
+export interface WasteMarks {
+  readonly chosen: Axial | null;
+  readonly hover: Axial | null;
+  readonly ghost: { readonly kind: wasteland.BuildingKind; readonly hex: Axial; readonly isGood: boolean } | null;
+}
+
+interface Hooks {
+  onTap(hex: Axial): void;
+  onHover(hex: Axial | null, at: Point): void;
+  onRightClick(hex: Axial): void;
+}
+
+/** How much of the present job is done, from 0 to 1. Null while Rocky walks or has nothing to do. */
+export function progressOf({ rocky, jobs }: wasteland.State): number | null {
+  const job = jobs[0];
+  if (!job || rocky.workMs === 0 && job.done === 0) return null;
+  return (job.done + Math.min(1, rocky.workMs / wasteland.jobMs(job))) / ('count' in job ? job.count : 1);
+}
+
+/** A number for each tile that looks random and never changes. For looks only. */
+const pickOf = ({ q, r }: Axial): number => (Math.imul(q + 91, 0x9e3779b1) ^ Math.imul(r + 57, 0x85ebca6b)) >>> 16;
+
+export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks) {
+  const make = () => {
+    const canvas = document.createElement('canvas');
+    root.append(canvas);
+    return { canvas, ctx: canvas.getContext('2d')! };
+  };
+  const [still, moving] = [make(), make()];
+  let camera: Camera = HOME;
+  let view = { width: 1, height: 1 };
+  let ratio = 1;
+  let state: wasteland.State | undefined;
+  let marks: WasteMarks = { chosen: null, hover: null, ghost: null };
+  let walker: Walker = newWalker(hexToWorld({ q: 0, r: 0 }));
+  let isStillStale = true;
+  let isMovingStale = true;
+  let last = 0;
+  const invalidate = () => (isStillStale = isMovingStale = true);
+  const sprites = createSprites(invalidate);
+
+  const resize = () => {
+    ratio = devicePixelRatio;
+    view = { width: root.clientWidth, height: root.clientHeight };
+    for (const { canvas } of [still, moving]) {
+      [canvas.width, canvas.height] = [Math.round(view.width * ratio), Math.round(view.height * ratio)];
+      Object.assign(canvas.style, { width: `${view.width}px`, height: `${view.height}px` });
+    }
+    invalidate();
+  };
+  addEventListener('resize', resize);
+
+  const moveCamera = (next: Camera) => {
+    // Some of the land always stays in view.
+    const limit = HEX_SIZE * 12;
+    camera = { ...next, x: Math.max(-limit, Math.min(limit, next.x)), y: Math.max(-limit, Math.min(limit, next.y)) };
+    invalidate();
+  };
+  const hexAt = (point: Point) => worldToHex(screenToWorld(camera, view, point));
+  attachCameraInput(root, {
+    onPan: (dx, dy) => moveCamera(pan(camera, dx, dy)),
+    onZoom: (anchor, factor) => moveCamera(zoomAt(camera, view, anchor, factor, MIN_ZOOM)),
+    onTap: (point) => hooks.onTap(hexAt(point)),
+    onHover: (point) => hooks.onHover(point && hexAt(point), point ?? { x: 0, y: 0 }),
+    onRightClick: (point) => hooks.onRightClick(hexAt(point)),
+    onGrab: () => false, onDrag() {}, onDrop() {},
+  });
+
+  const enter = (ctx: CanvasRenderingContext2D) => {
+    const scale = camera.zoom * ratio;
+    ctx.setTransform(scale, 0, 0, scale, (view.width / 2 - camera.x * camera.zoom) * ratio, (view.height / 2 - camera.y * camera.zoom) * ratio);
+  };
+  const outline = (ctx: CanvasRenderingContext2D, { x, y }: Point, size = 1) => {
+    HEX_CORNERS.forEach((c, i) => ctx[i === 0 ? 'moveTo' : 'lineTo'](x + c.x * size, y + c.y * size));
+    ctx.closePath();
+  };
+  const polygon = (ctx: CanvasRenderingContext2D, points: readonly Point[], { x, y }: Point) => {
+    points.forEach((p, i) => ctx[i === 0 ? 'moveTo' : 'lineTo'](x + p.x, y + p.y));
+    ctx.closePath();
+  };
+  /** A picture around a point, `size` in units of HEX_SIZE. Nothing until it is loaded. */
+  const picture = (ctx: CanvasRenderingContext2D, src: string, at: Point, size: number, angle = 0) => {
+    if (!sprites.has(src)) return;
+    const wide = size * HEX_SIZE;
+    const px = Math.max(1, Math.round(wide * camera.zoom * ratio));
+    ctx.save();
+    ctx.translate(at.x, at.y);
+    ctx.rotate(angle);
+    ctx.drawImage(sprites.get(src, px, px, { isUnderLens: false }), -wide / 2, -wide / 2, wide, wide);
+    ctx.restore();
+  };
+
+  function drawStill(state: wasteland.State) {
+    const { ctx, canvas } = still;
+    const land = wasteland.landOf(state.seed);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = COLORS.fog;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    enter(ctx);
+    const fill = (hexes: readonly Axial[], color: string) => {
+      ctx.beginPath();
+      for (const hex of hexes) outline(ctx, hexToWorld(hex), 1.01);
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+
+    const [from, to] = [screenToWorld(camera, view, { x: 0, y: 0 }), screenToWorld(camera, view, { x: view.width, y: view.height })];
+    ctx.beginPath();
+    for (let q = worldToHex(from).q - 1; q <= worldToHex(to).q + 1; q++) {
+      const first = worldToHex({ x: HEX_SIZE * 1.5 * q, y: from.y }).r - 1;
+      for (let r = first; hexToWorld({ q, r }).y < to.y + 2 * HEX_SIZE; r++) outline(ctx, hexToWorld({ q, r }));
+    }
+    ctx.strokeStyle = COLORS.fogLine;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    fill(wasteland.LAND.filter((h) => pickOf(h) % 2 === 0), COLORS.land);
+    fill(wasteland.LAND.filter((h) => pickOf(h) % 2 === 1), COLORS.landLight);
+    for (const [kind, color] of Object.entries(FIND_GROUND)) fill(land.finds.filter((f) => f.kind === kind).map((f) => f.hex), color);
+    ctx.beginPath();
+    for (const hex of wasteland.LAND) outline(ctx, hexToWorld(hex));
+    ctx.strokeStyle = COLORS.line;
+    ctx.stroke();
+
+    const brine = land.finds.filter((f) => f.kind === 'brine').map((f) => f.hex);
+    const isBrine = (hex: Axial) => land.findAt.get(hexKey(hex)) === 'brine';
+    fill(brine, COLORS.brine);
+    fill(brine.filter((h) => neighbors(h).every(isBrine)), COLORS.brineDeep);
+    const edges = (hexes: readonly Axial[], isIn: (hex: Axial) => boolean, color: string, width: number) => {
+      ctx.beginPath();
+      for (const hex of hexes) {
+        const { x, y } = hexToWorld(hex);
+        neighbors(hex).forEach((n, side) => {
+          if (isIn(n)) return;
+          const [a, b] = EDGES[side]!;
+          ctx.moveTo(x + a.x, y + a.y);
+          ctx.lineTo(x + b.x, y + b.y);
+        });
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    };
+    edges(wasteland.LAND.filter((h) => !isBrine(h)), (h) => wasteland.isOnLand(h) || isBrine(h), COLORS.border, 2);
+    edges(brine, isBrine, COLORS.shore, 2.5);
+
+    const rift = land.finds.filter((f) => f.kind === 'rift').map((f) => f.hex);
+    const shapes = rift.map((hex) => ({
+      at: hexToWorld(hex),
+      shape: riftShape(hex, neighbors(hex).flatMap((n, side) => (rift.some((h) => equals(h, n)) ? [side] : [])).slice(0, 2)),
+    }));
+    for (const [width, color] of [[2.1, COLORS.scorched], [1.25, COLORS.lava[0]!], [0.85, COLORS.lava[1]!], [0.4, COLORS.lava[2]!]] as const) {
+      ctx.beginPath();
+      for (const { at, shape } of shapes) polygon(ctx, riftOutline(shape, width), at);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    for (const { hex, kind } of land.finds) {
+      const choices = art.finds[kind];
+      if (choices) picture(ctx, choices[pickOf(hex) % choices.length]!, hexToWorld(hex), PICTURE_SIZE);
+    }
+    for (const hex of wasteland.LAND) {
+      if (wasteland.gatherable(land, hex).includes('clay') && !wasteland.buildingAt(state, hex)) picture(ctx, art.clay, hexToWorld(hex), PICTURE_SIZE, (pickOf(hex) % 6) * (Math.PI / 3));
+    }
+    ctx.globalAlpha = 0.72;
+    picture(ctx, art.spire, hexToWorld(wasteland.SPIRE), SPIRE_SIZE);
+    ctx.globalAlpha = 1;
+    for (const { kind, hex, stock } of state.buildings) {
+      const at = hexToWorld(hex);
+      picture(ctx, art.buildings[kind].src, at, PICTURE_SIZE);
+      const held = kind === 'stockpile' && wasteland.goodsIn(stock)[0];
+      if (held) picture(ctx, art.goods[held[0]], at, 0.95);
+    }
+    isStillStale = false;
+  }
+
+  const ring = (ctx: CanvasRenderingContext2D, { x, y }: Point, share: number) => {
+    for (const [end, color, width] of [[1, COLORS.ringBack, 6], [share, COLORS.ring, 3.5]] as const) {
+      ctx.beginPath();
+      ctx.arc(x, y, HEX_SIZE * 0.72, -DOWN, -DOWN + 2 * Math.PI * end);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+  };
+
+  function drawMoving(state: wasteland.State, now: number) {
+    const { ctx, canvas } = moving;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    enter(ctx);
+    for (const building of state.buildings) {
+      if (wasteland.statusOf(building) !== 'working') continue;
+      const { glow, part } = art.buildings[building.kind];
+      const at = hexToWorld(building.hex);
+      if (part) picture(ctx, part, at, PICTURE_SIZE, now / 500);
+      if (!glow) continue;
+      ctx.globalAlpha = 0.8 + 0.2 * Math.sin(now / 110) * Math.sin(now / 173);
+      picture(ctx, glow, at, PICTURE_SIZE);
+      ctx.globalAlpha = 1;
+    }
+    for (const building of state.buildings) {
+      const { part } = art.buildings[building.kind];
+      if (part && wasteland.statusOf(building) !== 'working') picture(ctx, part, hexToWorld(building.hex), PICTURE_SIZE);
+    }
+    const share = progressOf(state);
+    state.jobs.forEach((job, i) => {
+      if (job.type !== 'build') return;
+      ctx.globalAlpha = 0.3 + (i === 0 ? 0.6 * (share ?? 0) : 0);
+      picture(ctx, art.buildings[job.kind].src, hexToWorld(job.hex), PICTURE_SIZE);
+      ctx.globalAlpha = 1;
+    });
+    const mark = (hex: Axial, color: string, width: number, size = 0.95) => {
+      ctx.beginPath();
+      outline(ctx, hexToWorld(hex), size);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    };
+    if (marks.hover && !marks.ghost && (wasteland.isOnLand(marks.hover) || distance(marks.hover, wasteland.SPIRE) <= 1)) mark(marks.hover, 'rgb(255 255 255 / 0.35)', 1.5);
+    if (marks.chosen) mark(marks.chosen, COLORS.chosen, 2);
+    if (marks.ghost) {
+      ctx.globalAlpha = 0.65;
+      picture(ctx, art.buildings[marks.ghost.kind].src, hexToWorld(marks.ghost.hex), PICTURE_SIZE);
+      ctx.globalAlpha = 1;
+      mark(marks.ghost.hex, marks.ghost.isGood ? COLORS.good : COLORS.bad, 2.5);
+    }
+    const { sprite, walk: steps } = art.robot;
+    const angle = walker.heading - DOWN;
+    const pose = steps && sprites.has(steps.src) ? strideFrame(walker, steps.stride * HEX_SIZE, steps.frames) : undefined;
+    if (steps && pose !== undefined) {
+      const wide = sprite.size * HEX_SIZE;
+      const px = Math.max(1, Math.round(wide * camera.zoom * ratio));
+      const sheet = sprites.get(steps.src, px, px, { isUnderLens: false }, steps.frames);
+      ctx.save();
+      ctx.translate(walker.at.x, walker.at.y);
+      ctx.rotate(angle);
+      ctx.drawImage(sheet, pose * px, 0, px, px, -wide / 2, -wide / 2, wide, wide);
+      ctx.restore();
+    } else picture(ctx, sprite.src, walker.at, sprite.size, angle);
+    if (share !== null && walker.walked === 0) ring(ctx, walker.at, share);
+    isMovingStale = false;
+  }
+
+  const frame = (now: number) => {
+    requestAnimationFrame(frame);
+    const seconds = (now - last) / 1000;
+    last = now;
+    if (!state) return;
+    const { hex, next, stepMs } = state.rocky;
+    const [a, b] = [hexToWorld(hex), hexToWorld(next ?? hex)];
+    const share = stepMs / wasteland.STEP_MS;
+    const stepped = walk(walker, { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share }, seconds);
+    if (stepped !== walker || state.buildings.some((s) => wasteland.statusOf(s) === 'working')) isMovingStale = true;
+    walker = stepped;
+    if (isStillStale) drawStill(state);
+    if (isMovingStale) drawMoving(state, now);
+  };
+  /** The whole first land, between the panels. */
+  const recenter = () => {
+    const high = hexToWorld({ q: 0, r: 2 * wasteland.LAND_SIDE - 1 }).y;
+    moveCamera({ ...HOME, zoom: Math.max(MIN_ZOOM, Math.min(2, (view.height - MARGIN) / high)) });
+  };
+  resize();
+  recenter();
+  requestAnimationFrame(frame);
+
+  return {
+    show(next: wasteland.State) {
+      if (next === state) return;
+      const old = state;
+      state = next;
+      if (old?.rocky !== next.rocky || old.jobs !== next.jobs || old.buildings.length !== next.buildings.length) isMovingStale = true;
+      if (!old || old.seed !== next.seed || old.tick > next.tick) {
+        walker = newWalker(hexToWorld(next.rocky.hex));
+        isStillStale = true;
+      } else if (!equals(old.rocky.hex, next.rocky.hex)) walker = passes(walker, hexToWorld(next.rocky.hex));
+      const looks = (s: wasteland.State) => s.buildings.map((b) => `${b.id}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : ''}`).join();
+      if (old && looks(old) !== looks(next)) isStillStale = true;
+    },
+    mark(next: WasteMarks) {
+      if (JSON.stringify(marks) !== JSON.stringify(next)) isMovingStale = true;
+      marks = next;
+    },
+    panBy: (dx: number, dy: number) => moveCamera(pan(camera, dx, dy)),
+    recenter,
+  };
+}
