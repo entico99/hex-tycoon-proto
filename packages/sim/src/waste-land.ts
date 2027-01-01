@@ -21,7 +21,7 @@ const times = ({ q, r }: Axial, n: number): Axial => ({ q: q * n, r: r * n });
 
 export const isOnLand = (hex: Axial): boolean => distance(MIDDLE, hex) <= RADIUS;
 
-/** All 91 tiles, row by row. */
+/** All of its tiles, row by row. */
 export const LAND: readonly Axial[] = Array.from({ length: (2 * RADIUS + 1) * (2 * RADIUS + 1) }, (_, i) => ({
   q: (i % (2 * RADIUS + 1)) - RADIUS, r: Math.floor(i / (2 * RADIUS + 1)) - RADIUS,
 })).filter(isOnLand);
@@ -35,7 +35,7 @@ const PATCHES: readonly { readonly kind: FindKind; readonly tiles: number; reado
 ];
 const RIFT_TILES = 4;
 /** The pool: how far out its middle lies, and how far it reaches from there. */
-const POOL = { out: 7, reach: 3 };
+const POOL = { out: 8, reach: 3 };
 
 /** Tiles with clay, at least. */
 const MIN_SHORE = 6;

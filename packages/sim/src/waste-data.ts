@@ -88,18 +88,22 @@ export interface BuildingDef {
   readonly after: DiscoveryId | null;
   /** Where it works: with the right find under it, or beside it. Others stand on any bare ground. */
   readonly works?: 'on' | 'beside';
-  /** The same in words, for a place that does not fit. */
+  /** It covers two tiles: goods go in at one end and come out at the other (D76). */
+  readonly isLong?: true;
+  /** It runs only when it is worked: by so many Worker Mites for full speed, or by Rocky (D76). */
+  readonly places?: number;
+  /** Where it stands, in words. */
   readonly stands?: string;
 }
 
 export const BUILDINGS: readonly BuildingDef[] = [
   { id: 'lab', label: 'Research Lab', about: 'Turns goods into discoveries.', cost: { block: 10 }, buildMs: 10_000, after: null },
   { id: 'stockpile', label: 'Stockpile', about: 'Holds 200 of one good.', cost: { block: 5 }, buildMs: 10_000, after: null },
-  { id: 'kiln', label: 'Kiln', about: 'Fires bricks from clay, or boils resin into sealant.', cost: { block: 10, cord: 5 }, buildMs: 15_000, after: 'kiln' },
+  { id: 'kiln', label: 'Kiln', about: 'Fires bricks from clay, or boils resin into sealant.', cost: { block: 10, cord: 5 }, buildMs: 15_000, after: 'kiln', isLong: true, places: 2 },
   { id: 'grinder', label: 'Grinder', about: 'Makes twice as much grit as grinding by hand.', cost: { block: 10, cord: 2 }, buildMs: 15_000, after: 'kiln' },
   { id: 'rig', label: 'Thumper-Chisel Rig', about: 'Digs basalt, quartz, clay or peat. Stands on the find, or on the shore.', cost: { grit: 4, brick: 8, cord: 2 }, buildMs: 20_000, after: 'mites', works: 'on', stands: 'on basalt, quartz, a grove or the clay shore' },
   { id: 'harvester', label: 'Bio-Harvester', about: 'Beside a burrow it catches wild mites or spins silk. Beside a grove it gives resin or peat.', cost: { brick: 6, cord: 4 }, buildMs: 20_000, after: 'mites', works: 'beside', stands: 'beside a burrow or a grove' },
-  { id: 'loom', label: 'Harness Loom', about: 'Sews saddlebags, and puts them on wild mites.', cost: { brick: 10, cord: 5 }, buildMs: 20_000, after: 'mites' },
+  { id: 'loom', label: 'Harness Loom', about: 'Sews saddlebags, and puts them on wild mites.', cost: { brick: 10, cord: 5 }, buildMs: 20_000, after: 'mites', isLong: true, places: 2 },
   { id: 'wheel', label: 'Brine Scoop-Wheel', about: 'Lifts brine out of the pool, for two Fungal Vats. Stands on the shore.', cost: { brick: 8, sealant: 4 }, buildMs: 25_000, after: 'fluids', works: 'on', stands: 'on the shore of the brine pool' },
   { id: 'vat', label: 'Fungal Vat', about: 'Grows Nutrient Paste from peat and brine. Mites that eat it walk at full speed.', cost: { brick: 10, sealant: 4 }, buildMs: 25_000, after: 'fluids' },
   { id: 'nursery', label: 'Mite Nursery', about: 'Turns one wild mite and some paste into three tamed ones.', cost: { brick: 10, sealant: 4 }, buildMs: 25_000, after: 'fluids' },
@@ -143,8 +147,8 @@ export const FINDS: Readonly<Record<FindKind, FindDef>> = {
   brine: { label: 'Brine pool', about: 'Too deep to walk through. Clay lies along its shore.', gives: [], blocks: true, shoreGives: 'clay' },
 };
 
-/** The first land is a hexagon with this many tiles along each side: 91 in all. */
-export const LAND_SIDE = 6;
+/** The first land is a hexagon with this many tiles along each side: 127 in all (D76). The Spire stands right outside. */
+export const LAND_SIDE = 7;
 /** The Resonance Spire covers this tile and the six around it. */
 export const SPIRE: Axial = { q: 8, r: -4 };
 
@@ -178,12 +182,13 @@ export const HUNGRY_PERCENT = 25;
 /** One Peat, or one Nutrient Paste, feeds one mite for this long. */
 export const PEAT_MS = 120_000;
 export const PASTE_MS = 240_000;
-/** The larder of a track holds so much of each. */
+/** The larder of a track, or of a crew, holds so much of each. */
 export const LARDER = 20;
 
 /** Small goals after a discovery. They block nothing. */
 export const BADGES = [
   { id: 'clay', label: 'Automate Clay to Kiln', after: 'mites' },
+  { id: 'crew', label: 'Crew a Kiln', after: 'mites' },
   { id: 'four', label: 'Deploy 4 Worker Mites', after: 'mites' },
   { id: 'store', label: 'Store 50 Ceramic Bricks', after: 'mites' },
   { id: 'paste', label: 'Feed a track with Paste', after: 'fluids' },

@@ -31,7 +31,7 @@ function save() {
   } catch { /* The game goes on without saves. */ }
 }
 
-const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], isRestarting: false };
+const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, isRestarting: false };
 let state = restore();
 let view = NO_VIEW;
 let hover: Axial | null = null;
@@ -69,9 +69,11 @@ function run(order: w.Order): boolean {
   return outcome.ok;
 }
 
+const buildOrder = (kind: w.BuildingKind, hex: Axial): w.Order => ({ type: 'build', kind, hex, ...(w.buildingDef(kind).isLong ? { facing: view.facing } : {}) });
+
 function place(hex: Axial) {
   if (view.placing && isLine(view.placing)) return placeLine(view.placing, hex);
-  if (view.placing && run({ type: 'build', kind: view.placing, hex })) view = { ...view, chosen: hex, placing: null };
+  if (view.placing && run(buildOrder(view.placing, hex))) view = { ...view, chosen: hex, placing: null };
   refresh();
 }
 
@@ -105,6 +107,7 @@ function act(asked: Act) {
       view = { ...view, placing: problem || view.placing === asked.kind ? null : asked.kind, points: [] };
       if (view.placing === 'track') say('Click the building where mites load, then the one where they unload');
       if (view.placing === 'aqueduct') say('Click the Brine Scoop-Wheel, then the Fungal Vat');
+      if (view.placing && !isLine(view.placing) && w.buildingDef(view.placing).isLong) say('Goods go in at the tile you click and come out at the other. R turns it');
       break;
     }
     case 'choose': view = { ...view, chosen: asked.hex }; break;
@@ -135,7 +138,11 @@ addEventListener('keydown', (e) => {
   const kind = key ? toolsOf(state)[TOOL_KEYS.indexOf(key)] : undefined;
   if (way) map.panBy(...way);
   else if (kind) act({ type: 'place', kind });
-  else if (e.code === 'Escape') {
+  else if (e.code === 'KeyR' && view.placing) {
+    // Directions count counterclockwise, R turns clockwise.
+    view = { ...view, facing: (view.facing + (e.shiftKey ? 1 : 5)) % 6 };
+    mark();
+  } else if (e.code === 'Escape') {
     view = view.placing ? { ...view, placing: null, points: [] } : NO_VIEW;
     refresh();
   }
@@ -147,7 +154,7 @@ function mark() {
   const way = line && hover && points.length > 0 ? wayTo(state, line, points, hover) : undefined;
   map.mark({
     chosen, hover,
-    ghost: placing && !isLine(placing) && hover ? { kind: placing, hex: hover, isGood: w.order(state, { type: 'build', kind: placing, hex: hover }).ok } : null,
+    ghost: placing && !isLine(placing) && hover ? { kind: placing, hex: hover, facing: view.facing, isGood: w.order(state, buildOrder(placing, hover)).ok } : null,
     way: !line ? null : way ? { line, from: way.from, hexes: way.hexes, to: way.to, isGood: !way.problem }
       : points.length > 0 ? { line, from: points[0]!, hexes: [], to: points[0]!, isGood: true } : null,
   });

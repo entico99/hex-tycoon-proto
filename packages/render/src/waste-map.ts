@@ -28,6 +28,14 @@ const RIPPLE = 15;
 /** Milliseconds for the shuttle of a loom to go there and back. */
 const SLIDE_MS = 1400;
 const PICTURE_SIZE = 250 / 116;
+/** Of a building two tiles long. Its picture lies between them, with the end where goods go in on the left. */
+const LONG_SIZE = 450 / 116;
+/** The way that mites walk inside a long machine: two straights with half a circle at each end, in world units. */
+const ROUND = { half: (72 / 116) * HEX_SIZE, radius: (38 / 116) * HEX_SIZE };
+const ROUND_LENGTH = 4 * ROUND.half + 2 * Math.PI * ROUND.radius;
+/** For a mite at full speed to walk round once, and how far it goes for one turn of its legs. */
+const ROUND_MS = 6000;
+const PACE = HEX_SIZE * 0.5;
 /** Of the mark on a machine that waits, in world units. */
 const MARK_SIZE = 13;
 const DOWN = Math.PI / 2;
@@ -36,7 +44,7 @@ const COLORS = {
   fog: '#0c0e0f', fogLine: '#151a1c', land: '#2a2b28', landLight: '#2f302c', line: '#3a3b36', border: '#7d735c',
   brine: '#1f5256', brineDeep: '#1a464b', shore: '#79b3a5', good: '#8ccf9a', bad: '#e0654f', chosen: '#ffffff', ring: '#f0a040', ringBack: 'rgb(0 0 0 / 0.55)',
   stone: '#565b57', stoneEdge: '#1c1f1e', arrow: 'rgb(226 205 160 / 0.5)', dock: '#3f484c', dockRim: '#7c8990', dockHole: '#0f1213', trough: '#8a4a32', troughLight: '#b96d49', brineFlow: '#2f8087', ripple: 'rgb(190 240 232 / 0.75)', mark: 'rgb(12 14 15 / 0.88)',
-  scorched: '#1b1513', lava: ['#7a2413', '#d9501c', '#ffb347'],
+  scorched: '#1b1513', place: 'rgb(226 205 160 / 0.75)', lava: ['#7a2413', '#d9501c', '#ffb347'],
 };
 const FIND_GROUND: Readonly<Partial<Record<wasteland.FindKind, string>>> = { basalt: '#25292b', quartz: '#2e3133', grove: '#2b2a1e', burrow: '#2f2822', rift: '#241e1b' };
 
@@ -56,7 +64,7 @@ export interface WasteArt {
 export interface WasteMarks {
   readonly chosen: Axial | null;
   readonly hover: Axial | null;
-  readonly ghost: { readonly kind: wasteland.BuildingKind; readonly hex: Axial; readonly isGood: boolean } | null;
+  readonly ghost: { readonly kind: wasteland.BuildingKind; readonly hex: Axial; readonly facing: number; readonly isGood: boolean } | null;
   /** A track or an aqueduct that is being drawn, from where mites load or brine comes from. */
   readonly way: { readonly line: wasteland.LineKind; readonly from: Axial; readonly hexes: readonly Axial[]; readonly to: Axial; readonly isGood: boolean } | null;
 }
@@ -68,17 +76,42 @@ interface Hooks {
 }
 
 /** How much of the present job is done, from 0 to 1. Null while Rocky walks or has nothing to do. */
-export function progressOf({ rocky, jobs }: wasteland.State): number | null {
+export function progressOf({ rocky, jobs, buildings }: wasteland.State): number | null {
   const job = jobs[0];
+  if (job?.type === 'work' && wasteland.goodsIn(job.goods).length === 0) {
+    const machine = buildings.find((b) => b.id === job.building)!;
+    return (job.done + machine.workedMs / wasteland.recipeDef(machine.recipe!)!.ms) / job.count;
+  }
   if (!job || rocky.workMs === 0 && job.done === 0) return null;
   return (job.done + Math.min(1, rocky.workMs / wasteland.jobMs(job))) / ('count' in job ? job.count : 1);
 }
 
-/** The good that holds a machine up: one that is missing, or one that it is full of. */
-function waitOf(building: wasteland.Building): { readonly good: wasteland.GoodId; readonly isFull: boolean } | null {
-  const status = wasteland.statusOf(building);
-  if (status === 'needs-goods') return { good: wasteland.missingIn(building)[0]!, isFull: false };
+/** What holds a machine up: a good that is missing, one that it is full of, or a worker when all else is there. */
+function waitOf(state: wasteland.State, building: wasteland.Building): { readonly good: wasteland.GoodId | 'rocky'; readonly isFull: boolean } | null {
+  const status = wasteland.statusNow(state, building);
+  const missing = wasteland.missingIn(building)[0];
+  if (status === 'needs-goods') return { good: missing!, isFull: false };
+  if (status === 'needs-worker') return missing ? null : { good: state.discoveries.includes('mites') ? 'worker' : 'rocky', isFull: false };
   return status === 'full' ? { good: wasteland.goodsIn(wasteland.recipeDef(building.recipe!)!.gives)[0]![0], isFull: true } : null;
+}
+
+/** Where the picture of a building goes: its middle, the way it points, and its size. */
+function poseOf(building: Pick<wasteland.Building, 'kind' | 'hex' | 'facing'>): { readonly at: Point; readonly angle: number; readonly size: number } {
+  const [a, b] = wasteland.tilesOf(building).map(hexToWorld) as [Point, Point?];
+  return b ? { at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, angle: Math.atan2(b.y - a.y, b.x - a.x), size: LONG_SIZE } : { at: a, angle: 0, size: PICTURE_SIZE };
+}
+
+/** A place on the way round inside a long machine, which begins in the middle of its left side, seen from where goods go in. */
+function onRound(way: number): Point & { readonly angle: number } {
+  const { half, radius } = ROUND;
+  const turn = Math.PI * radius;
+  const rest = ((way % ROUND_LENGTH) + ROUND_LENGTH) % ROUND_LENGTH;
+  const isBack = rest >= ROUND_LENGTH / 2;
+  const at = rest - (isBack ? ROUND_LENGTH / 2 : 0);
+  const bend = Math.max(0, Math.min(1, (at - half) / turn)) * Math.PI;
+  const x = at < half ? at : at < half + turn ? half + Math.sin(bend) * radius : 2 * half + turn - at;
+  const y = -Math.cos(bend) * radius;
+  return isBack ? { x: -x, y: -y, angle: bend + Math.PI } : { x, y, angle: bend };
 }
 
 /** A number for each tile that looks random and never changes. For looks only. */
@@ -99,6 +132,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
   let before: ReadonlyMap<number, wasteland.Track> = new Map();
   let steppedAt = 0;
   let hadMites = false;
+  /** How far the crew of each machine has walked round in it. */
+  const rounds = new Map<number, number>();
   const laid = new WeakMap<readonly Axial[], Drawn>();
   let camera: Camera = HOME;
   let view = { width: 1, height: 1 };
@@ -163,11 +198,10 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.restore();
   };
 
-  const hexOf = (state: wasteland.State, id: number) => state.buildings.find((b) => b.id === id)!.hex;
   /** How a track lies. It is worked out once. */
   const drawnLine = (state: wasteland.State, hexes: readonly Axial[], from: number, to: number): Drawn => {
     let drawn = laid.get(hexes);
-    if (!drawn) laid.set(hexes, drawn = layOut(hexes, [hexOf(state, from), hexOf(state, to)]));
+    if (!drawn) laid.set(hexes, drawn = layOut(hexes, wasteland.endsOf(state, from, to)));
     return drawn;
   };
   const drawnOf = (state: wasteland.State, { hexes, from, to }: wasteland.Track): Drawn => drawnLine(state, hexes, from.building, to.building);
@@ -328,9 +362,21 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       drawStone(ctx, drawnOf(state, track));
       drawWay(ctx, drawnOf(state, track), COLORS.arrow);
     }
-    for (const { kind, hex, stock } of state.buildings) {
-      const at = hexToWorld(hex);
-      picture(ctx, art.buildings[kind].src, at, PICTURE_SIZE);
+    for (const building of state.buildings) {
+      const { kind, stock, crew } = building;
+      const { at, angle, size } = poseOf(building);
+      picture(ctx, art.buildings[kind].src, at, size, angle);
+      // Places that no mite has taken.
+      for (let i = crew?.mites ?? 0; crew && i < wasteland.buildingDef(kind).places!; i++) {
+        const { x, y } = onRound((i * ROUND_LENGTH) / wasteland.buildingDef(kind).places!);
+        ctx.beginPath();
+        ctx.arc(at.x + x * Math.cos(angle) - y * Math.sin(angle), at.y + x * Math.sin(angle) + y * Math.cos(angle), 5.5, 0, 2 * Math.PI);
+        ctx.setLineDash([3, 2.4]);
+        ctx.strokeStyle = COLORS.place;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       const held = kind === 'stockpile' && wasteland.goodsIn(stock)[0];
       if (held) picture(ctx, art.goods[held[0]], at, 0.95);
     }
@@ -358,25 +404,27 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       if (isRunning) drawRipples(ctx, drawnLine(state, hexes, from, to), now);
     }
     for (const building of state.buildings) {
-      if (wasteland.statusOf(building) !== 'working') continue;
+      if (wasteland.statusNow(state, building) !== 'working') continue;
       const { glow, part, slides } = art.buildings[building.kind];
-      const at = hexToWorld(building.hex);
-      if (part && slides) picture(ctx, part, { x: at.x + (Math.abs(((now / SLIDE_MS) % 1) * 2 - 1) - 0.5) * 10 + 3, y: at.y }, PICTURE_SIZE);
+      const { at, angle, size } = poseOf(building);
+      const slide = (Math.abs(((now / SLIDE_MS) % 1) * 2 - 1) - 0.5) * 24;
+      if (part && slides) picture(ctx, part, { x: at.x + slide * Math.cos(angle), y: at.y + slide * Math.sin(angle) }, size, angle);
       else if (part) picture(ctx, part, at, PICTURE_SIZE, now / 500);
       if (!glow) continue;
       ctx.globalAlpha = 0.8 + 0.2 * Math.sin(now / 110) * Math.sin(now / 173);
-      picture(ctx, glow, at, PICTURE_SIZE);
+      picture(ctx, glow, at, size, angle);
       ctx.globalAlpha = 1;
     }
     for (const building of state.buildings) {
       const { part } = art.buildings[building.kind];
-      if (part && wasteland.statusOf(building) !== 'working') picture(ctx, part, hexToWorld(building.hex), PICTURE_SIZE);
+      const { at, angle, size } = poseOf(building);
+      if (part && wasteland.statusNow(state, building) !== 'working') picture(ctx, part, at, size, angle);
     }
     // What a machine waits for, or what it is full of.
     for (const building of state.buildings) {
-      const waits = waitOf(building);
+      const waits = waitOf(state, building);
       if (!waits) continue;
-      const at = hexToWorld(building.hex);
+      const { at } = poseOf(building);
       ctx.beginPath();
       ctx.arc(at.x, at.y, MARK_SIZE, 0, 2 * Math.PI);
       ctx.fillStyle = COLORS.mark;
@@ -384,7 +432,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       ctx.strokeStyle = waits.isFull ? COLORS.ring : COLORS.bad;
       ctx.lineWidth = 2.5;
       ctx.stroke();
-      picture(ctx, art.goods[waits.good], at, (MARK_SIZE * 1.7) / HEX_SIZE);
+      picture(ctx, waits.good === 'rocky' ? art.robot.sprite.src : art.goods[waits.good], at, (MARK_SIZE * 1.7) / HEX_SIZE);
     }
     const share = progressOf(state);
     state.jobs.forEach((job, i) => {
@@ -400,7 +448,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       }
       if (job.type !== 'build') return;
       ctx.globalAlpha = 0.3 + (i === 0 ? 0.6 * (share ?? 0) : 0);
-      picture(ctx, art.buildings[job.kind].src, hexToWorld(job.hex), PICTURE_SIZE);
+      const { at, angle, size } = poseOf(job);
+      picture(ctx, art.buildings[job.kind].src, at, size, angle);
       ctx.globalAlpha = 1;
     });
     const mark = (hex: Axial, color: string, width: number, size = 0.95) => {
@@ -417,7 +466,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       for (const track of on ? [on] : building ? wasteland.tracksOf(state, building.id) : []) drawWay(ctx, drawnOf(state, track), 'rgb(255 255 255 / 0.7)');
       const aqueduct = wasteland.aqueductAt(state, marks.chosen);
       if (aqueduct) drawWay(ctx, drawnLine(state, aqueduct.hexes, aqueduct.from, aqueduct.to), 'rgb(255 255 255 / 0.7)');
-      mark(marks.chosen, COLORS.chosen, 2);
+      for (const hex of building ? wasteland.tilesOf(building) : [marks.chosen]) mark(hex, COLORS.chosen, 2);
     }
     if (marks.way) {
       const { line, from, hexes, to, isGood } = marks.way;
@@ -435,9 +484,10 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     }
     if (marks.ghost) {
       ctx.globalAlpha = 0.65;
-      picture(ctx, art.buildings[marks.ghost.kind].src, hexToWorld(marks.ghost.hex), PICTURE_SIZE);
+      const { at, angle, size } = poseOf(marks.ghost);
+      picture(ctx, art.buildings[marks.ghost.kind].src, at, size, angle);
       ctx.globalAlpha = 1;
-      mark(marks.ghost.hex, marks.ghost.isGood ? COLORS.good : COLORS.bad, 2.5);
+      for (const hex of wasteland.tilesOf(marks.ghost)) mark(hex, marks.ghost.isGood ? COLORS.good : COLORS.bad, 2.5);
     }
     const { sprite, walk: steps } = art.robot;
     const angle = walker.heading - DOWN;
@@ -456,7 +506,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     isMovingStale = false;
   }
 
-  function drawMites(state: wasteland.State, now: number) {
+  function drawMites(state: wasteland.State, now: number, seconds: number) {
     const scale = camera.zoom * ratio;
     const [left, top] = [(view.width / 2 - camera.x * camera.zoom) * ratio, (view.height / 2 - camera.y * camera.zoom) * ratio];
     const share = Math.min(1, (now - steppedAt) / stepMs);
@@ -467,6 +517,23 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       const old = before.get(track.id);
       eachMite(track, old?.hexes === track.hexes ? old : undefined, drawnOf(state, track).path, share, art.mite.frames, (x, y, cos, sin, step, mite) =>
         places.push(left + x * scale, top + y * scale, cos, sin, step, rows.get(mite.good)!));
+    }
+    for (const building of state.buildings) {
+      const { id, kind, crew } = building;
+      if (!crew || crew.mites === 0) continue;
+      const { at, angle } = poseOf(building);
+      const before = rounds.get(id) ?? 0;
+      const isWorking = wasteland.statusOf(building) === 'working';
+      const way = before + (isWorking ? (Math.min(seconds, 0.1) * 1000 * ROUND_LENGTH * wasteland.percentOf(crew)) / 100 / ROUND_MS : 0);
+      rounds.set(id, way);
+      for (let i = 0; i < crew.mites; i++) {
+        const own = way + (i * ROUND_LENGTH) / wasteland.buildingDef(kind).places!;
+        const place = onRound(own);
+        const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+        const heading = angle + place.angle;
+        places.push(left + (at.x + place.x * cos - place.y * sin) * scale, top + (at.y + place.x * sin + place.y * cos) * scale, Math.cos(heading), Math.sin(heading),
+          isWorking ? Math.floor(((own % PACE) / PACE) * art.mite.frames) % art.mite.frames : 0, 0);
+      }
     }
     // Once more after the last one is gone, to wipe it.
     if (places.length > 0 || hadMites) mites.draw(new Float32Array(places), places.length / MITE_FIELDS, HEX_SIZE * scale);
@@ -482,11 +549,11 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     const [a, b] = [hexToWorld(hex), hexToWorld(next ?? hex)];
     const share = stepMs / wasteland.STEP_MS;
     const stepped = walk(walker, { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share }, seconds);
-    if (stepped !== walker || state.buildings.some((s) => wasteland.statusOf(s) === 'working')) isMovingStale = true;
+    if (stepped !== walker || state.buildings.some((b) => wasteland.statusNow(state!, b) === 'working')) isMovingStale = true;
     walker = stepped;
     if (isStillStale) drawStill(state);
     if (isMovingStale) drawMoving(state, now);
-    drawMites(state, now);
+    drawMites(state, now, seconds);
   };
   /** The whole first land, between the panels. */
   const recenter = () => {
@@ -511,9 +578,9 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         walker = newWalker(hexToWorld(next.rocky.hex));
         isStillStale = true;
       } else if (!equals(old.rocky.hex, next.rocky.hex)) walker = passes(walker, hexToWorld(next.rocky.hex));
-      const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : ''}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()} ${s.aqueducts.map((a) => a.id).join()}`;
+      const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}:${hexKey(b.hex)}:${b.crew?.mites ?? ''}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : ''}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()} ${s.aqueducts.map((a) => a.id).join()}`;
       if (old && looks(old) !== looks(next)) isStillStale = true;
-      const waits = (s: wasteland.State) => JSON.stringify(s.buildings.map(waitOf));
+      const waits = (s: wasteland.State) => JSON.stringify(s.buildings.map((b) => waitOf(s, b)));
       if (old && old.buildings !== next.buildings && waits(old) !== waits(next)) isMovingStale = true;
     },
     mark(next: WasteMarks) {

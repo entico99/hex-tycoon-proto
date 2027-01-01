@@ -18,7 +18,17 @@ export interface TrackEnd {
   readonly served: number;
 }
 
-export interface Track {
+/** Mites that live somewhere, on a track or in a machine, and what they have to eat. */
+export interface Larder {
+  readonly food: number;
+  readonly paste: number;
+  /** How long the last thing they ate still feeds a single mite, and whether it was paste. */
+  readonly fedMs: number;
+  readonly isOnPaste: boolean;
+}
+export const EMPTY_LARDER: Larder = { food: 0, paste: 0, fedMs: 0, isOnPaste: false };
+
+export interface Track extends Larder {
   readonly id: number;
   /** The tiles between the two buildings. */
   readonly hexes: readonly Axial[];
@@ -27,12 +37,6 @@ export interface Track {
   /** On the way to `to`, and back. The one in front comes first. */
   readonly out: readonly TrackMite[];
   readonly back: readonly TrackMite[];
-  /** Peat and Nutrient Paste for its mites. */
-  readonly food: number;
-  readonly paste: number;
-  /** How long the last thing they ate still feeds a single mite, and whether it was paste. */
-  readonly fedMs: number;
-  readonly isOnPaste: boolean;
 }
 
 /** Brine runs through an aqueduct from one building to another (D75). It holds none itself. */
@@ -53,7 +57,7 @@ export interface Docks {
 
 export const MITE_LOAD = carryOf('saddlebag');
 export const mitesOn = ({ out, back }: Track): number => out.length + back.length;
-export const percentOf = ({ fedMs, food, paste, isOnPaste }: Track): number =>
+export const percentOf = ({ fedMs, food, paste, isOnPaste }: Larder): number =>
   paste > 0 || (fedMs > 0 && isOnPaste) ? 100 : fedMs > 0 || food > 0 ? PEAT_PERCENT : HUNGRY_PERCENT;
 
 /** Items a minute if there is always enough to carry, and room for it. */
@@ -112,12 +116,8 @@ export function putMites(track: Track, count: number): Track {
   return { ...track, back: [...track.back.slice(0, waiting), ...added, ...track.back.slice(waiting)] };
 }
 
-/** One step. `docks` takes goods and puts them down as the mites are served. */
-export function runTrack(track: Track, dt: number, docks: Docks): Track {
-  const end = track.hexes.length * TILE;
-  let { food, paste, fedMs, isOnPaste } = track;
-  // Those that wait eat nothing.
-  const count = [...track.out, ...track.back].filter((m) => m.at < end).length;
+/** So many mites eat while they work for `dt`. Gives back the larder, and how fast they are in percent. */
+export function eat({ food, paste, fedMs, isOnPaste }: Larder, count: number, dt: number): { readonly larder: Larder; readonly percent: number } {
   // Paste comes first, even if the last Peat is not used up yet.
   if (count > 0 && paste > 0 && (fedMs <= 0 || !isOnPaste)) {
     paste--;
@@ -126,8 +126,17 @@ export function runTrack(track: Track, dt: number, docks: Docks): Track {
     food--;
     [fedMs, isOnPaste] = [PEAT_MS, false];
   }
-  const step = (MITE_SPEED * (fedMs <= 0 ? HUNGRY_PERCENT : isOnPaste ? 100 : PEAT_PERCENT) * dt) / 100;
-  fedMs = Math.max(0, fedMs - count * dt);
+  const percent = fedMs <= 0 ? HUNGRY_PERCENT : isOnPaste ? 100 : PEAT_PERCENT;
+  return { larder: { food, paste, fedMs: Math.max(0, fedMs - count * dt), isOnPaste }, percent };
+}
+
+/** One step. `docks` takes goods and puts them down as the mites are served. */
+export function runTrack(track: Track, dt: number, docks: Docks): Track {
+  const end = track.hexes.length * TILE;
+  // Those that wait eat nothing.
+  const count = [...track.out, ...track.back].filter((m) => m.at < end).length;
+  const { larder, percent } = eat(track, count, dt);
+  const step = (MITE_SPEED * percent * dt) / 100;
   const walk = (mites: readonly TrackMite[]) => mites.map((m) => (m.at >= end ? m : { ...m, at: Math.min(end, m.at + step) }));
   const [out, back] = [walk(track.out), walk(track.back)];
   const ready = (hopper: TrackEnd): TrackEnd => (hopper.waitMs > 0 ? { ...hopper, waitMs: Math.max(0, hopper.waitMs - dt) } : hopper);
@@ -147,7 +156,7 @@ export function runTrack(track: Track, dt: number, docks: Docks): Track {
       out.push({ at: 0, good: cargo.good, load: cargo.count });
     }
   }
-  return { ...track, from, to, out, back, food, paste, fedMs, isOnPaste };
+  return { ...track, from, to, out, back, ...larder };
 }
 
 /** The same track the other way round. Mites turn on the spot and go on empty: what they carried is given back. */

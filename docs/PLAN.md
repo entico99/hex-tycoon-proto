@@ -129,6 +129,8 @@ Marcin locked the design on 2027-01-01. It replaces the economy of the slice abo
 - [x] Gathering, hand-crafting, the Research Lab, Stockpiles, Kiln and Grinder, on the page `wasteland.html` (D72), and Marcin has played it
 - [x] Discovery 2: Thumper-Chisel Rig, Bio-Harvester, Harness Loom and directed tracks from wall to wall, with the mites of D71 (D73, D74), and Marcin has played it
 - [ ] Discovery 3: brine, paste and breeding (D75), and Marcin has played it
+- [ ] Trial: Kiln and Loom on two tiles, worked by mites or Rocky, and a larger start (D76), and Marcin has played it
+- [ ] Underpasses for tracks and aqueducts (D77), and Marcin has played it
 - [ ] Discoveries 4 to 6: the second Rocky, steam and glass
 - [ ] Discovery 7 and Spire Stage 1, on the map of 20 tiles a side
 - [ ] The wasteland replaces the old game

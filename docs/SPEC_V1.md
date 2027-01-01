@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D75 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D76 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -841,6 +841,19 @@ Discovery 3 of the locked table: 20 Ceramic Bricks and 10 Resin Sealant unlock t
 - **Discoveries come in order** (Claude). Before, the third could be made without the second.
 - **Three more badges** (Claude): feed a track with paste, breed tamed mites, deploy 12 Worker Mites.
 - A scripted run on 20 seeds takes about 10.6 minutes from the first track to paste and the first tamed mites, without pauses. The plan said 10.8 for this step.
+
+### D76. The wasteland: machines that need a worker
+
+A trial that Marcin asked for on 2027-01-01 (21:13 to 21:25): mites do not only carry, they also work in machines. It covers the Kiln and the Harness Loom. All others work as before until Marcin has played it; later, every machine can have a crew.
+
+- **Two tiles, in at one end and out at the other** (Marcin). Tracks unload at the first and load at the last, on any free wall of that tile. R turns such a building while it is placed, and Swap ends turns it later, as long as no track ends at it.
+- **Nobody there, nothing happens** (Marcin). Both have 2 places for Worker Mites (`places`). One mite gives half speed, two give all of it.
+- **Rocky can work either of them** (Marcin), for 1, 5 or 10 rounds at full speed, and stays until the batch is done. Rocky first brings what is missing. This needs no mites, because the Loom makes the first ones. A walk in between only interrupts the work.
+- **A crew eats like carriers** (Marcin): Peat leaves half the speed, hunger a quarter, paste all of it. So two mites on Peat make a Kiln half as fast as Rocky does (Claude). Its larder holds 20 of each. Rocky fills it, or a track does, after the machine has all the Peat that it burns itself (Claude).
+- **The start has 7 tiles a side**, 127 in all. That is the most that fits: the Spire stands right outside.
+- **Seen on the map**: the crew walks round inside, empty places are dashed rings, and a machine that has goods but no worker shows a mark (Claude).
+- **Saved games** of the wasteland start over, because the land and the machines changed (Claude).
+- A scripted run on 20 seeds takes about 9 minutes for the second step and 10.8 for the third, without pauses, with Rocky firing all bricks.
 
 ## Rules and numbers
 

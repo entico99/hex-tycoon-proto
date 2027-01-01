@@ -15,6 +15,8 @@ export interface View {
   readonly placing: Tool | null;
   /** A track or an aqueduct that is being drawn: the building where it begins, and points that it has to pass. */
   readonly points: readonly Axial[];
+  /** The way a long building will point. */
+  readonly facing: number;
   readonly isRestarting: boolean;
 }
 
@@ -60,7 +62,7 @@ export function goalOf(state: w.State): Goal {
   if (!has('kiln')) return { title: 'Build a Kiln', text: 'Twist Peat into Fiber Cord by hand.', needs: w.buildingDef('kiln').cost, build: 'kiln' };
   if (!state.discoveries.includes('mites')) {
     if (state.research) return { title: `Discovering ${mites.label}`, text: 'Meanwhile, fire more bricks. Each new machine needs some.', share: 1 - state.research.leftMs / mites.ms };
-    return { title: `Discover ${mites.label}`, text: 'Clay lies along the shore of the brine pool. The Kiln needs it with Peat as fuel.', needs: mites.price };
+    return { title: `Discover ${mites.label}`, text: 'Clay lies along the shore of the brine pool. The Kiln makes bricks of it with Peat as fuel, but only while somebody works it. Click it and let Rocky work.', needs: mites.price };
   }
   const fluids = w.discoveryDef('fluids');
   const canPay = w.goodsIn(w.lacks(w.owned(state), fluids.price)).length === 0;
@@ -68,11 +70,12 @@ export function goalOf(state: w.State): Goal {
   if (state.research) return { title: `Discovering ${fluids.label}`, text: 'Meanwhile, fire bricks and make more Resin Sealant. Each new machine needs both.', share: 1 - state.research.leftMs / fluids.ms };
   if (!state.badges.includes('clay')) {
     if (!has('harvester')) return build('harvester', 'Put it beside the mite burrow, where it catches wild mites.');
-    if (!has('loom')) return build('loom', 'It sews saddlebags from Fiber Cord. Then switch it to Worker Mites and bring it wild ones.');
+    if (!has('loom')) return build('loom', 'Rocky sews saddlebags in it from Fiber Cord. Then switch it to Worker Mites and harness a wild one.');
     if (!state.buildings.some((b) => b.recipe === 'dig-clay')) return build('rig', 'Put it on the clay shore and bring it Peat as fuel.');
     if (state.tracks.length === 0) return { title: 'Lay a Stone Track', text: 'Click the Rig, then the Kiln. Mites load at the first and unload at the last. Every tile takes a Basalt Block, and the hoppers in the two walls take bricks.', needs: w.trackCost(1), build: 'track' };
-    if (!state.tracks.some((t) => w.mitesOn(t) > 0)) return { title: 'Put a Worker Mite on the track', text: 'Make one in the Loom. Then click the track.', needs: { worker: 1 } };
+    if (!state.tracks.some((t) => w.mitesOn(t) > 0)) return { title: 'Put a Worker Mite on the track', text: 'Let Rocky make one in the Loom. Then click the track.', needs: { worker: 1 } };
   }
+  if (!canPay && !state.badges.includes('crew')) return { title: 'Let mites run the Kiln', text: 'Two Worker Mites work it all day, so Rocky is free again. Make them in the Loom, then click the Kiln and put them in. They eat, like those on a track.', needs: { worker: 2 } };
   if (!canPay && w.BADGES.some((b) => b.after === 'mites' && !state.badges.includes(b.id))) return { title: 'Let the mites do the work', text: state.badges.includes('clay') && state.badges.includes('four') ? 'Every 2 bricks take a Peat as well as Clay, so keep the Kiln supplied. A track from the Kiln to a Stockpile keeps it from filling up.' : 'They walk faster with Peat. They take it from a Stockpile at either end, or Rocky brings it.' };
   return { title: `Discover ${fluids.label}`, text: 'The Kiln softens Resin into Resin Sealant. One Peat is enough for 10. Bring all of it to the Research Lab.', needs: fluids.price };
 }
@@ -91,7 +94,7 @@ function breedingGoal(state: w.State): Goal {
     if (of('nursery').length === 0) return build('nursery', 'One wild mite and 3 Nutrient Paste become three tamed mites.');
     return { title: 'Breed mites', text: 'Bring a wild mite and 3 Nutrient Paste to the Nursery. Beside the burrow, a Bio-Harvester catches wild ones.', needs: { wild: 1, paste: 3 } };
   }
-  if (!has('twelve')) return { title: 'Grow the herd', text: 'The Loom makes workers from tamed mites too: switch what it makes. Put 12 on your tracks.' };
+  if (!has('twelve')) return { title: 'Grow the herd', text: 'The Loom makes workers from tamed mites too: switch what it makes. Put 12 to work, on your tracks and in your machines.' };
   const next = w.discoveryDef('revival');
   if (w.goodsIn(w.lacks(w.owned(state), next.price)).length > 0) return { title: `Save up for ${next.label}`, text: 'A second Rocky lies somewhere in its shell.', needs: next.price };
   return { title: 'You made it!', text: `This would pay for ${next.label}. The second Rocky comes with the next version.`, needs: next.price };
@@ -112,6 +115,13 @@ export function jobText(state: w.State, job: w.Job): string {
     case 'craft': return `Make ${w.goodDef(w.goodsIn(w.recipeDef(job.recipe)!.gives)[0]![0]).label}, ${job.done} of ${job.count}`;
     case 'build': return `Build the ${w.buildingDef(job.kind).label}`;
     case 'fill': return `Bring ${w.inWords(job.goods)} to the ${at(job.building)}`;
+    case 'work': {
+      const { kind, recipe } = state.buildings.find((b) => b.id === job.building)!;
+      return `Work the ${w.buildingDef(kind).label}: ${w.goodDef(w.goodsIn(w.recipeDef(recipe!)!.gives)[0]![0]).label}, ${job.done} of ${job.count} rounds`;
+    }
+    case 'staff': return `Put ${job.amount} ${job.amount === 1 ? 'mite' : 'mites'} into the ${at(job.building)}`;
+    case 'dismiss': return `Take ${job.amount} ${job.amount === 1 ? 'mite' : 'mites'} out of the ${at(job.building)}`;
+    case 'serve': return `Bring ${job.amount} ${w.goodDef(job.good).label} to the crew of the ${at(job.building)}`;
     case 'research': return `Bring goods for ${w.discoveryDef(job.discovery).label}`;
     case 'stow': return `Put ${w.goodDef(job.good).label} into the ${at(job.building)}`;
     case 'take': return `Take ${w.goodDef(job.good).label} from the ${at(job.building)}`;
@@ -158,8 +168,10 @@ const named = (goods: readonly w.GoodId[]) => goods.map((id) => w.goodDef(id).la
 /** What a machine is full of when it cannot go on. */
 const madeBy = (building: w.Building) => named(w.goodsIn(w.recipeDef(building.recipe!)!.gives).map(([id]) => id));
 
-function statusText(building: w.Building): string {
-  const status = w.statusOf(building);
+function statusText(state: w.State, building: w.Building): string {
+  const status = w.statusNow(state, building);
+  if (w.isByHand(state, building) && status === 'working') return 'Rocky works here';
+  if (status === 'needs-worker') return 'Stopped: nobody works here';
   return status === 'working' ? 'Working' : status === 'full' ? `Full of ${madeBy(building)}${building.kind === 'wheel' ? '' : ': take some out'}` : `Stopped: it needs ${named(w.missingIn(building))}`;
 }
 
@@ -172,13 +184,14 @@ export function waitText(state: w.State, track: w.Track): string | undefined {
   const isStuck = full?.good && full.at >= end && track.to.waitMs === 0;
   if (!isStuck && !(empty && empty.at >= end && track.from.waitMs === 0)) return undefined;
   const ready = w.goodsIn(w.readyIn(from)).map(([id]) => id);
-  const carried = isStuck ? [full.good!] : ready.filter((id) => to.kind === 'stockpile' || (to.recipe && w.usesOf(w.recipeDef(to.recipe)!).includes(id)));
+  const carried = isStuck ? [full.good!] : ready.filter((id) => to.kind === 'stockpile' || w.takesIn(to).includes(id));
   if (carried.length === 0) {
     if (ready.length > 0) return `Mites wait: the ${goal} does not use ${named(ready)} for what it makes now`;
-    return `Mites wait: nothing lies ready at the ${source}${w.statusOf(from) === 'needs-goods' ? `, because it needs ${named(w.missingIn(from))}` : ''}`;
+    return `Mites wait: nothing lies ready at the ${source}${w.statusNow(state, from) === 'needs-goods' ? `, because it needs ${named(w.missingIn(from))}` : w.statusNow(state, from) === 'needs-worker' ? ', because nobody works there' : ''}`;
   }
   if (carried.some((id) => w.roomIn(to, id) > 0) && !isStuck) return undefined; // the next one is about to load
-  const status = w.statusOf(to);
+  const status = w.statusNow(state, to);
+  if (status === 'needs-worker') return `Mites wait: the ${goal} has enough ${named(carried)}, but nobody works it`;
   if (status === 'needs-goods') return `Mites wait: the ${goal} has enough ${named(carried)}, but it needs ${named(w.missingIn(to))}`;
   if (status === 'full') return `Mites wait: the ${goal} is full of ${madeBy(to)}. Take some out, or lay a track from it to a Stockpile`;
   return status === 'working' ? `Mites wait: the ${goal} has enough ${named(carried)} for now` : `Mites wait: the ${goal} has no room for ${named(carried)}`;
@@ -195,7 +208,8 @@ function trackPanel(state: w.State, track: w.Track): string {
   const [from, to] = [track.from, track.to].map((end) => state.buildings.find((b) => b.id === end.building)!);
   const [source, goal] = [w.buildingDef(from!.kind).label, w.buildingDef(to!.kind).label];
   const waits = waitText(state, track);
-  const canTurn = w.cargoBetween(state, to!.hex, from!.hex).length > 0;
+  // Long buildings have one end for each way.
+  const canTurn = from!.facing === undefined && to!.facing === undefined && w.cargoBetween(state, to!.hex, from!.hex).length > 0;
   return `<h2>Stone Track</h2><p class="quiet">Mites load at the <b>${source}</b> and unload at the <b>${goal}</b>, the way of the arrows.</p>
 ${canTurn ? `<div class="row"><span class="grow">${hexes.length} ${hexes.length === 1 ? 'tile' : 'tiles'}</span>${ask(state, { type: 'reverse', track: id }, 'Reverse')}</div>` : ''}
 <div class="row">${icon('worker')}<span class="grow">${count} Worker ${count === 1 ? 'Mite' : 'Mites'}<small>${count > 0 ? `carry up to ${perMinute} a minute` : 'Rocky brings them from the Loom'}</small></span>${ask(state, { type: 'recall', track: id, amount: 1 }, '−1')}${ask(state, { type: 'assign', track: id, amount: 1 }, '+1')}${ask(state, { type: 'assign', track: id, amount: 5 }, '+5')}</div>
@@ -211,6 +225,20 @@ function aqueductPanel(state: w.State, { id, hexes, from, to }: w.Aqueduct): str
 <div class="row">${ask(state, { type: 'drain', aqueduct: id }, 'Take up')}<span class="quiet">Bricks come back</span></div>`;
 }
 
+/** Who works a machine, and what its crew eats. */
+function crewPanel(state: w.State, building: w.Building): string {
+  const { id, kind, crew } = building;
+  const { places } = w.buildingDef(kind);
+  if (!crew || !places) return '';
+  const byHand = `<div class="row"><span class="grow">Rocky works it<small>Rounds at full speed</small></span>${[1, 5, 10].map((count) => ask(state, { type: 'work', building: id, count }, String(count))).join('')}</div>`;
+  if (!state.discoveries.includes('mites')) return `<h2>Work</h2>${byHand}`;
+  const food = (held: number, good: w.FoodId) => `<div class="row">${icon(good)}<span class="grow">${held} ${w.goodDef(good).label}</span>${ask(state, { type: 'serve', building: id, good, amount: 5 }, '+5')}</div>`;
+  const speed = w.speedOf(building);
+  const eats = w.percentOf(crew);
+  return `<h2>Work</h2>${byHand}<div class="row">${icon('worker')}<span class="grow">${crew.mites} of ${places} mites<small>${crew.mites === 0 ? 'One gives half speed, two full speed' : `Work at ${speed}% of full speed`}</small></span>${ask(state, { type: 'dismiss', building: id, amount: 1 }, '−1')}${ask(state, { type: 'staff', building: id, amount: 1 }, '+1')}</div>
+${crew.mites === 0 ? '' : `${food(crew.food, 'peat')}${state.discoveries.includes('fluids') || crew.paste > 0 ? food(crew.paste, 'paste') : ''}<p class="quiet">${eats === 100 ? 'They eat paste and work at full speed.' : eats === w.PEAT_PERCENT ? 'They eat Peat, which halves their speed.' : 'They are hungry, which leaves a quarter of their speed.'}</p>`}`;
+}
+
 function buildingPanel(state: w.State, building: w.Building): string {
   const def = w.buildingDef(building.kind);
   const parts = [`<h2>${def.label}</h2><p class="quiet">${def.about}</p>`];
@@ -221,9 +249,10 @@ function buildingPanel(state: w.State, building: w.Building): string {
     if (made.length > 1) parts.push(`<div class="row">${made.map((r) => button({ type: 'recipe', building: building.id, recipe: r.id }, r.label ?? w.goodDef(w.goodsIn(r.gives)[0]![0]).label, { isOn: r === recipe })).join('')}</div>`);
     const uses = w.usesOf(recipe);
     const makes = `${w.inWords(recipe.gives)} in ${recipe.ms / 1000} s`;
-    parts.push(`<p>${w.goodsIn(recipe.needs).length === 0 ? makes : `${w.inWords(recipe.needs)} become ${makes}`}.${recipe.isFuelled ? ` One Peat lasts for ${w.FUEL_ROUNDS}.` : ''}</p><p><b>${statusText(building)}</b></p>${bar(building.workedMs / recipe.ms)}`);
+    parts.push(`<p>${w.goodsIn(recipe.needs).length === 0 ? makes : `${w.inWords(recipe.needs)} become ${makes}`}.${recipe.isFuelled ? ` One Peat lasts for ${w.FUEL_ROUNDS}.` : ''}</p><p><b>${statusText(state, building)}</b></p>${bar(building.workedMs / recipe.ms)}`);
     if (uses.some((id) => !w.isFluid(id))) parts.push(`<div class="row"><span class="grow">${uses.map((id) => `<span class="chip" title="${w.goodDef(id).label}">${icon(id)}${building.stock[id] ?? 0}</span>`).join(' ')}</span>${ask(state, { type: 'fill', building: building.id }, 'Fill up')}</div>`);
   }
+  parts.push(crewPanel(state, building));
   for (const [good, n] of w.goodsIn(ready)) parts.push(`<div class="row">${icon(good)}<span class="grow">${n} ${w.goodDef(good).label}</span>${w.isFluid(good) ? '' : ask(state, { type: 'take', building: building.id, good }, 'Take')}</div>`);
   if (building.kind === 'stockpile') {
     const stowable = w.goodsIn(state.rocky.pack).filter(([good]) => w.stockpileRoom(building, good) > 0);
@@ -252,6 +281,7 @@ function buildingPanel(state: w.State, building: w.Building): string {
     const count = w.mitesOn(track);
     return `<div class="row"><span class="grow">${isSource ? 'To' : 'From'} the ${w.buildingDef(other.kind).label}<small>${count} ${count === 1 ? 'mite' : 'mites'}</small></span>${button({ type: 'choose', hex: track.hexes[0]! }, 'Show')}</div>`;
   }));
+  if (building.facing !== undefined) parts.push(`<div class="row"><span class="grow">Goods go in at one end and come out at the other, the way of its arrows</span>${ask(state, { type: 'turn', building: building.id }, 'Swap ends')}</div>`);
   parts.push(`<div class="row">${ask(state, { type: 'remove', building: building.id }, 'Take down')}<span class="quiet">${building.stock.brine ? 'All but the brine comes back' : 'All goods come back'}</span></div>`);
   return parts.join('');
 }
@@ -268,7 +298,7 @@ export function tilePanel(state: w.State, { chosen }: View): string {
   const land = w.landOf(state.seed);
   const kind = land.findAt.get(hexKey(chosen));
   if (!kind && !w.isOnLand(chosen)) return '';
-  const site = state.jobs.find((j) => j.type === 'build' && equals(j.hex, chosen));
+  const site = state.jobs.find((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, chosen)));
   const gives = w.gatherable(land, chosen);
   const [title, about] = site?.type === 'build' ? [w.buildingDef(site.kind).label, 'Rocky will build it here.']
     : kind ? [w.FINDS[kind].label, w.FINDS[kind].about]
@@ -286,8 +316,9 @@ export function buildProblem(state: w.State, tool: Tool): string | undefined {
     const missing = w.lacks(w.forecast(state), w.lineCost(tool, 1));
     return w.goodsIn(missing).length > 0 ? `Needs ${w.inWords(missing)} more` : undefined;
   }
-  const free = w.LAND.find((hex) => !w.siteProblem(state, hex, tool));
-  const outcome = free && w.order(state, { type: 'build', kind: tool, hex: free });
+  const facings = w.buildingDef(tool).isLong ? [0, 1, 2, 3, 4, 5] : [0];
+  const free = w.LAND.flatMap((hex) => facings.map((facing) => ({ hex, facing }))).find(({ hex, facing }) => !w.siteProblem(state, hex, tool, facing));
+  const outcome = free && w.order(state, { type: 'build', kind: tool, ...free });
   return !outcome ? 'There is no place left for it' : outcome.ok ? undefined : outcome.reason;
 }
 
@@ -316,11 +347,8 @@ export function buildPanel(state: w.State, { placing }: View): string {
  * It comes back turned if goods can only go the other way.
  */
 export function wayTo(state: w.State, line: w.LineKind, points: readonly Axial[], last: Axial): { readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[]; readonly problem?: string } {
-  const way = w.trackWay(state, [...points, last]);
-  const isTurned = w.isBackward(state, points[0]!, last, line);
-  const [from, to] = isTurned ? [last, points[0]!] : [points[0]!, last];
-  if (!way) return { from, to, hexes: [], problem: `There is no way for ${line === 'track' ? 'a track' : 'an aqueduct'} here. It turns by 60 degrees at most` };
-  const hexes = isTurned ? [...way].reverse() : way;
+  const { from, to, hexes } = w.lineThrough(state, line, [...points, last]);
+  if (!hexes) return { from, to, hexes: [], problem: `There is no way for ${line === 'track' ? 'a track' : 'an aqueduct'} here. It turns by 60 degrees at most` };
   if (!w.isLineEnd(state, last, line)) return { from, to, hexes };
   const outcome = w.order(state, { type: line, from, to, hexes });
   return outcome.ok ? { from, to, hexes } : { from, to, hexes, problem: outcome.reason };

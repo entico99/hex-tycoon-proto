@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
 import { buildPanel, goalOf, jobText, rockyPanel, slotsOf, tilePanel, toolsOf, waitText, type View } from '../src/waste-panel.ts';
 
-const view: View = { chosen: null, picked: null, placing: null, points: [], isRestarting: false };
+const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, isRestarting: false };
 const start = w.newGame(1);
 const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind && w.isOnLand(f.hex))!.hex;
 const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
@@ -100,4 +100,21 @@ describe('panels', () => {
     expect(jobText(state, { id: 9, done: 3, type: 'craft', recipe: 'cord', count: 5 })).toBe('Make Fiber Cord, 3 of 5');
     expect(jobText(state, { id: 9, done: 0, type: 'fill', building: 1, goods: { clay: 2, peat: 1 } })).toBe('Bring 2 Clay and 1 Peat to the Kiln');
   });
+});
+
+test('a machine that needs a worker says so, and offers Rocky and its places', () => {
+  const crew = { mites: 0, ...w.EMPTY_LARDER };
+  const at = (more: Partial<w.Building>, state: Partial<w.State> = {}) => tilePanel({ ...start, ...state, buildings: [{ ...kiln, facing: 0, crew, stock: { clay: 20, peat: 10 }, ...more }] }, { ...view, chosen: kiln.hex });
+  expect(at({})).toContain('Stopped: nobody works here');
+  expect(at({})).toContain('Rocky works it');
+  expect(at({})).not.toContain('of 2 mites'); // nobody has seen a mite yet
+  const discoveries = ['kiln', 'mites'] as const;
+  expect(at({}, { discoveries })).toContain('0 of 2 mites');
+  expect(at({ crew: { ...crew, mites: 1, food: 5, fedMs: 1000 } }, { discoveries })).toContain('Work at 25% of full speed');
+  expect(at({ crew: { ...crew, mites: 2, fedMs: 1000, isOnPaste: true } }, { discoveries })).toContain('Work at 100% of full speed');
+  const working = { ...start, buildings: [{ ...kiln, facing: 0, crew, stock: { clay: 20, peat: 10 } }] };
+  const job = w.order(working, { type: 'work', building: 1, count: 5 });
+  expect(job.ok && jobText(job.state, job.state.jobs[0]!)).toBe('Work the Kiln: Ceramic Brick, 0 of 5 rounds');
+  // Both of its tiles open the same panel.
+  expect(tilePanel(working, { ...view, chosen: w.tilesOf(working.buildings[0]!)[1]! })).toContain('<h2>Kiln</h2>');
 });
