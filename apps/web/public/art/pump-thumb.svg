@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="22 20 206 206" width="128" height="128">
   <g id="rails">
-    <g transform="rotate(180 125 125)"><polygon points="118,91 118,24.54 132,24.54 132,91" fill="#44484d" stroke="#1e1e1e" stroke-width="1.4"/><line x1="119.5" y1="33" x2="130.5" y2="33" stroke="#222" stroke-width="1.1"/><line x1="119.5" y1="39" x2="130.5" y2="39" stroke="#222" stroke-width="1.1"/><line x1="119.5" y1="45" x2="130.5" y2="45" stroke="#222" stroke-width="1.1"/><line x1="119.5" y1="51" x2="130.5" y2="51" stroke="#222" stroke-width="1.1"/><line x1="119.5" y1="57" x2="130.5" y2="57" stroke="#222" stroke-width="1.1"/><line x1="119.5" y1="63" x2="130.5" y2="63" stroke="#222" stroke-width="1.1"/><rect x="113.5" y="62.11" width="23" height="14" rx="0" fill="#8a5233" stroke="#1e1e1e" stroke-width="1.5"/></g>
+    <g transform="rotate(180 125 125)"><polygon points="118,85 118,24.54 132,24.54 132,85" fill="#44484d" stroke="#1e1e1e" stroke-width="1.4"/><line x1="119.5" y1="33" x2="130.5" y2="33" stroke="#222" stroke-width="1.1"/><line x1="119.5" y1="39" x2="130.5" y2="39" stroke="#222" stroke-width="1.1"/><line x1="119.5" y1="45" x2="130.5" y2="45" stroke="#222" stroke-width="1.1"/><rect x="113.5" y="43.94" width="23" height="14" rx="0" fill="#8a5233" stroke="#1e1e1e" stroke-width="1.5"/></g>
   </g>
+  <g transform="translate(-37.5 -37.5) scale(1.3)">
   <g id="housing">
     <polygon points="193,125 159,183.89 91,183.89 57,125 91,66.11 159,66.11" fill="#5a6b78" stroke="#1e1e1e" stroke-width="2" stroke-linejoin="round"/>
     <polygon points="182,125 153.5,174.36 96.5,174.36 68,125 96.5,75.64 153.5,75.64" fill="#3d4952" stroke="#1e1e1e" stroke-width="1.5" stroke-linejoin="round"/>
@@ -33,7 +34,10 @@
     <circle cx="125" cy="125" r="27.5" fill="#1f4a63" stroke="#1e1e1e" stroke-width="1.2"/>
     <circle cx="125" cy="125" r="22" fill="none" stroke="#5f97b5" stroke-dasharray="14 9" stroke-width="1.6"/>
   </g>
+  </g>
+  <g transform="translate(-37.5 -37.5) scale(1.3)">
   <g id="impeller">
     <g transform="rotate(0 125 125)"><path d="M 125,125 C 131,112 141,109 148,115 C 142,116 137,120 134,129 Z" fill="#59b7e8" stroke="#1e1e1e" stroke-width="1.3" stroke-linejoin="round"/></g><g transform="rotate(72 125 125)"><path d="M 125,125 C 131,112 141,109 148,115 C 142,116 137,120 134,129 Z" fill="#59b7e8" stroke="#1e1e1e" stroke-width="1.3" stroke-linejoin="round"/></g><g transform="rotate(144 125 125)"><path d="M 125,125 C 131,112 141,109 148,115 C 142,116 137,120 134,129 Z" fill="#59b7e8" stroke="#1e1e1e" stroke-width="1.3" stroke-linejoin="round"/></g><g transform="rotate(216 125 125)"><path d="M 125,125 C 131,112 141,109 148,115 C 142,116 137,120 134,129 Z" fill="#59b7e8" stroke="#1e1e1e" stroke-width="1.3" stroke-linejoin="round"/></g><g transform="rotate(288 125 125)"><path d="M 125,125 C 131,112 141,109 148,115 C 142,116 137,120 134,129 Z" fill="#59b7e8" stroke="#1e1e1e" stroke-width="1.3" stroke-linejoin="round"/></g><circle cx="125" cy="125" r="7" fill="#7c8f9c" stroke="#1e1e1e" stroke-width="1.5"/><circle cx="125" cy="125" r="2.8" fill="#2b3338" stroke="#1e1e1e" stroke-width="1"/>
+  </g>
   </g>
 </svg>

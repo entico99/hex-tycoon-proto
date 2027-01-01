@@ -31,7 +31,7 @@ const TRACK: Readonly<Record<ChannelShape, Sprite | null>> = {
 };
 
 /** Three legs step while the other three push. */
-const mite = (good: string): CarrierArt => ({ src: vector(`mite-${good}`), frames: 4, width: 0.96, height: 0.672 });
+const mite = (good: string): CarrierArt => ({ src: vector(`mite-${good}`), frames: 4, width: 0.76, height: 0.6587 });
 
 /** A building where nothing moves. */
 const still = (name: string): BuildingArt => ({ tiers: [{ base: { src: vector(name), size: VECTOR_SIZE } }] });
@@ -47,30 +47,30 @@ const running = (name: string, frames: number, ticks: number, [left, top, width,
 });
 
 /** It digs in Scrap and in Basalt Rock. */
-const EXTRACTOR = running('extractor', 8, 2, [65, 30, 120, 120]);
+const EXTRACTOR = running('extractor', 8, 2, [56, 29.2, 138, 138]);
 
 export const ART: ArtManifest = {
   buildings: {
     // A state gets a picture of its own like this: { tiers: [{ base, states: { no_power: { src: vector('extractor-no-power'), size: VECTOR_SIZE } } }] }
     extractor: EXTRACTOR,
     basalt: EXTRACTOR,
-    smelter: running('grinder', 6, 1, [86, 100, 78, 50]),
+    smelter: running('grinder', 6, 1, [74.3, 92.5, 101.4, 65]),
     clamp: {
       tiers: [{
         base: {
           src: vector('clamp'), size: VECTOR_SIZE,
-          motion: { src: vector('clamp-core'), frames: 6, ticks: 3, box: [110 / 250, 110 / 250, 30 / 250, 30 / 250] },
+          motion: { src: vector('clamp-core'), frames: 6, ticks: 3, box: [105.5 / 250, 105.5 / 250, 39 / 250, 39 / 250] },
         },
       }],
     },
     depot: still('depot'),
     yard: still('yard'), hub: still('hub'), pylon: still('pylon'), junction: still('junction'),
-    processor: running('processor', 8, 2, [98, 98, 54, 54]),
-    pump: running('pump', 6, 1, [97, 97, 56, 56]),
-    recycler: running('recycler', 6, 1, [82, 98, 64, 54]),
-    wetland: running('wetland', 6, 4, [100, 105, 56, 42]),
-    studio: running('studio', 8, 2, [95, 95, 47, 47]),
-    focus: running('focus', 6, 3, [99, 99, 52, 52]),
+    processor: running('processor', 8, 2, [89.9, 89.9, 70.2, 70.2]),
+    pump: running('pump', 6, 1, [88.6, 88.6, 72.8, 72.8]),
+    recycler: running('recycler', 6, 1, [69.1, 89.9, 83.2, 70.2]),
+    wetland: running('wetland', 6, 4, [92.5, 99, 72.8, 54.6]),
+    studio: running('studio', 8, 2, [86, 86, 61.1, 61.1]),
+    focus: running('focus', 6, 3, [91.2, 91.2, 67.6, 67.6]),
   },
   channels: [TRACK, TRACK, TRACK], // Haul, Belt, Trunk
   carriers: { scrap: mite('scrap'), metal: mite('metal'), slag: mite('slag'), water: null },

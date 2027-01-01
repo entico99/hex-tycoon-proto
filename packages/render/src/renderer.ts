@@ -167,9 +167,9 @@ const glyphPoints = (kind: StructureKind, facing = 0): Point[] => {
 };
 
 /** The part of a rail outside the hull, from its wall inward, in world units: how long it is, and half its width. */
-const RAIL = { depth: 11.5, half: 1.87 } as const;
+const RAIL = { depth: 6.8, half: 1.87 } as const;
 /** What a turn does shows in a box around the end of a rail. */
-const CUE_BOX = { depth: 11.5, half: 6.5 } as const;
+const CUE_BOX = { depth: 6.8, half: 6.5 } as const;
 /** The hex on a picture is a little smaller than a hex of the map, and rails end at its walls. */
 const PICTURE_WALL = 0.965;
 
@@ -1559,7 +1559,7 @@ export function createRenderer(
       const center = hexToWorld(hex);
       if (!within(center)) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
-      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.38, 6.5 * markScale());
+      if (detail) text(structureDef(kind).label, center.x, center.y + HEX_SIZE * 0.5, 6.5 * markScale());
       // What a yard stores, so that a route can be read off the map.
       if (detail && stores) text(resourceDef(stores).label, center.x, center.y, 8 * markScale());
       const share = shares.get(id);
