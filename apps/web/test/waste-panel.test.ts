@@ -1,17 +1,17 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { wasteland as w } from '@hex/sim';
+import { TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
-import { WASTE_ART } from '../src/waste-art.ts';
-import { buildPanel, goalOf, jobText, rockyPanel, slotsOf, tilePanel, type View } from '../src/waste-panel.ts';
+import { TRACK_ICON, WASTE_ART } from '../src/waste-art.ts';
+import { buildPanel, goalOf, jobText, rockyPanel, slotsOf, tilePanel, toolsOf, waitText, type View } from '../src/waste-panel.ts';
 
-const view: View = { chosen: null, picked: null, placing: null, isRestarting: false };
+const view: View = { chosen: null, picked: null, placing: null, points: [], isRestarting: false };
 const start = w.newGame(1);
 const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind && w.isOnLand(f.hex))!.hex;
-const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0 };
+const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
 
 test('every picture is there', () => {
-  const files = [WASTE_ART.clay, WASTE_ART.spire, ...Object.values(WASTE_ART.finds).flat(), ...Object.values(WASTE_ART.goods),
+  const files = [TRACK_ICON, WASTE_ART.clay, WASTE_ART.spire, ...Object.values(WASTE_ART.finds).flat(), ...Object.values(WASTE_ART.goods),
     ...Object.values(WASTE_ART.buildings).flatMap(({ src, glow, part }) => [src, glow, part].filter((f) => f !== undefined))];
   expect(files.filter((f) => !existsSync(join(import.meta.dirname, '../public', f)))).toEqual([]);
 });
@@ -20,11 +20,20 @@ test('the goals follow the game', () => {
   const discovered: w.State = { ...start, discoveries: ['kiln'] };
   const paid: w.State = { ...discovered, buildings: [{ ...kiln, stock: { brick: 15 } }], rocky: { ...start.rocky, pack: { cord: 10 } } };
   expect([start, { ...start, buildings: [{ ...kiln, kind: 'lab' as const, recipe: null }] }, { ...start, research: { id: 'kiln' as const, leftMs: 30_000 } }, discovered, { ...discovered, buildings: [kiln] }, paid]
-    .map((s) => goalOf(s).title)).toEqual(['Build a Research Lab', 'Discover Kiln Firing', 'Discovering Kiln Firing', 'Build a Kiln', 'Fire your first bricks', 'You made it!']);
+    .map((s) => goalOf(s).title)).toEqual(['Build a Research Lab', 'Discover Kiln Firing', 'Discovering Kiln Firing', 'Build a Kiln', 'Discover Mite Husbandry & Extraction', 'Discover Mite Husbandry & Extraction']);
+  const mites: w.State = { ...discovered, discoveries: ['kiln', 'mites'] };
+  expect(goalOf({ ...mites, buildings: [kiln] })).toMatchObject({ title: 'Build a Bio-Harvester', build: 'harvester' });
+  expect(goalOf({ ...mites, buildings: [{ ...kiln, stock: { brick: 20 } }], badges: ['clay', 'four', 'store'], rocky: { ...start.rocky, pack: { sealant: 10 } } }).title).toBe('You made it!');
 });
 
 test('the pack shows stacks', () => {
   expect(slotsOf({ basalt: 45, peat: 3 })).toEqual([{ good: 'basalt', count: 20 }, { good: 'basalt', count: 20 }, { good: 'basalt', count: 5 }, { good: 'peat', count: 3 }]);
+});
+
+test('the build bar grows with what is discovered', () => {
+  expect(toolsOf(start)).toEqual(['lab', 'stockpile', 'kiln', 'grinder']);
+  expect(toolsOf({ ...start, discoveries: ['kiln', 'mites'] }).slice(4)).toEqual(['rig', 'harvester', 'loom', 'track']);
+  expect(buildPanel(start, view)).toContain('class="next"');
 });
 
 describe('panels', () => {
@@ -40,7 +49,32 @@ describe('panels', () => {
     expect(buildPanel(start, view)).toContain('title="Needs 10 Basalt Block more"');
     expect(buildPanel(start, view)).toContain('title="Needs the discovery Kiln Firing"');
     expect(rockyPanel(start, view)).toContain('title="Needs 5 Basalt more"');
-    expect(tilePanel({ ...start, buildings: [kiln] }, { ...view, chosen: kiln.hex })).toContain('Waits for goods');
+    expect(tilePanel({ ...start, buildings: [kiln] }, { ...view, chosen: kiln.hex })).toContain('Stopped: it needs Clay and Peat');
+  });
+
+  test('a track names its two ends, and turns only where that makes sense', () => {
+    const pile: w.Building = { ...kiln, id: 2, kind: 'stockpile', recipe: null, hex: { q: 0, r: -2 } };
+    const grinder: w.Building = { ...kiln, id: 2, kind: 'grinder', recipe: 'grind', hex: { q: 0, r: -2 } };
+    const end = (building: number) => ({ building, waitMs: 0, served: 0 });
+    const track: w.Track = { id: 3, hexes: [{ q: 0, r: -1 }, { q: 0, r: 0 }], from: end(2), to: end(1), out: [], back: [], food: 0, fedMs: 0 };
+    const panel = (first: w.Building, chosen: w.Building['hex']) => tilePanel({ ...start, buildings: [kiln, first], tracks: [track] }, { ...view, chosen });
+    expect(panel(pile, track.hexes[0]!)).toMatch(/load at the <b>Stockpile<\/b> and unload at the <b>Kiln<\/b>[^]*Reverse/);
+    expect(panel(grinder, track.hexes[0]!)).not.toContain('Reverse');
+    expect(panel(pile, kiln.hex)).toContain('From the Stockpile');
+  });
+
+  test('a track says why its mites wait', () => {
+    const rig: w.Building = { ...kiln, id: 2, kind: 'rig', recipe: 'dig-clay', hex: { q: 0, r: -2 }, stock: { clay: 40, peat: 7 } };
+    const end = (building: number) => ({ building, waitMs: 0, served: 0 });
+    const hexes = [{ q: 0, r: -1 }, { q: 0, r: 0 }];
+    const track: w.Track = { id: 3, hexes, from: end(2), to: end(1), out: [], back: [{ at: hexes.length * TILE, good: null, load: 0 }], food: 0, fedMs: 0 };
+    const why = (from: Partial<w.Building>, to: Partial<w.Building>) => waitText({ ...start, buildings: [{ ...kiln, ...to }, { ...rig, ...from }], tracks: [track] }, track);
+    expect(why({}, { stock: { clay: 20 } })).toBe('Mites wait: the Kiln has enough Clay, but it needs Peat');
+    expect(why({}, { stock: { clay: 20, peat: 5, brick: 40 } })).toContain('the Kiln is full of Ceramic Brick');
+    expect(why({}, { stock: { clay: 20, peat: 5 } })).toContain('has enough Clay for now');
+    expect(why({}, { recipe: 'sealant' })).toContain('does not use Clay');
+    expect(why({ stock: {} }, {})).toBe('Mites wait: nothing lies ready at the Thumper-Chisel Rig, because it needs Peat');
+    expect(why({}, {})).toBeUndefined();
   });
 
   test('jobs are named', () => {

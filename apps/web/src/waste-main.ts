@@ -5,7 +5,7 @@ import { equals, FIXED_STEP_MS, wasteland as w, type Axial } from '@hex/sim';
 import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
 import { WASTE_ART } from './waste-art.ts';
-import { buildPanel, buildProblem, goalPanel, rockyPanel, tilePanel, type Act, type View } from './waste-panel.ts';
+import { buildPanel, buildProblem, goalPanel, rockyPanel, tilePanel, toolsOf, wayTo, type Act, type View } from './waste-panel.ts';
 
 /** The new game in the wasteland (D72), at /wasteland.html, beside the old one until it can replace it. */
 
@@ -31,7 +31,7 @@ function save() {
   } catch { /* The game goes on without saves. */ }
 }
 
-const NO_VIEW: View = { chosen: null, picked: null, placing: null, isRestarting: false };
+const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], isRestarting: false };
 let state = restore();
 let view = NO_VIEW;
 let hover: Axial | null = null;
@@ -48,11 +48,11 @@ const map = createWasteMap(part('field'), WASTE_ART, {
     mark();
   },
   onRightClick(hex) {
-    if (view.placing) view = { ...view, placing: null };
+    if (view.placing) view = { ...view, placing: null, points: [] };
     else run({ type: 'walk', hex });
     refresh();
   },
-});
+}, FIXED_STEP_MS);
 
 let toastTimer = 0;
 function say(text: string) {
@@ -70,7 +70,28 @@ function run(order: w.Order): boolean {
 }
 
 function place(hex: Axial) {
+  if (view.placing === 'track') return placeTrack(hex);
   if (view.placing && run({ type: 'build', kind: view.placing, hex })) view = { ...view, chosen: hex, placing: null };
+  refresh();
+}
+
+/** A track goes from one building to another. Clicks between them are points that it passes. */
+function placeTrack(hex: Axial) {
+  const { points } = view;
+  const isEnd = w.isTrackEnd(state, hex);
+  if (points.length === 0) {
+    if (isEnd) view = { ...view, points: [hex] };
+    else say('A track begins at a building. Click the one where mites load');
+    return refresh();
+  }
+  if (equals(points[0]!, hex)) {
+    view = { ...view, points: [] };
+    return refresh();
+  }
+  const { from, to, hexes, problem } = wayTo(state, points, hex);
+  if (problem) say(problem);
+  else if (!isEnd) view = { ...view, points: [...points, hex] };
+  else if (run({ type: 'track', from, to, hexes })) view = { ...view, chosen: null, placing: null, points: [] };
   refresh();
 }
 
@@ -81,9 +102,11 @@ function act(asked: Act) {
     case 'place': {
       const problem = buildProblem(state, asked.kind);
       if (problem) say(problem);
-      view = { ...view, placing: problem || view.placing === asked.kind ? null : asked.kind };
+      view = { ...view, placing: problem || view.placing === asked.kind ? null : asked.kind, points: [] };
+      if (view.placing === 'track') say('Click the building where mites load, then the one where they unload');
       break;
     }
+    case 'choose': view = { ...view, chosen: asked.hex }; break;
     case 'ask-restart': view = { ...view, isRestarting: true }; break;
     case 'restart':
       state = w.newGame(newSeed());
@@ -107,20 +130,24 @@ addEventListener('keydown', (e) => {
     KeyW: [0, PAN], KeyA: [PAN, 0], KeyS: [0, -PAN], KeyD: [-PAN, 0], ArrowUp: [0, PAN], ArrowLeft: [PAN, 0], ArrowDown: [0, -PAN], ArrowRight: [-PAN, 0],
   };
   const way = pans[e.code];
-  const kind = /^Digit[1-9]$/.test(e.code) ? w.BUILDINGS[Number(e.code.slice(5)) - 1]?.id : undefined;
+  const kind = /^Digit[1-9]$/.test(e.code) ? toolsOf(state)[Number(e.code.slice(5)) - 1] : undefined;
   if (way) map.panBy(...way);
   else if (kind) act({ type: 'place', kind });
   else if (e.code === 'Escape') {
-    view = view.placing ? { ...view, placing: null } : NO_VIEW;
+    view = view.placing ? { ...view, placing: null, points: [] } : NO_VIEW;
     refresh();
   }
 });
 
 function mark() {
-  const { placing, chosen } = view;
+  const { placing, chosen, points } = view;
+  const isTrack = placing === 'track';
+  const way = isTrack && hover && points.length > 0 ? wayTo(state, points, hover) : undefined;
   map.mark({
     chosen, hover,
-    ghost: placing && hover ? { kind: placing, hex: hover, isGood: w.order(state, { type: 'build', kind: placing, hex: hover }).ok } : null,
+    ghost: placing && !isTrack && hover ? { kind: placing, hex: hover, isGood: w.order(state, { type: 'build', kind: placing, hex: hover }).ok } : null,
+    way: way && hover ? { from: way.from, hexes: way.hexes, to: way.to, isGood: !way.problem }
+      : isTrack && points.length > 0 ? { from: points[0]!, hexes: [], to: points[0]!, isGood: true } : null,
   });
 }
 

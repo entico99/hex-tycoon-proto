@@ -1,4 +1,4 @@
-import { add, DIRECTIONS, hexKey, miteCount, sideToward, trackEnd, type Axial, type Mite, type MiteTrack } from '@hex/sim';
+import { add, DIRECTIONS, hexKey, miteCount, sideToward, TILE, type Axial, type MiteTrack } from '@hex/sim';
 import { channelPiece, type CarrierArt, type ChannelShape, type Sprite } from './art.ts';
 import { HOME, MIN_ZOOM, pan, screenToWorld, zoomAt, type Camera } from './camera.ts';
 import { attachCameraInput } from './input.ts';
@@ -63,19 +63,59 @@ export function hoppersOf(hexes: readonly Axial[]): readonly [Axial, Axial] {
  * Where each mite of one way is shown, as a share of a tile from its start. Those that wait stand in a
  * queue behind the hopper. In the sim they all stand at its door, because there they are never in each other's way.
  */
-export const shownAt = (mite: Mite, place: number, end: number, gap: number): number =>
+export const shownAt = (mite: { readonly at: number; readonly load?: number }, place: number, end: number, gap: number): number =>
   Math.max(0, Math.min(mite.at, end - place * gap));
 
 /**
  * Where the mite in this place was one step earlier. `gone` of those in front of it were served since.
  * One that was served itself starts at the hopper, where it had waited.
  */
-export function shownBefore(before: readonly Mite[], place: number, gone: number, end: number, gap: number): number {
+export function shownBefore(before: readonly { readonly at: number; readonly load?: number }[], place: number, gone: number, end: number, gap: number): number {
   const mite = before[place + gone];
   return mite ? shownAt(mite, place + gone, end, gap) : 0;
 }
 
-interface Drawn {
+/** A track as far as drawing its mites goes. */
+export interface Walked<M extends { readonly at: number }> {
+  readonly hexes: readonly Axial[];
+  readonly out: readonly M[];
+  readonly back: readonly M[];
+  readonly from: { readonly served: number };
+  readonly to: { readonly served: number };
+}
+
+/**
+ * Where each mite of a track is, `share` of a step after `old`: its place in world units, where it heads,
+ * the frame of its legs, and the mite itself.
+ */
+export function eachMite<M extends { readonly at: number }>(
+  track: Walked<M>, old: Walked<M> | undefined, path: Path, share: number, frames: number,
+  draw: (x: number, y: number, cos: number, sin: number, frame: number, mite: M) => void,
+): void {
+  const end = track.hexes.length * TILE;
+  // After the player added or took some, nobody knows which is which.
+  const last = old && old.out.length + old.back.length === track.out.length + track.back.length ? old : undefined;
+  const perUnit = path.length / end;
+  const gap = Math.min(QUEUE_GAP / perUnit, end);
+  for (const [mites, was, gone, isBack] of [
+    [track.out, last?.out, last ? track.to.served - last.to.served : 0, false],
+    [track.back, last?.back, last ? track.from.served - last.from.served : 0, true],
+  ] as const) {
+    for (let i = 0; i < mites.length; i++) {
+      const shown = shownAt(mites[i]!, i, end, gap);
+      const from = was ? shownBefore(was, i, gone, end, gap) : shown;
+      const way = (from + (shown - from) * share) * perUnit;
+      const place = path.at(isBack ? path.length - way : way);
+      const angle = isBack ? place.angle + Math.PI : place.angle;
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      // One that stands still has all legs on the ground.
+      const frame = shown === from ? 0 : Math.floor(((way % STRIDE) / STRIDE) * frames) % frames;
+      draw(place.x - sin * LANE, place.y + cos * LANE, cos, sin, frame, mites[i]!);
+    }
+  }
+}
+
+export interface Drawn {
   readonly path: Path;
   readonly hoppers: readonly [Axial, Axial];
   readonly pieces: readonly { readonly hex: Axial; readonly shape: ChannelShape; readonly turns: number }[];
@@ -88,8 +128,8 @@ const edgeMiddle = (hex: Axial, side: number): Point => {
   return { x: center.x + (a.x + b.x) / 2, y: center.y + (a.y + b.y) / 2 };
 };
 
-function layOut(hexes: readonly Axial[]): Drawn {
-  const hoppers = hoppersOf(hexes);
+/** What follows from where a track lies. */
+export function layOut(hexes: readonly Axial[], hoppers: readonly [Axial, Axial] = hoppersOf(hexes)): Drawn {
   const all = [hoppers[0], ...hexes, hoppers[1]];
   const sides = hexes.map((hex, i) => [sideToward(hex, all[i]!), sideToward(hex, all[i + 2]!)] as const);
   const path = pathOf(hexes.map((hex, i) => {
@@ -275,37 +315,11 @@ export function createMiteMap(root: HTMLElement, art: MiteArt, ends: (track: Mit
     for (const track of scene.tracks) {
       const { path, box } = drawnOf(track);
       if (miteCount(track) === 0 || !sees(box, { scale, left, top })) continue;
-      const end = trackEnd(track);
-      const old = before.get(track.id);
-      // After the player added or took some, nobody knows which is which.
-      const last = old && miteCount(old) === miteCount(track) ? old : undefined;
-      const perUnit = path.length / end;
-      const gap = Math.min(QUEUE_GAP / perUnit, end);
-      for (const [mites, was, gone, isBack] of [
-        [track.out, last?.out, last ? track.to.served - last.to.served : 0, false],
-        [track.back, last?.back, last ? track.from.served - last.from.served : 0, true],
-      ] as const) {
-        for (let i = 0; i < mites.length; i++) {
-          const shown = shownAt(mites[i]!, i, end, gap);
-          const from = was ? shownBefore(was, i, gone, end, gap) : shown;
-          const way = (from + (shown - from) * share) * perUnit;
-          const place = path.at(isBack ? path.length - way : way);
-          const angle = isBack ? place.angle + Math.PI : place.angle;
-          const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-          const x = left + (place.x - sin * LANE) * scale;
-          const y = top + (place.y + cos * LANE) * scale;
-          if (x < -reach || y < -reach || x > canvas.width + reach || y > canvas.height + reach) continue;
-          // One that stands still has all legs on the ground.
-          const frame = shown === from ? 0 : Math.floor(((way % STRIDE) / STRIDE) * art.empty.frames) % art.empty.frames;
-          const at = count++ * MITE_FIELDS;
-          places[at] = x;
-          places[at + 1] = y;
-          places[at + 2] = cos;
-          places[at + 3] = sin;
-          places[at + 4] = frame;
-          places[at + 5] = mites[i]!.load > 0 ? 1 : 0;
-        }
-      }
+      eachMite(track, before.get(track.id), path, share, art.empty.frames, (worldX, worldY, cos, sin, frame, mite) => {
+        const [x, y] = [left + worldX * scale, top + worldY * scale];
+        if (x < -reach || y < -reach || x > canvas.width + reach || y > canvas.height + reach) return;
+        places.set([x, y, cos, sin, frame, mite.load > 0 ? 1 : 0], count++ * MITE_FIELDS);
+      });
     }
     moving.draw(places, count, HEX_SIZE * scale);
   }

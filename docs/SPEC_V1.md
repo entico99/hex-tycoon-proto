@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D72 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D74 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -795,10 +795,38 @@ The start of the new game, on a page of its own, `wasteland.html`, beside the ol
 - **By hand** Rocky makes Basalt Blocks, Fiber Cord and Quartz Grit, anywhere, from what is in the pack or in Stockpiles.
 - **Orders can be planned ahead** (Claude): a new order may count on what earlier ones bring (`forecast`). It is refused if that is not enough. If a good is missing in the end, Rocky leaves the order out and says so. Nothing is paid when it is ordered; a job uses its goods when its work is done.
 - Rocky fetches what an order lacks from Stockpiles and from finished goods in machines, and puts something away first if the pack is full.
-- **The Kiln** makes 2 Ceramic Bricks from 2 Clay and 1 Peat in 6 seconds, or 1 Resin Sealant from 2 Resin in 4. Rocky fills it by hand, 10 rounds at most, and it stops at 40 finished things (Claude). The Grinder needs no fuel (Claude).
+- **The Kiln** makes 2 Ceramic Bricks from 2 Clay and 1 Peat in 6 seconds, or 1 Resin Sealant from 2 Resin in 4. Sealant needs fuel too, but much less than bricks (Marcin): 1 Peat lasts for 10, as in a Rig (Claude). Rocky fills it by hand, 10 rounds at most, and it stops at 40 finished things (Claude). The Grinder needs no fuel (Claude).
 - **Research** takes 1 minute after Rocky brought the price to the Lab (Claude).
 - Rifts and brine cannot be walked on. Buildings can (Claude: as before). Taking one down gives all goods back (Claude).
 - Mite Husbandry & Extraction shows as the next goal, with its price. It cannot be researched yet.
+
+### D73. The wasteland, second step: machines, tracks and working mites
+
+Discovery 2 of the locked table: 15 Ceramic Bricks and 10 Fiber Cord unlock the Rig, the Harvester, the Loom and track. Marcin confirmed the readings of D72 after playing it. Points marked (Claude) are Claude's readings, and recipes and costs are still drafts.
+
+- **The Thumper-Chisel Rig** stands on basalt, quartz, a grove or the clay shore and digs 20 a minute. One Peat lasts for 10 (Claude). On a grove it digs Peat and feeds itself. Rocky can no longer gather on the tile of a Rig.
+- **The Bio-Harvester** stands beside a burrow, for 4 wild mites or 20 Mite Silk a minute, or beside a grove, for 20 Resin or Peat (the last two rates are Claude's). The player picks one at a time (Claude). It needs no fuel (Claude).
+- **The Harness Loom** sews a Fiber Saddlebag from 3 Fiber Cord, and makes a Worker Mite from a saddlebag and a wild mite, one or the other.
+- **Hoppers are in the walls** (D74), not on tiles of their own.
+- **Stone Track** costs 1 Basalt Block and 2 seconds for each tile. It turns by 60 degrees at most, needs bare ground, and finds its own way between two buildings. The player can add points that it has to pass.
+- **Mites** carry 2, and walk and queue as in D71. A mite takes only what the far end has room for, with all that is on its way there. Of several goods it takes the one that the far end needs for the most rounds, so one track can bring a Kiln both Clay and Peat (Claude).
+- **Food**: a track has a larder of 20 Peat. One Peat feeds one mite for 2 minutes (Claude). Mites take it from what lies ready at either end when the larder is empty, or Rocky brings it. Fed with Peat they walk at 50%, and hungry at 25%.
+- **Three badges** block nothing: the first Clay that mites bring to a Kiln, 4 mites on tracks, and 50 bricks in Stockpiles.
+- A game from D72 goes on.
+
+### D74. Tracks end at the walls of buildings, and have a direction
+
+Marcin, after seeing the hoppers of D73: a hopper takes a whole tile, which is too much, and loading should happen at the wall. Then, on both ends wanting to load: a track should be explicitly directional. Points marked (Claude) are Claude's readings.
+
+- **A track goes from the wall of one building to the wall of another.** Each has a hopper in the wall where a track ends, and every track has its own. So a building can have as many tracks as it has free walls, and each of them serves one mite per second.
+- **Price**: 1 Basalt Block for each tile, and 4 Ceramic Bricks for the two hoppers, which is what two Track Hoppers cost before (Claude). All of it comes back when the track is taken up.
+- **Direction**: mites load at the building that was clicked first, and unload at the one clicked last. Arrows on the track show it.
+- **It turns by itself** if goods can only go the other way, for example from a Kiln to a clay Rig. A pair between which nothing could ever be carried is refused. What counts is all that a machine could make or use on its tile, not what it is set to just now.
+- **Reverse** turns a track at once where both ways carry something. Mites turn on the spot, and what they carried goes back to where it came from (Claude).
+- **Which goods**: of all that the first building has ready and the last has room for, a mite takes what is there for the fewest rounds (Claude).
+- **Peat** to eat comes from what lies ready at either end, such as a Stockpile of Peat, or Rocky brings it. Mites never take what a machine needs to go on, and eat nothing while they wait (Claude, after Marcin's mites had stopped without a reason in sight). The Peat for a Kiln comes on a second track or by hand.
+- **What waits says why** (Claude): a stopped machine shows the good that it needs, with a red ring, or that it is full of, with an orange one. The panel of a track says what its mites wait for.
+- Games saved with hoppers go on: where a hopper stood is track now, up to a building beside it. A track without one goes back into the pack.
 
 ## Rules and numbers
 
