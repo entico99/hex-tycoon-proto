@@ -7,7 +7,7 @@ import {
   RESOURCES, type ResourceId, type TerrainId,
 } from '@hex/sim';
 import {
-  artState, channelPiece, frameAt, isMoving, spriteOf, type ArtManifest, type ArtState, type Sprite,
+  artState, channelPiece, spriteOf, type ArtManifest, type ArtState, type Motion, type Sprite,
 } from './art.ts';
 import { HOME, pan, screenToWorld, zoomAt, type Camera, type Size } from './camera.ts';
 import { badgeStyle, compactEu, updateFrontier, type BadgeStyle, type Frontier } from './frontier.ts';
@@ -19,6 +19,7 @@ import {
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
 } from './layout.ts';
+import { frameOf, turn as turnMachine, type Machine } from './machines.ts';
 import { newWalker, passes, strideFrame, walk, type Walker } from './walker.ts';
 import { advance, gaitFrame, MITE_LENGTH, newTraffic, pathOf, type Path, type Traffic } from './mites.ts';
 import { createPortCache, sameLayout } from './ports.ts';
@@ -445,6 +446,9 @@ export function createRenderer(
 
   /** The game tick that moving parts show. It stops while the map moves. */
   let motionTick = 0;
+  /** What the moving parts of each building do. */
+  let machines: ReadonlyMap<number, Machine> = new Map();
+  let turnedAt = 0;
   /** The corridors where goods move, by the last tick in which they did. */
   let lit: ReadonlyMap<number, number> = new Map();
   let movedAt = -Infinity;
@@ -1382,7 +1386,8 @@ export function createRenderer(
       if (needsRails(structure.kind, picture) && detail && structureDef(structure.kind).slots.length > 0) drawRails(ports.views(current, structure.id), center);
       if (picture) {
         drawSprite(picture.sprite, center, picture.look);
-        if (!moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, 0);
+        const { motion } = picture.sprite;
+        if (motion && !moves(structure, zoom)) drawMotion(picture.sprite, center, picture.look, restFrame(structure, motion));
       }
       // The colour of the lens goes over a picture, and fills the hex around it.
       if (lens === 'blockers' && isOn) {
@@ -1408,7 +1413,21 @@ export function createRenderer(
   const allowsMotion = (at: number) => at >= MOTION_ZOOM && !calm.matches;
 
   /** Whether the part of a building that can move is drawn on its layer, and not with the rest of it. */
-  const moves = (structure: Structure, at: number): boolean => isMoving(structure) && allowsMotion(at);
+  const moves = (structure: Structure, at: number): boolean => machines.get(structure.id)?.isOn === true && allowsMotion(at);
+
+  /** The frame of a building that stands still: where its parts stopped. */
+  const restFrame = ({ id }: Structure, motion: Motion): number => {
+    const machine = machines.get(id);
+    return machine && !machine.isOn ? frameOf(motion, machine) : 0;
+  };
+
+  /** Parts turn with the ticks of the game, and not while the map moves. */
+  function runMachines(next: SimState) {
+    const isResting = performance.now() - movedAt > MOTION_REST_MS;
+    const ticks = isResting ? next.tick - turnedAt : 0;
+    machines = new Map(next.structures.map((s) => [s.id, turnMachine(machines.get(s.id), s, ticks)]));
+    if (isResting) turnedAt = next.tick;
+  }
 
   /** The step of the light on corridors where goods flow and no mites carry them, or null where there is none. */
   const lightOf = ({ id, status, channel }: Corridor, at: number): number | null =>
@@ -1425,7 +1444,7 @@ export function createRenderer(
       const picture = pictureOf(structure, state, detail);
       if (!picture?.sprite.motion) continue;
       ctx.globalAlpha = isShown(structure, lens) ? 1 : FADED;
-      drawMotion(picture.sprite, center, picture.look, frameAt(picture.sprite.motion, motionTick, state));
+      drawMotion(picture.sprite, center, picture.look, frameOf(picture.sprite.motion, machines.get(structure.id)!));
     }
     ctx.globalAlpha = 1;
     const pieceOf = piecesById(current.pieces);
@@ -1792,7 +1811,7 @@ export function createRenderer(
       if (c.pieces.length === 0) parts.push([`c${c.id}`, corridorAt(current, c), `${c.status} ${c.tier}`]);
       else for (const id of c.pieces) lineLook.set(id, c.status);
     }
-    for (const s of current.structures) parts.push([`s${s.id}`, hexToWorld(s.hex), `${hullKey(s)} ${artState(s)} ${isMoving(s)} ${isShown(s, lens)}`]);
+    for (const s of current.structures) parts.push([`s${s.id}`, hexToWorld(s.hex), `${hullKey(s)} ${artState(s)} ${restLook(s)} ${isShown(s, lens)}`]);
     for (const p of current.pieces) parts.push([`p${p.id}`, hexToWorld(p.hex), `${lineLook.get(p.id) ?? ''} ${p.tier}`]);
     if (frontier && showsPrices()) {
       for (const { hex, eu, strain } of frontier.hexes) parts.push([`e${hexKey(hex)}`, hexToWorld(hex), `${eu} ${strain}`]);
@@ -1807,6 +1826,12 @@ export function createRenderer(
   }
 
   /** Only what is on the screen moves. Whatever comes into sight is painted then anyway. */
+  /** Whether the parts of a building turn on their own layer, or where they stand on this one. */
+  function restLook(s: Structure): string {
+    const motion = spriteOf(art?.buildings[s.kind] ?? null, 0, artState(s))?.sprite.motion;
+    return !motion ? '' : machines.get(s.id)?.isOn ? 'on' : String(restFrame(s, motion));
+  }
+
   function looksOfMoving(current: SimState): Looks {
     if (performance.now() - movedAt > MOTION_REST_MS) motionTick = current.tick;
     const margin = MOTION_REACH.width * camera.zoom;
@@ -1819,7 +1844,7 @@ export function createRenderer(
       const motion = spriteOf(art?.buildings[s.kind] ?? null, 0, state)?.sprite.motion;
       if (!motion) continue;
       const at = hexToWorld(s.hex);
-      parts.push([`s${s.id}`, at, `${state} ${isShown(s, lens)} ${isOnScreen(at) ? frameAt(motion, motionTick, state) : ''}`]);
+      parts.push([`s${s.id}`, at, `${state} ${isShown(s, lens)} ${isOnScreen(at) ? frameOf(motion, machines.get(s.id)!) : ''}`]);
     }
     const pieceOf = piecesById(current.pieces);
     for (const corridor of current.corridors) {
@@ -2031,6 +2056,7 @@ export function createRenderer(
       state = next;
       lit = litCorridors(lit, next.corridors, next.tick);
       runMites(before, next);
+      runMachines(next);
       if (mapChanged) {
         cells = buildCells(next);
         landLooks = mark(land, landLooks, looksOfLand());

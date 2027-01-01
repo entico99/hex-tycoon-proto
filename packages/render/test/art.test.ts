@@ -1,6 +1,6 @@
 import { newStructure } from '@hex/sim';
 import { expect, test } from 'vitest';
-import { artState, CHANNEL_SHAPES, channelPiece, frameAt, isMoving, spriteOf, type ChannelShape } from '../src/art.ts';
+import { artState, CHANNEL_SHAPES, channelPiece, spriteOf, type ChannelShape } from '../src/art.ts';
 
 const building = (change: Partial<ReturnType<typeof newStructure>>) =>
   ({ ...newStructure(1, 'smelter', { q: 0, r: 0 }), ...change });
@@ -35,14 +35,6 @@ test('the state of a picture names the worst problem', () => {
   expect(artState({ ...building({ status: 'idle', speed: 0, wants: 0 }), kind: 'depot' })).toBe('working');
   expect(artState(building({ status: 'short-input', speed: 0, wants: 0 }))).toBe('paused');
   expect(artState(building({ status: 'packed', speed: 0, wants: 0 }))).toBe('paused');
-});
-
-test('only machines that work move, and throttled ones move slower', () => {
-  expect(isMoving(building({ status: 'short-input', speed: 0 }))).toBe(false);
-  expect(isMoving(building({ status: 'running', speed: 200 }))).toBe(true);
-  const motion = { src: '', frames: 4, ticks: 2, box: [0, 0, 1, 1] } as const;
-  expect([0, 1, 2, 7, 8].map((t) => frameAt(motion, t, 'working'))).toEqual([0, 0, 1, 3, 0]);
-  expect([0, 5, 6].map((t) => frameAt(motion, t, 'throttled'))).toEqual([0, 0, 1]);
 });
 
 test('a state without a picture of its own uses the base, and a missing tier the one below', () => {
