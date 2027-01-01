@@ -62,7 +62,15 @@ export interface CarrierArt {
 export interface RobotArt {
   /** How many hexes it covers, 1 to 3. */
   readonly hexes: number;
+  /** The robot as it stands, seen from above, with its head down. */
   readonly sprite: Sprite;
+  /** Its walk, as frames side by side, each as large as the sprite. Without one it glides. */
+  readonly walk?: {
+    readonly src: string;
+    readonly frames: number;
+    /** How far it gets in one round of its legs, in units of HEX_SIZE. */
+    readonly stride: number;
+  };
 }
 
 /** Which picture shows what. Null, or a file that does not load, falls back to the drawn shapes. */

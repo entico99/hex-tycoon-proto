@@ -19,6 +19,7 @@ import {
 import {
   BOT_BODY, BOT_FEET, EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point,
 } from './layout.ts';
+import { newWalker, passes, strideFrame, walk, type Walker } from './walker.ts';
 import { advance, gaitFrame, MITE_LENGTH, newTraffic, pathOf, type Path, type Traffic } from './mites.ts';
 import { createPortCache, sameLayout } from './ports.ts';
 import { remember } from './remember.ts';
@@ -384,8 +385,9 @@ export function createRenderer(
   let layout = 0;
   let selection: Selection = { hex: null, targets: [], claiming: false, rings: false };
   let frontier: Frontier | undefined;
-  /** Drawn bot positions. They glide after the sim, which only moves ten times a second. */
-  let botsAt: Point[] = [];
+  /** The bots as they are drawn. They walk after the sim, which only moves ten times a second. */
+  let walkers: Walker[] = [];
+  let walkedAt = 0;
   let debugCoords = false;
   let lens: Lens = null;
   let drift: Drift | undefined;
@@ -1048,6 +1050,18 @@ export function createRenderer(
     ctx.restore();
   }
 
+  /** One frame of a walk. All frames are kept side by side at the size of the zoom, so a step only copies pixels. */
+  function drawStep({ src, frames, pose }: { readonly src: string; readonly frames: number; readonly pose: number }, size: number, center: Point) {
+    const { a: scale, e, f } = ctx.getTransform();
+    const side = Math.round(size * HEX_SIZE * scale);
+    if (side === 0) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(sprites.get(src, side, side, { isUnderLens: false }, frames), pose * side, 0, side, side,
+      Math.round(e + center.x * scale - side / 2), Math.round(f + center.y * scale - side / 2), side, side);
+    ctx.restore();
+  }
+
   /** One frame of the part of a picture that moves. */
   function drawMotion({ size, motion }: Sprite, center: Point, look: Look, frame: number) {
     if (!motion) return;
@@ -1649,9 +1663,10 @@ export function createRenderer(
     ctx.setLineDash([]);
   }
 
-  function drawBot(at: Point, detail: boolean, isLoaded: boolean, sprite?: Sprite) {
+  function drawBot(at: Point, detail: boolean, isLoaded: boolean, sprite?: Sprite, step?: { readonly src: string; readonly frames: number; readonly pose: number }) {
     const scale = detail ? 1 : 1.5;
-    if (sprite) drawSprite(sprite, at, { isUnderLens: false });
+    if (sprite && step) drawStep(step, sprite.size, at);
+    else if (sprite) drawSprite(sprite, at, { isUnderLens: false });
     else drawBotShape(at, scale);
     if (!isLoaded) return;
     // A crate on its back while it carries materials (D31).
@@ -1868,27 +1883,31 @@ export function createRenderer(
 
   const botPictures: { readonly canvas: HTMLCanvasElement; look: string }[] = [];
 
-  /** Moves the bots a bit closer to where they are. They are small pictures, so a walk paints nothing else. */
+  /** Takes the bots a bit closer to where they are. They are small pictures, so a walk paints nothing else. */
   function moveBots(current: SimState) {
-    botsAt = current.bots.map((bot, i) => {
+    const now = performance.now();
+    const seconds = (now - walkedAt) / 1000;
+    walkedAt = now;
+    walkers = current.bots.map((bot, i) => {
       const target = botPosition(current, bot);
-      const from = botsAt[i];
-      if (!from) return target;
-      const at = { x: from.x + (target.x - from.x) * 0.3, y: from.y + (target.y - from.y) * 0.3 };
-      if (Math.hypot(target.x - at.x, target.y - at.y) < 0.3) return target;
-      invalidate();
-      return at;
+      const from = walkers[i];
+      if (!from) return newWalker(target);
+      const walker = walk(from, target, seconds);
+      if (walker !== from) invalidate();
+      return walker;
     });
-    while (botPictures.length > botsAt.length) botPictures.pop()!.canvas.remove();
+    while (botPictures.length > walkers.length) botPictures.pop()!.canvas.remove();
     const scale = camera.zoom * ratio;
     // The robot has no tiers in the game yet, so it is always the first.
-    const robot = art?.robots[0]?.sprite;
-    const sprite = robot && camera.zoom >= DETAIL_ZOOM && isReady(robot) ? robot : undefined;
+    const robot = art?.robots[0];
+    const sprite = robot && camera.zoom >= DETAIL_ZOOM && isReady(robot.sprite) ? robot.sprite : undefined;
+    const steps = sprite && robot?.walk && !calm.matches && sprites.has(robot.walk.src) ? robot.walk : undefined;
     const reach = Math.ceil(Math.max(BOT_REACH, ((sprite?.size ?? 0) * HEX_SIZE) / 2) * scale);
     const corner = screenToWorld(camera, view, { x: 0, y: 0 });
     // Rounded like the layers, so that a bot never trembles over the ground.
     const [left, top] = [Math.round(-corner.x * scale), Math.round(-corner.y * scale)];
-    botsAt.forEach((at, i) => {
+    walkers.forEach((walker, i) => {
+      const { at, heading } = walker;
       let picture = botPictures[i];
       if (!picture) {
         picture = { canvas: document.createElement('canvas'), look: '' };
@@ -1897,16 +1916,22 @@ export function createRenderer(
         botPictures.push(picture);
       }
       const loaded = isLoaded(current.bots[i]);
-      const look = `${scale} ${loaded}`;
+      const pose = steps && strideFrame(walker, steps.stride * HEX_SIZE, steps.frames);
+      const look = `${scale} ${loaded} ${pose}`;
       if (look !== picture.look) {
         picture.look = look;
-        picture.canvas.width = picture.canvas.height = 2 * reach;
-        picture.canvas.style.width = picture.canvas.style.height = `${(2 * reach) / ratio}px`;
+        // A new size empties it too, but takes longer than wiping it for each step.
+        if (picture.canvas.width !== 2 * reach) {
+          picture.canvas.width = picture.canvas.height = 2 * reach;
+          picture.canvas.style.width = picture.canvas.style.height = `${(2 * reach) / ratio}px`;
+        }
         ctx = picture.canvas.getContext('2d')!;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, 2 * reach, 2 * reach);
         ctx.setTransform(scale, 0, 0, scale, reach, reach);
-        drawBot({ x: 0, y: 0 }, camera.zoom >= DETAIL_ZOOM, loaded, sprite);
+        drawBot({ x: 0, y: 0 }, camera.zoom >= DETAIL_ZOOM, loaded, sprite, pose === undefined ? undefined : { ...steps!, pose });
       }
-      picture.canvas.style.transform = `translate(${(left + at.x * scale - reach) / ratio}px, ${(top + at.y * scale - reach) / ratio}px)`;
+      picture.canvas.style.transform = `translate(${(left + at.x * scale - reach) / ratio}px, ${(top + at.y * scale - reach) / ratio}px) rotate(${heading - Math.PI / 2}rad)`;
     });
   }
 
@@ -1996,7 +2021,11 @@ export function createRenderer(
         const before = state?.bots[i];
         return !before || distance(b.hex, before.hex) > 1;
       });
-      if (jumped) botsAt = [];
+      if (jumped) walkers = [];
+      else walkers = walkers.map((w, i) => {
+        const { hex } = next.bots[i]!;
+        return equals(hex, state!.bots[i]!.hex) ? w : passes(w, hexToWorld(hex));
+      });
       if (!state || !sameLayout(state, next)) layout += 1;
       const botsMoved = next.bots !== state?.bots;
       const before = state;
