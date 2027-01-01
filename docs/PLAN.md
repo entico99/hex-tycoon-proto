@@ -125,8 +125,13 @@ Still open, waiting for Marcin: how the game is packaged for Steam (after the sl
 
 Marcin locked the design on 2027-01-01. It replaces the economy of the slice above. The design is in [Wasteland: the first hour](https://claude.ai/artifact/PzLf4H8LzA9MMrzXjQFdVH).
 
-- [ ] Real mites on a track between two hoppers, alone on a test page (D71), and Marcin has tried it
-- The steps after that are planned once the mites are proven.
+- [x] Real mites on a track between two hoppers, alone on a test page (D71). Marcin has tried it: 10,000 mites at a stable 4.4 ms per frame on a 240 Hz PC
+- [ ] Gathering, hand-crafting, the Research Lab, Stockpiles, Kiln and Grinder, on the page `wasteland.html` (D72), and Marcin has played it
+- [ ] Discovery 2: Thumper-Chisel Rig, Bio-Harvester, Harness Loom, tracks and hoppers, with the mites of D71
+- [ ] Discovery 3: brine, paste and breeding
+- [ ] Discoveries 4 to 6: the second Rocky, steam and glass
+- [ ] Discovery 7 and Spire Stage 1, on the map of 20 tiles a side
+- [ ] The wasteland replaces the old game
 
 ## List 2: Parking Lot (no code)
 

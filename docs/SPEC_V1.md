@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D71 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D72 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -784,6 +784,21 @@ Marcin decided on 2027-01-01 to replace the whole economy with that of a wastela
 - All mites of a track walk equally fast, so the two lists `out` and `back` stay in order and only the first of each can be served. Breeds with other speeds will need more than that.
 - Places are whole millionths of a tile, so a save goes on exactly as it was.
 - **Mites are drawn with WebGL** (Claude), on a canvas of their own, and the rest stays Canvas 2D. Drawing 5,000 one by one took 12 to 20 ms of script in every frame, and now takes about 1.6 ms. Without WebGL they are drawn one by one.
+
+### D72. The wasteland, first step: by hand to the first kiln
+
+The start of the new game, on a page of its own, `wasteland.html`, beside the old game until it can replace it (Claude). It goes from empty hands to the first bricks. Marcin locked the order of discoveries, their prices and the build times. Points marked (Claude) are Claude's readings, and so are all recipes and building costs, which are drafts.
+
+- **The first land has 91 tiles** and always holds basalt, quartz, a grove, a burrow, a rift and the shore of a brine pool, each in a direction of its own. It follows from the seed alone. Burrow and rift can be seen but not used yet. The Spire stands outside at `{q: 8, r: -4}`.
+- **Gathering** takes 25 seconds for 20, on the find itself, and never runs out. Clay comes from bare ground beside brine.
+- **Rocky carries 6 slots of 20** (Claude). What is in the way can be thrown away, because finds never run out (Claude).
+- **By hand** Rocky makes Basalt Blocks, Fiber Cord and Quartz Grit, anywhere, from what is in the pack or in Stockpiles.
+- **Orders can be planned ahead** (Claude): a new order may count on what earlier ones bring (`forecast`). It is refused if that is not enough. If a good is missing in the end, Rocky leaves the order out and says so. Nothing is paid when it is ordered; a job uses its goods when its work is done.
+- Rocky fetches what an order lacks from Stockpiles and from finished goods in machines, and puts something away first if the pack is full.
+- **The Kiln** makes 2 Ceramic Bricks from 2 Clay and 1 Peat in 6 seconds, or 1 Resin Sealant from 2 Resin in 4. Rocky fills it by hand, 10 rounds at most, and it stops at 40 finished things (Claude). The Grinder needs no fuel (Claude).
+- **Research** takes 1 minute after Rocky brought the price to the Lab (Claude).
+- Rifts and brine cannot be walked on. Buildings can (Claude: as before). Taking one down gives all goods back (Claude).
+- Mite Husbandry & Extraction shows as the next goal, with its price. It cannot be researched yet.
 
 ## Rules and numbers
 

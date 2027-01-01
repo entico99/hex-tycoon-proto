@@ -39,5 +39,6 @@ export * from './connect.ts';
 export * from './route.ts';
 export * from './commands.ts';
 export * from './mites.ts';
+export * as wasteland from './wasteland.ts';
 export * from './tick.ts';
 export * from './save.ts';

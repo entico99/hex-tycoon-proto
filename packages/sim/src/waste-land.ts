@@ -1,0 +1,141 @@
+import { add, DIRECTIONS, distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
+import { createRng, mix32, type Rng } from './prng.ts';
+import { FINDS, LAND_SIDE, SPIRE, type FindKind, type GoodId } from './waste-data.ts';
+
+/** The first land of the wasteland (D72). It follows from the seed alone, so a save holds only the seed. */
+
+export interface Find {
+  readonly hex: Axial;
+  readonly kind: FindKind;
+}
+
+export interface Land {
+  /** Every tile that Rocky can see: the first land, and the whole brine pool, which reaches beyond it. */
+  readonly finds: readonly Find[];
+  readonly findAt: ReadonlyMap<string, FindKind>;
+}
+
+const MIDDLE: Axial = { q: 0, r: 0 };
+const RADIUS = LAND_SIDE - 1;
+const times = ({ q, r }: Axial, n: number): Axial => ({ q: q * n, r: r * n });
+
+export const isOnLand = (hex: Axial): boolean => distance(MIDDLE, hex) <= RADIUS;
+
+/** All 91 tiles, row by row. */
+export const LAND: readonly Axial[] = Array.from({ length: (2 * RADIUS + 1) * (2 * RADIUS + 1) }, (_, i) => ({
+  q: (i % (2 * RADIUS + 1)) - RADIUS, r: Math.floor(i / (2 * RADIUS + 1)) - RADIUS,
+})).filter(isOnLand);
+
+/** Groups of tiles that lie together, how many tiles each has, and how far from the middle it begins. */
+const PATCHES: readonly { readonly kind: FindKind; readonly tiles: number; readonly from: number }[] = [
+  { kind: 'basalt', tiles: 4, from: 2 },
+  { kind: 'grove', tiles: 5, from: 3 },
+  { kind: 'quartz', tiles: 3, from: 3 },
+  { kind: 'burrow', tiles: 2, from: 4 },
+];
+const RIFT_TILES = 4;
+/** The pool: how far out its middle lies, and how far it reaches from there. */
+const POOL = { out: 7, reach: 3 };
+
+/** Tiles with clay, at least. */
+const MIN_SHORE = 6;
+
+const pick = <T>(rng: Rng, from: readonly T[]): T => from[rng.nextUint32() % from.length]!;
+
+const known = new Map<number, Land>();
+
+export function landOf(seed: number): Land {
+  let land = known.get(seed);
+  // Now and then a pool or a rift cuts tiles off. Or there is hardly any shore. Then it tries again.
+  for (let attempt = 0; !land; attempt++) {
+    const made = makeLand(createRng(mix32(mix32(seed) + attempt)));
+    const steps = reach(made, MIDDLE);
+    if (LAND.filter((hex) => gatherable(made, hex).includes('clay')).length < MIN_SHORE) continue;
+    if (LAND.every((hex) => !canWalk(made, hex) || steps.has(hexKey(hex)))) known.set(seed, land = made);
+  }
+  return land;
+}
+
+/** Every find has a direction of its own from the middle. The pool keeps away from the Spire. */
+function makeLand(rng: Rng): Land {
+  const finds: Find[] = [];
+  const isFree = (hex: Axial) => !finds.some((f) => equals(f.hex, hex));
+  const ways = [0, 1, 2, 3, 4, 5];
+  const takeWay = (from: readonly number[]): Axial => {
+    const way = pick(rng, from);
+    ways.splice(ways.indexOf(way), 1);
+    return DIRECTIONS[way]!;
+  };
+
+  const middle = times(takeWay([2, 3, 4, 5]), POOL.out);
+  for (let q = -POOL.reach; q <= POOL.reach; q++) {
+    for (let r = -POOL.reach; r <= POOL.reach; r++) {
+      const hex = add(middle, { q, r });
+      const far = distance(middle, hex);
+      // A ragged edge.
+      if (far < POOL.reach || (far === POOL.reach && rng.nextUint32() % 3 > 0)) finds.push({ hex, kind: 'brine' });
+    }
+  }
+
+  const heading = takeWay(ways);
+  const bend = pick(rng, neighbors(heading).filter((h) => distance(MIDDLE, h) === 1));
+  let crack = times(heading, 2);
+  for (let i = 0; i < RIFT_TILES; i++) {
+    finds.push({ hex: crack, kind: 'rift' });
+    crack = add(crack, i % 2 === 0 ? heading : bend);
+    if (!isOnLand(crack) || !isFree(crack)) break;
+  }
+
+  for (const { kind, tiles, from } of PATCHES) {
+    const start = times(takeWay(ways), from);
+    const patch: Axial[] = isFree(start) ? [start] : [];
+    while (patch.length < tiles) {
+      const around = LAND.filter((hex) => isFree(hex) && !patch.some((p) => equals(p, hex)) && distance(MIDDLE, hex) >= 2
+        && (patch.length === 0 ? distance(start, hex) <= 2 : patch.some((p) => distance(p, hex) === 1)));
+      patch.push(pick(rng, around));
+    }
+    finds.push(...patch.map((hex) => ({ hex, kind })));
+  }
+
+  return { finds, findAt: new Map(finds.map((f) => [hexKey(f.hex), f.kind])) };
+}
+
+export const canWalk = (land: Land, hex: Axial): boolean => {
+  const kind = land.findAt.get(hexKey(hex));
+  return isOnLand(hex) && !(kind && FINDS[kind].blocks);
+};
+
+/** What Rocky can gather on a tile. */
+export function gatherable(land: Land, hex: Axial): readonly GoodId[] {
+  if (!canWalk(land, hex)) return [];
+  const kind = land.findAt.get(hexKey(hex));
+  if (kind) return FINDS[kind].gives;
+  return [...new Set(neighbors(hex).flatMap((n) => {
+    const beside = land.findAt.get(hexKey(n));
+    const gives = beside && FINDS[beside].shoreGives;
+    return gives ? [gives] : [];
+  }))];
+}
+
+/** Steps to every tile that can be reached from here. */
+export function reach(land: Land, from: Axial): ReadonlyMap<string, number> {
+  const steps = new Map([[hexKey(from), 0]]);
+  const open = [from];
+  for (const hex of open) {
+    for (const next of neighbors(hex)) {
+      if (steps.has(hexKey(next)) || !canWalk(land, next)) continue;
+      steps.set(hexKey(next), steps.get(hexKey(hex))! + 1);
+      open.push(next);
+    }
+  }
+  return steps;
+}
+
+/** The next tile on a shortest way, or undefined if there is none. */
+export function stepToward(land: Land, from: Axial, to: Axial): Axial | undefined {
+  const steps = reach(land, to);
+  const here = steps.get(hexKey(from));
+  return here === undefined ? undefined : neighbors(from).find((n) => steps.get(hexKey(n)) === here - 1);
+}
+
+export const isSpire = (hex: Axial): boolean => distance(hex, SPIRE) <= 1;
