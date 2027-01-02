@@ -35,3 +35,18 @@ export const WASTE_ART: WasteArt = {
   robots: [ART.robots[0]!, { ...ART.robots[0]!, sprite: { ...ART.robots[0]!.sprite, src: vector('robot-2') }, walk: { ...ART.robots[0]!.walk!, src: vector('robot-walk-2') } }],
   shell: vector('waste-shell'),
 };
+
+/** A trial of pictures rendered from 3D models (Marcin, D96). What is not in it keeps its drawing. See `tools/look3d`. */
+const solid = (name: string): string => `art/3d/${name}.webp`;
+const pair = (name: string): readonly string[] => [0, 1].map((i) => solid(`find-${name}-${i}`));
+const six = (name: string): readonly string[] => Array.from({ length: 6 }, (_, i) => solid(`${name}-${i}`));
+const PILES = ['basalt', 'block', 'brick', 'clay', 'peat', 'quartz'] as const;
+
+export const SOLID_ART: WasteArt = {
+  ...WASTE_ART,
+  ground: { land: solid('ground'), brine: solid('brine'), side: 14 * 32 },
+  finds: { basalt: pair('basalt'), quartz: pair('quartz'), grove: pair('grove'), burrow: pair('burrow') },
+  clay: solid('find-clay'),
+  buildings: { ...WASTE_ART.buildings, stockpile: { src: solid('stockpile') }, kiln: { src: solid('kiln-0'), turned: { src: six('kiln'), glow: six('kiln-glow') } } },
+  piles: Object.fromEntries(PILES.map((good) => [good, solid(`pile-${good}`)])),
+};
