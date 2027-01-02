@@ -21,6 +21,7 @@ export const GOODS = [
   { id: 'brine', label: 'Brine', stack: 20, isFluid: true },
   { id: 'paste', label: 'Nutrient Paste', stack: 20 },
   { id: 'tamed', label: 'Tamed Mite', stack: 20 },
+  { id: 'solvent', label: 'Revival Solvent', stack: 20 },
 ] as const satisfies readonly { readonly id: string; readonly label: string; readonly stack: number; readonly isFluid?: true }[];
 
 export type GoodId = (typeof GOODS)[number]['id'];
@@ -30,7 +31,7 @@ export const isFluid = (id: GoodId): boolean => GOODS.some((g) => g.id === id &&
 export type FoodId = 'peat' | 'paste';
 export type Goods = Readonly<Partial<Record<GoodId, number>>>;
 
-export type DiscoveryId = 'kiln' | 'mites' | 'fluids' | 'revival';
+export type DiscoveryId = 'kiln' | 'mites' | 'fluids' | 'revival' | 'capping';
 export type BuildingKind = 'lab' | 'stockpile' | 'kiln' | 'grinder' | 'rig' | 'harvester' | 'loom' | 'wheel' | 'vat' | 'nursery';
 export type FindKind = 'basalt' | 'quartz' | 'grove' | 'burrow' | 'rift' | 'brine';
 /** What lies under a building or beside it. `shore` is bare ground next to brine. */
@@ -51,6 +52,8 @@ export interface Recipe {
   readonly after?: DiscoveryId;
   /** One Peat keeps it going for FUEL_ROUNDS rounds. */
   readonly isFuelled?: true;
+  /** One is enough for the whole game: the machine takes goods for one round, and it is no choice once the second Rocky is free (D81). */
+  readonly isOnce?: true;
 }
 
 export const RECIPES: readonly Recipe[] = [
@@ -78,6 +81,7 @@ export const RECIPES: readonly Recipe[] = [
   { id: 'loom-cord-peat', madeIn: 'loom', label: 'Cord from Peat', needs: { peat: 2 }, gives: { cord: 2 }, ms: 4000 },
   { id: 'scoop', madeIn: 'wheel', at: 'shore', needs: {}, gives: { brine: 1 }, ms: 3000 },
   { id: 'paste', madeIn: 'vat', needs: { peat: 1, brine: 1 }, gives: { paste: 2 }, ms: 6000 },
+  { id: 'solvent', madeIn: 'vat', after: 'revival', needs: { paste: 5, sealant: 4 }, gives: { solvent: 1 }, ms: 10_000, isOnce: true },
   { id: 'breed', madeIn: 'nursery', needs: { wild: 1, paste: 3 }, gives: { tamed: 3 }, ms: 15_000 },
 ];
 
@@ -127,7 +131,8 @@ export const DISCOVERIES: readonly DiscoveryDef[] = [
   { id: 'kiln', label: 'Kiln Firing', price: { block: 10, peat: 10 }, ms: 60_000, unlocks: 'Kiln, Grinder, Ceramic Brick and Resin Sealant' },
   { id: 'mites', label: 'Mite Husbandry & Extraction', price: { brick: 15, cord: 10 }, ms: 60_000, unlocks: 'Thumper-Chisel Rig, Bio-Harvester, Harness Loom and Stone Track' },
   { id: 'fluids', label: 'Fluid Trenching & Breeding', price: { brick: 20, sealant: 10 }, ms: 60_000, unlocks: 'Brine Scoop-Wheel, Brine Aqueduct, Fungal Vat, Mite Nursery and Nutrient Paste' },
-  { id: 'revival', label: 'Carapace Revival', price: { brick: 25, grit: 15, paste: 10 }, ms: 60_000, unlocks: 'Revival Solvent, which frees the second Rocky', isLater: true },
+  { id: 'revival', label: 'Carapace Revival', price: { brick: 25, grit: 15, paste: 10 }, ms: 60_000, unlocks: 'Revival Solvent, which frees the second Rocky' },
+  { id: 'capping', label: 'Rift Capping', price: { brick: 30, sealant: 20, grit: 15 }, ms: 60_000, unlocks: 'Geo-Rift Cap and Steam Conduit', isLater: true },
 ];
 
 export interface FindDef {
@@ -164,6 +169,10 @@ export const STEP_MS = 600;
 /** Putting things down or taking them up. */
 export const HANDLE_MS = 500;
 export const REMOVE_MS = 3000;
+/** Pouring the Revival Solvent over the shell of the second Rocky (D81). */
+export const REVIVE_MS = 5000;
+/** A Rocky without orders, this close to where the other one builds, makes the work twice as fast. */
+export const HELP_RANGE = 2;
 export const STOCKPILE_ROOM = 200;
 /** A machine takes the goods for so many rounds. */
 export const MACHINE_ROUNDS = 10;
@@ -197,6 +206,8 @@ export const BADGES = [
   { id: 'paste', label: 'Feed a track with Paste', after: 'fluids' },
   { id: 'bred', label: 'Breed Tamed Mites', after: 'fluids' },
   { id: 'twelve', label: 'Put 12 mites on tracks or in machines', after: 'fluids' },
+  { id: 'freed', label: 'Free the second Rocky', after: 'revival' },
+  { id: 'pair', label: 'Build something with both Rockies', after: 'revival' },
 ] as const;
 export type BadgeId = (typeof BADGES)[number]['id'];
 export const BADGE_MITES = 4;

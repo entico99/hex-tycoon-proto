@@ -216,8 +216,10 @@ const count = (state: w.State, good: w.GoodId) => state.buildings.reduce((sum, b
   + state.tracks.flatMap((t) => t.out).reduce((sum, m) => sum + (m.good === good ? m.load : 0), 0);
 
 describe('machines on finds', () => {
-  const ground = (kind: w.BuildingKind, place: w.Place, seed = 1) =>
-    w.LAND.find((h) => !w.siteProblem(w.newGame(seed), h, kind) && w.recipesAt(seed, kind, h).some((r) => r.at === place));
+  const ground = (kind: w.BuildingKind, place: w.Place, seed = 1) => {
+    const state = w.newGame(seed);
+    return w.LAND.find((h) => w.recipesAt(seed, kind, h).some((r) => r.at === place) && !w.siteProblem(state, h, kind));
+  };
 
   test('there is a place for each of them on every seed', () => {
     for (const seed of SEEDS) {
@@ -503,7 +505,9 @@ describe('underpasses', () => {
   test('a game from before there were any goes on', () => {
     const state = line({ stock: { clay: 20 } }, {});
     const old = { ...state, version: 5, tracks: state.tracks.map(({ under, ...track }) => track) };
-    expect(w.load(JSON.stringify(old))).toEqual({ ...state, version: w.SAVE_VERSION });
+    const loaded = w.load(JSON.stringify(old))!;
+    expect(w.siteProblem({ ...loaded, shell: null }, loaded.shell!, 'lab')).toBeUndefined();
+    expect(loaded).toEqual({ ...state, shell: loaded.shell, version: w.SAVE_VERSION });
   });
 });
 
@@ -1026,6 +1030,200 @@ test('the third step can be played through on every seed', () => {
   for (const { minutes } of all) expect(minutes).toBeLessThan(30);
   if (process.env['OUT3']) writeFileSync(process.env['OUT3'], JSON.stringify(all));
 }, 30_000);
+
+/** The fourth step: to the second Rocky, and one building that both make. */
+function playRevival(seed: number) {
+  let { state } = playFluids(seed);
+  const begun = state.tick;
+  const go = (...orders: w.Order[]) => (state = until(given(state, ...orders), idle));
+  const of = (kind: w.BuildingKind) => state.buildings.find((b) => b.kind === kind)!;
+  const have = (good: w.GoodId) => w.owned(state)[good] ?? 0;
+  const dig = (good: w.GoodId, n: number) => {
+    for (let i = 0; (state.rocky.pack[good] ?? 0) < n; i++) {
+      if (i > 5) throw new Error(`No room for ${good}: ${JSON.stringify(state.rocky.pack)}`);
+      go({ type: 'gather', good, hex: [...w.LAND].sort((a, b) => distance(a, state.rocky.hex) - distance(b, state.rocky.hex))
+        .find((h) => !w.buildingAt(state, h) && !w.trackAt(state, h) && !w.aqueductAt(state, h) && w.gatherable(w.landOf(seed), h).includes(good))! });
+    }
+  };
+  const clear = (...keep: w.GoodId[]) => {
+    for (const { id } of w.GOODS) if (state.rocky.pack[id] && !keep.includes(id)) go({ type: 'discard', good: id });
+  };
+  const make = (recipe: 'brick' | 'sealant', n: number) => {
+    const kiln = () => of('kiln');
+    if (kiln().recipe !== recipe) go({ type: 'recipe', building: kiln().id, recipe });
+    for (let i = 0; have(recipe) < n; i++) {
+      if (i > 20) throw new Error(`No ${recipe}: ${JSON.stringify([state.rocky, kiln()])}`);
+      clear('brick', 'sealant', 'grit', 'paste', 'peat', recipe === 'sealant' ? 'resin' : 'clay');
+      if (w.statusOf(kiln(), true) === 'full') go({ type: 'take', building: kiln().id, good: recipe });
+      dig('peat', 10);
+      if (recipe === 'sealant') dig('resin', 20);
+      const count = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].find((c) => w.order(state, { type: 'work', building: kiln().id, count: c }).ok);
+      if (count) go({ type: 'work', building: kiln().id, count });
+    }
+  };
+  const paste = (n: number) => {
+    while (have('paste') < n) {
+      dig('peat', 10);
+      if (w.order(state, { type: 'fill', building: of('vat').id }).ok) go({ type: 'fill', building: of('vat').id });
+      const before = have('paste');
+      state = until(state, (s) => (w.owned(s).paste ?? 0) > before);
+    }
+  };
+  clear('paste', 'brick', 'sealant');
+  dig('quartz', 15);
+  go({ type: 'craft', recipe: 'grit', count: 15 });
+  make('sealant', 4);
+  paste(10);
+  make('brick', 25);
+  go({ type: 'research', discovery: 'revival' });
+  const priced = state.tick;
+  make('sealant', 4);
+  clear('paste', 'sealant', 'brick', 'peat');
+  paste(5);
+  state = until(state, (s) => s.discoveries.includes('revival'));
+  go({ type: 'recipe', building: of('vat').id, recipe: 'solvent' }, { type: 'fill', building: of('vat').id });
+  state = until(state, (s) => !!w.owned(s).solvent);
+  go({ type: 'revive' });
+  return { state, minutes: ((state.tick - begun) * FIXED_STEP_MS) / 60_000, priced: ((priced - begun) * FIXED_STEP_MS) / 60_000 };
+}
+
+test('the fourth step can be played through on every seed', () => {
+  const all = SEEDS.slice(0, 20).map(playRevival);
+  for (const { state, minutes } of all) {
+    expect(minutes).toBeLessThan(20);
+    expect([state.shell, state.other?.rocky.id, state.badges.includes('freed')]).toEqual([null, 2, true]);
+    // The Vat goes back to paste.
+    expect(state.buildings.find((b) => b.kind === 'vat')!.recipe).toBe('paste');
+  }
+  if (process.env['OUT4']) writeFileSync(process.env['OUT4'], JSON.stringify(all));
+}, 60_000);
+
+describe('two Rockies', () => {
+  const two = (pack: w.Goods = {}, his: w.Goods = {}, more: Partial<w.State> = {}): w.State => {
+    const state = holding(pack, { shell: null, discoveries: ['kiln', 'mites', 'fluids', 'revival'], nextId: 30, ...more });
+    return { ...state, other: { rocky: { ...state.rocky, id: 2, pack: his }, jobs: [] } };
+  };
+  const idlers = (s: w.State) => w.allJobs(s).length === 0;
+  const pile = (stock: w.Goods): w.Building => ({ id: 1, kind: 'stockpile', hex: bare(w.newGame(1)), stock, recipe: null, workedMs: 0, heat: 0 });
+  const sites = (state: w.State) => w.LAND.filter((h) => !w.siteProblem(state, h, 'lab')).sort((a, b) => distance(a, HOME) - distance(b, HOME));
+
+  test('one lies in its shell on bare ground, apart from finds, where nothing can be built', () => {
+    for (const seed of SEEDS) {
+      const state = w.newGame(seed);
+      expect(state.shell, `seed ${seed}`).not.toBeNull();
+      expect(w.siteProblem({ ...state, shell: null }, state.shell!, 'lab'), `seed ${seed}`).toBeUndefined();
+      expect(w.gatherable(w.landOf(seed), state.shell!)).toEqual([]);
+    }
+    const state = w.newGame(1);
+    expect(w.siteProblem(state, state.shell!, 'lab')).toBe('This tile is taken');
+    expect(refusal(state, { type: 'switch' })).toBe('There is only one Rocky yet');
+    expect(refusal(state, { type: 'revive' })).toBe('Needs the discovery Carapace Revival');
+    expect(refusal({ ...state, discoveries: ['kiln', 'mites', 'fluids', 'revival'] }, { type: 'revive' })).toBe('Needs 1 Revival Solvent more');
+  });
+
+  test('a Vat takes goods for one solvent, and has no such choice once it has done its work', () => {
+    const vat: w.Building = { ...pile({}), kind: 'vat', recipe: 'solvent' };
+    const state = { ...two({ paste: 20, sealant: 20 }, {}, { buildings: [vat] }), other: null, shell: w.newGame(1).shell };
+    const filled = until(given(state, { type: 'fill', building: 1 }), idle);
+    expect(filled.rocky.pack).toEqual({ paste: 15, sealant: 16 });
+    const made = until(filled, (s) => w.owned(s).solvent === 1);
+    const freed = until(given(made, { type: 'revive' }), idle);
+    expect([freed.other!.rocky.hex, freed.buildings[0]!.recipe, freed.rocky.pack.solvent]).toEqual([state.shell, 'paste', undefined]);
+    expect(refusal(freed, { type: 'recipe', building: 1, recipe: 'solvent' })).toBe('The second Rocky is free already');
+    expect(w.choicesAt(freed, 'vat', vat.hex).map((r) => r.id)).toEqual(['paste']);
+  });
+
+  test('each has its own pack and orders, and both work at once', () => {
+    let state = given(two(), gather('basalt'), { type: 'switch' }, gather('peat'), { type: 'switch' });
+    expect([state.rocky.id, state.jobs.length, state.other!.jobs.length]).toEqual([1, 1, 1]);
+    state = until(state, idlers);
+    expect([state.rocky.pack, state.other!.rocky.pack]).toEqual([{ basalt: 20 }, { peat: 20 }]);
+    expect(refusal(state, { type: 'craft', recipe: 'cord', count: 1 })).toBe('Needs 2 Peat more');
+    expect(given(state, { type: 'switch' }, { type: 'craft', recipe: 'cord', count: 1 }).jobs).toHaveLength(1);
+  });
+
+  test('goods in a Stockpile are promised only once', () => {
+    const state = two({}, {}, { buildings: [pile({ block: 10 })] });
+    const [a, b] = sites(state);
+    const first = given(state, { type: 'build', kind: 'lab', hex: a! }, { type: 'switch' });
+    expect(refusal(first, { type: 'build', kind: 'stockpile', hex: b! })).toBe('Needs 5 Basalt Block more');
+    expect(refusal(first, { type: 'build', kind: 'stockpile', hex: a! })).toBe('This tile is taken');
+  });
+
+  test('one without orders close by makes building twice as fast', () => {
+    const start = two({ block: 10 });
+    const order: w.Order = { type: 'build', kind: 'lab', hex: sites(start)[0]! };
+    const time = (state: w.State) => until(state, (s) => s.buildings.length > 0).tick;
+    const alone = { ...given(start, order), other: null };
+    const far = given(start, order, { type: 'switch' }, gather('basalt'), { type: 'switch' });
+    expect(time(far)).toBe(time(alone));
+    expect(time(alone) - time(given(start, order))).toBe(w.buildingDef('lab').buildMs / 2 / FIXED_STEP_MS);
+    expect(until(given(start, order), idle).badges).toContain('pair');
+    expect(until(far, idlers).badges).not.toContain('pair');
+  });
+
+  test('a track waits until the other one has built where it ends', () => {
+    const state = two({ block: 40, brick: 20 }, { block: 5 }, { buildings: [pile({ clay: 5 })] });
+    const to = sites(state).find((h) => distance(h, bare(w.newGame(1))) === 3 && w.lineThrough(state, 'track', [bare(w.newGame(1)), h]).way)!;
+    const planned = given(state, { type: 'switch' }, gather('basalt'), gather('peat'), { type: 'build', kind: 'stockpile', hex: to }, { type: 'switch' });
+    const { from, way } = w.lineThrough(planned, 'track', [bare(w.newGame(1)), to]);
+    expect(until(given(planned, { type: 'track', from, to, ...way! }), idlers).tracks).toHaveLength(1);
+  });
+
+  test('two machines are worked at once, but never one by both', () => {
+    const grind = (id: number, hex: Axial): w.Building => ({ id, kind: 'kiln', hex, facing: 0, crew: { mites: 0, ...w.EMPTY_LARDER }, stock: { clay: 10, peat: 5 }, recipe: 'brick', workedMs: 0, heat: 0 });
+    const a = siteNear(two(), 'kiln', HOME);
+    const one = two({}, {}, { buildings: [{ ...grind(1, a.hex), facing: a.facing }] });
+    const b = siteNear(one, 'kiln', HOME);
+    const state = { ...one, buildings: [...one.buildings, { ...grind(2, b.hex), facing: b.facing }] };
+    const begun = given(state, { type: 'work', building: 1, count: 5 }, { type: 'switch' });
+    expect(refusal(begun, { type: 'work', building: 1, count: 1 })).toBe('The other Rocky works it');
+    const both = given(begun, { type: 'work', building: 2, count: 5 });
+    const done = until(both, idlers, 45_000);
+    expect(done.buildings.map((m) => m.stock.brick)).toEqual([10, 10]);
+  });
+
+  test('a save with two goes on, and one from before there was a shell gets one', () => {
+    const state = run(given(two(), gather('basalt'), { type: 'switch' }, gather('peat')), 20_000);
+    expect(run(w.load(JSON.stringify(state))!, 20_000)).toEqual(run(state, 20_000));
+    const { shell, other, ...old } = w.newGame(1);
+    expect(w.load(JSON.stringify({ ...old, version: 8 }))).toEqual(w.newGame(1));
+  });
+});
+
+describe('production starts by itself', () => {
+  const machine = (kind: w.BuildingKind, recipe: string, more: Partial<w.Building> = {}): w.State => {
+    const state = holding({ clay: 20, peat: 20 }, { discoveries: ['kiln', 'mites'], nextId: 30 });
+    const site = siteNear(state, kind, HOME, kind === 'rig' ? 'shore' : undefined);
+    const { isLong } = w.buildingDef(kind);
+    return { ...state, buildings: [{ id: 1, kind, hex: site.hex, ...(isLong ? { facing: site.facing } : {}), crew: { mites: 0, ...w.EMPTY_LARDER }, stock: {}, recipe, workedMs: 0, heat: 0, ...more }] };
+  };
+  const filled = (state: w.State) => until(given(state, { type: 'fill', building: 1 }), (s) => (s.buildings[0]!.stock.peat ?? 0) > 0);
+
+  test('Rocky works what it brought, and then does the next order', () => {
+    const state = until(given(machine('kiln', 'brick'), { type: 'fill', building: 1 }, gather('basalt')), (s) => s.jobs[0]?.type === 'work');
+    expect(state.jobs).toMatchObject([{ type: 'work', count: 10, goods: {} }, { type: 'gather' }]);
+    const end = until(state, idle);
+    expect([end.buildings[0]!.stock, end.rocky.pack.basalt]).toEqual([{ brick: 20 }, 20]);
+  });
+
+  test('it works only whole rounds, at most ten, and as many as there is room for', () => {
+    const few = machine('kiln', 'brick');
+    expect(filled({ ...few, rocky: { ...few.rocky, pack: { clay: 7, peat: 20 } } }).jobs).toMatchObject([{ type: 'work', count: 3 }]);
+    expect(filled(machine('rig', 'dig-clay')).jobs).toMatchObject([{ type: 'work', count: 10 }]);
+    expect(filled(machine('kiln', 'brick', { stock: { brick: 36 } })).jobs).toMatchObject([{ type: 'work', count: 2 }]);
+    expect(filled(machine('kiln', 'brick', { stock: { brick: 40 } })).jobs).toEqual([]);
+  });
+
+  test('a crew does it alone, and an order to work is not doubled', () => {
+    const crewed = filled(machine('kiln', 'brick', { crew: { mites: 1, ...w.EMPTY_LARDER, food: 5 } }));
+    expect(crewed.jobs).toEqual([]);
+    expect(until(crewed, (s) => !!s.buildings[0]!.stock.brick).buildings[0]!.stock.brick).toBe(2);
+    const both = given(machine('kiln', 'brick'), { type: 'fill', building: 1 }, { type: 'work', building: 1, count: 2 });
+    expect(until(both, (s) => s.jobs.length < 2).jobs).toMatchObject([{ type: 'work', count: 2 }]);
+    expect(given(filled(machine('kiln', 'brick')), { type: 'cancel', job: filled(machine('kiln', 'brick')).jobs[0]!.id }).jobs).toEqual([]);
+  });
+});
 
 test('a save goes on exactly as the game did', () => {
   const state = run(given(w.newGame(3), gather('basalt', 3), { type: 'craft', recipe: 'block', count: 9 }), 31_700);

@@ -1,6 +1,6 @@
 import { distance, equals, hexKey, neighbors, TILE, wasteland, type Axial } from '@hex/sim';
 import type { CarrierArt, RobotArt } from './art.ts';
-import { HOME, pan, screenToWorld, zoomAt, type Camera } from './camera.ts';
+import { HOME, pan, screenToWorld, worldToScreen, zoomAt, type Camera } from './camera.ts';
 import { attachCameraInput } from './input.ts';
 import { EDGES, HEX_CORNERS, HEX_SIZE, hexToWorld, worldToHex, type Point } from './layout.ts';
 import { createMiteLayer, MITE_FIELDS } from './mite-layer.ts';
@@ -13,7 +13,7 @@ import { newWalker, passes, strideFrame, walk, type Walker } from './walker.ts';
 
 const MIN_ZOOM = 0.5;
 /** Above and below the land at the start, for the panels there, in pixels. */
-const MARGIN = 290;
+const MARGIN = 350;
 const SPIRE_SIZE = 6.4;
 /** Of a Stone Track, and how long one slab is, in world units. */
 const STONE_WIDTH = 27;
@@ -47,10 +47,12 @@ const PACE = HEX_SIZE * 0.5;
 /** Of the mark on a machine that waits, in world units. */
 const MARK_SIZE = 13;
 const DOWN = Math.PI / 2;
+/** How far two Rockies on one tile move apart, each to its side. */
+const ELBOW = HEX_SIZE * 0.5;
 
 const COLORS = {
   fog: '#0c0e0f', fogLine: '#151a1c', land: '#2a2b28', landLight: '#2f302c', line: '#3a3b36', border: '#7d735c',
-  brine: '#1f5256', brineDeep: '#1a464b', shore: '#79b3a5', good: '#8ccf9a', bad: '#e0654f', chosen: '#ffffff', ring: '#f0a040', ringBack: 'rgb(0 0 0 / 0.55)',
+  brine: '#1f5256', brineDeep: '#1a464b', shore: '#79b3a5', good: '#8ccf9a', bad: '#e0654f', chosen: '#ffffff', ring: '#f0a040', picked: 'rgb(255 255 255 / 0.55)', ringBack: 'rgb(0 0 0 / 0.55)',
   stone: '#565b57', stoneEdge: '#1c1f1e', arrow: 'rgb(226 205 160 / 0.5)', dock: '#3f484c', dockRim: '#7c8990', dockHole: '#0f1213', trough: '#8a4a32', troughLight: '#b96d49', brineFlow: '#2f8087', ripple: 'rgb(190 240 232 / 0.75)', mark: 'rgb(12 14 15 / 0.88)',
   below: 'rgb(226 205 160 / 0.45)', scorched: '#1b1513', place: 'rgb(226 205 160 / 0.75)', lava: ['#7a2413', '#d9501c', '#ffb347'],
 };
@@ -65,7 +67,10 @@ export interface WasteArt {
   readonly buildings: Readonly<Record<wasteland.BuildingKind, { readonly src: string; readonly glow?: string; readonly part?: string; readonly slides?: true }>>;
   readonly mite: CarrierArt;
   readonly goods: Readonly<Record<wasteland.GoodId, string>>;
-  readonly robot: RobotArt;
+  /** Of each Rocky. */
+  readonly robots: readonly [RobotArt, RobotArt];
+  /** The second Rocky, before it is free. */
+  readonly shell: string;
 }
 
 /** What the player points at. */
@@ -86,6 +91,8 @@ interface Hooks {
   onGrab(hex: Axial): boolean;
   onDrag(hex: Axial, at: Point): void;
   onDrop(): void;
+  /** The map moved or zoomed, or the window has another size. */
+  onMove(): void;
 }
 
 /** How much of the present job is done, from 0 to 1. Null while Rocky walks or has nothing to do. */
@@ -98,6 +105,8 @@ export function progressOf({ rocky, jobs, buildings }: wasteland.State): number 
   if (!job || rocky.workMs === 0 && job.done === 0) return null;
   return Math.min(1, (job.done + Math.min(1, rocky.workMs / wasteland.jobMs(job))) / ('count' in job ? job.count : 'hexes' in job ? job.hexes.length : 1));
 }
+
+const rockiesOf = ({ rocky, other }: wasteland.State): readonly wasteland.Rocky[] => (other ? [rocky, other.rocky] : [rocky]);
 
 /** What holds a machine up: a good that is missing, one that it is full of, or a worker when all else is there. */
 function waitOf(state: wasteland.State, building: wasteland.Building): { readonly good: wasteland.GoodId | 'rocky' | 'recipe'; readonly isFull: boolean } | null {
@@ -173,7 +182,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
   let ratio = 1;
   let state: wasteland.State | undefined;
   let marks: WasteMarks = { chosen: null, hover: null, ghost: null, way: null };
-  let walker: Walker = newWalker(hexToWorld({ q: 0, r: 0 }));
+  /** Of each Rocky, by its id. */
+  const walkers = new Map<number, Walker>();
   let isStillStale = true;
   let isMovingStale = true;
   let last = 0;
@@ -189,13 +199,17 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     }
     invalidate();
   };
-  addEventListener('resize', resize);
+  addEventListener('resize', () => {
+    resize();
+    hooks.onMove();
+  });
 
   const moveCamera = (next: Camera) => {
     // Some of the land always stays in view.
     const limit = HEX_SIZE * 12;
     camera = { ...next, x: Math.max(-limit, Math.min(limit, next.x)), y: Math.max(-limit, Math.min(limit, next.y)) };
     invalidate();
+    hooks.onMove();
   };
   const hexAt = (point: Point) => worldToHex(screenToWorld(camera, view, point));
   attachCameraInput(root, {
@@ -487,6 +501,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     for (const hex of wasteland.LAND) {
       if (wasteland.gatherable(land, hex).includes('clay') && !wasteland.buildingAt(state, hex)) picture(ctx, art.clay, hexToWorld(hex), PICTURE_SIZE, (pickOf(hex) % 6) * (Math.PI / 3));
     }
+    if (state.shell) picture(ctx, art.shell, hexToWorld(state.shell), PICTURE_SIZE);
     ctx.globalAlpha = 0.72;
     picture(ctx, art.spire, hexToWorld(wasteland.SPIRE), SPIRE_SIZE);
     ctx.globalAlpha = 1;
@@ -592,10 +607,10 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('?', at.x, at.y + 1);
-      } else picture(ctx, waits.good === 'rocky' ? art.robot.sprite.src : art.goods[waits.good], at, (MARK_SIZE * 1.7) / HEX_SIZE);
+      } else picture(ctx, waits.good === 'rocky' ? art.robots[0].sprite.src : art.goods[waits.good], at, (MARK_SIZE * 1.7) / HEX_SIZE);
     }
-    const share = progressOf(state);
-    state.jobs.forEach((job, i) => {
+    wasteland.allJobs(state).forEach((job, i) => {
+      const share = i === 0 ? progressOf(state) : i === state.jobs.length ? progressOf(wasteland.switched(state)) : null;
       if (job.type === 'track' || job.type === 'aqueduct') {
         // Laid tiles are whole, the others still to come.
         const drawn = lay(job, [job.from, job.to]);
@@ -618,7 +633,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         drawTunnels(ctx, drawn, COLORS.below);
       }
       if (job.type !== 'build') return;
-      ctx.globalAlpha = 0.3 + (i === 0 ? 0.6 * (share ?? 0) : 0);
+      ctx.globalAlpha = 0.3 + 0.6 * (share ?? 0);
       const { at, angle, size } = poseOf(job);
       picture(ctx, art.buildings[job.kind].src, at, size, angle);
       ctx.globalAlpha = 1;
@@ -675,7 +690,28 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       ctx.globalAlpha = 1;
       for (const hex of wasteland.tilesOf(marks.ghost)) mark(hex, marks.ghost.isGood ? COLORS.good : COLORS.bad, 2.5);
     }
-    const { sprite, walk: steps } = art.robot;
+    if (state.other) drawRocky(ctx, wasteland.switched(state), false);
+    drawRocky(ctx, state, state.other !== null);
+    isMovingStale = false;
+  }
+
+  /** The Rocky that takes orders, with a ring round it if there are two. */
+  function drawRocky(ctx: CanvasRenderingContext2D, state: wasteland.State, isMarked: boolean) {
+    const walker = walkers.get(state.rocky.id);
+    if (!walker) return;
+    // Two on one tile stand side by side.
+    const mate = state.other && walkers.get(state.other.rocky.id);
+    const near = mate ? Math.max(0, 1 - Math.hypot(mate.at.x - walker.at.x, mate.at.y - walker.at.y) / (ELBOW * 2)) : 0;
+    const spot = { x: walker.at.x + (state.rocky.id === 1 ? -1 : 1) * near * ELBOW, y: walker.at.y };
+    if (isMarked) {
+      ctx.beginPath();
+      ctx.arc(spot.x, spot.y, HEX_SIZE * 0.84, 0, 2 * Math.PI);
+      ctx.strokeStyle = COLORS.picked;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    const share = progressOf(state);
+    const { sprite, walk: steps } = art.robots[state.rocky.id - 1]!;
     const angle = walker.heading - DOWN;
     const pose = steps && sprites.has(steps.src) ? strideFrame(walker, steps.stride * HEX_SIZE, steps.frames) : undefined;
     if (steps && pose !== undefined) {
@@ -683,13 +719,12 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       const px = Math.max(1, Math.round(wide * camera.zoom * ratio));
       const sheet = sprites.get(steps.src, px, px, { isUnderLens: false }, steps.frames);
       ctx.save();
-      ctx.translate(walker.at.x, walker.at.y);
+      ctx.translate(spot.x, spot.y);
       ctx.rotate(angle);
       ctx.drawImage(sheet, pose * px, 0, px, px, -wide / 2, -wide / 2, wide, wide);
       ctx.restore();
-    } else picture(ctx, sprite.src, walker.at, sprite.size, angle);
-    if (share !== null && walker.walked === 0) ring(ctx, walker.at, share);
-    isMovingStale = false;
+    } else picture(ctx, sprite.src, spot, sprite.size, angle);
+    if (share !== null && walker.walked === 0) ring(ctx, spot, share);
   }
 
   function drawMites(state: wasteland.State, now: number, seconds: number) {
@@ -737,12 +772,16 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     const seconds = (now - last) / 1000;
     last = now;
     if (!state) return;
-    const { hex, next, stepMs } = state.rocky;
-    const [a, b] = [hexToWorld(hex), hexToWorld(next ?? hex)];
-    const share = stepMs / wasteland.STEP_MS;
-    const stepped = walk(walker, { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share }, seconds);
-    if (stepped !== walker || state.buildings.some((b) => wasteland.statusNow(state!, b) === 'working')) isMovingStale = true;
-    walker = stepped;
+    let isWalking = false;
+    for (const { id, hex, next, stepMs } of rockiesOf(state)) {
+      const [a, b] = [hexToWorld(hex), hexToWorld(next ?? hex)];
+      const share = stepMs / wasteland.STEP_MS;
+      const walker = walkers.get(id)!;
+      const stepped = walk(walker, { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share }, seconds);
+      if (stepped !== walker) isWalking = true;
+      walkers.set(id, stepped);
+    }
+    if (isWalking || state.buildings.some((b) => wasteland.statusNow(state!, b) === 'working')) isMovingStale = true;
     if (isStillStale) drawStill(state);
     if (isMovingStale) drawMoving(state, now);
     drawMites(state, now, seconds);
@@ -765,11 +804,18 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         before = new Map(old.tracks.map((t) => [t.id, t]));
         steppedAt = performance.now();
       }
-      if (old?.rocky !== next.rocky || old.jobs !== next.jobs || old.buildings.length !== next.buildings.length) isMovingStale = true;
+      if (old?.rocky !== next.rocky || old.jobs !== next.jobs || old.other !== next.other || old.buildings.length !== next.buildings.length) isMovingStale = true;
       if (!old || old.seed !== next.seed || old.tick > next.tick) {
-        walker = newWalker(hexToWorld(next.rocky.hex));
+        walkers.clear();
         isStillStale = true;
-      } else if (!equals(old.rocky.hex, next.rocky.hex)) walker = passes(walker, hexToWorld(next.rocky.hex));
+      }
+      for (const { id, hex } of rockiesOf(next)) {
+        const walker = walkers.get(id);
+        const was = old && rockiesOf(old).find((r) => r.id === id);
+        if (!walker) walkers.set(id, newWalker(hexToWorld(hex)));
+        else if (was && !equals(was.hex, hex)) walkers.set(id, passes(walker, hexToWorld(hex)));
+      }
+      if (old && !old.shell !== !next.shell) isStillStale = true;
       const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}:${hexKey(b.hex)}:${b.facing ?? ''}:${b.crew?.mites ?? ''}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : wasteland.joinsOf(s, b).map((j) => `${j.way}${j.good}`)}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()} ${s.aqueducts.map((a) => a.id).join()}`;
       if (old && looks(old) !== looks(next)) isStillStale = true;
       // Another way for a line.
@@ -786,5 +832,12 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     },
     panBy: (dx: number, dy: number) => moveCamera(pan(camera, dx, dy)),
     recenter,
+    /** Where tiles are on the screen now, in pixels. */
+    boxOf(hexes: readonly Axial[]): { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } {
+      const at = hexes.map((hex) => worldToScreen(camera, view, hexToWorld(hex)));
+      const [wide, high] = [HEX_SIZE * camera.zoom, (HEX_SIZE * camera.zoom * Math.sqrt(3)) / 2];
+      const [xs, ys] = [at.map((p) => p.x), at.map((p) => p.y)];
+      return { left: Math.min(...xs) - wide, right: Math.max(...xs) + wide, top: Math.min(...ys) - high, bottom: Math.max(...ys) + high };
+    },
   };
 }

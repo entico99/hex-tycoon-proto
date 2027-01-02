@@ -4,8 +4,9 @@ import { createWasteMap } from '@hex/render';
 import { distance, equals, FIXED_STEP_MS, wasteland as w, type Axial } from '@hex/sim';
 import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
+import { placePopup, roomAt, type Box, type Side } from './popup.ts';
 import { WASTE_ART } from './waste-art.ts';
-import { buildPanel, buildProblem, costPanel, dragTo, goalPanel, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
+import { buildPanel, buildProblem, costPanel, dragTo, gamePanel, goalPanel, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
 
 /** The new game in the wasteland (D72), at /wasteland.html, beside the old one until it can replace it. */
 
@@ -39,6 +40,8 @@ const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], f
 let state = restore();
 let view = NO_VIEW;
 let hover: Axial | null = null;
+/** What each panel shows. */
+const shown = new Map<string, string>();
 
 const map = createWasteMap(part('field'), WASTE_ART, {
   onTap(hex) {
@@ -48,7 +51,8 @@ const map = createWasteMap(part('field'), WASTE_ART, {
     // Open ground has nothing to look at, so a click there sends Rocky.
     const isWalk = isOpenGround(state, hex);
     view = { ...view, chosen: isWalk ? null : hex };
-    if (isWalk) run({ type: 'walk', hex });
+    // A click on the other Rocky chooses it.
+    if (isWalk) run(state.other && equals(state.other.rocky.hex, hex) ? { type: 'switch' } : { type: 'walk', hex });
     refresh();
   },
   onHover(hex, at) {
@@ -61,7 +65,7 @@ const map = createWasteMap(part('field'), WASTE_ART, {
     if (view.route) view = { ...view, route: null };
     else if (view.placing) view = { ...view, placing: null, points: [] };
     else {
-      view = { ...view, menu: hex };
+      view = { ...view, menu: hex, chosen: null };
       menuAt = at;
     }
     refresh();
@@ -105,7 +109,37 @@ const map = createWasteMap(part('field'), WASTE_ART, {
     }
     refresh();
   },
+  onMove: () => placeTile(),
 }, FIXED_STEP_MS);
+
+/** The panel of the chosen tile lies beside it. Sizes come from an observer, so moving the map reads none from the page. */
+const tile = part('tile');
+const sizes = new Map<Element, { readonly width: number; readonly height: number }>();
+const NO_SIZE = { width: 0, height: 0 };
+const EDGE = 8;
+/** As wide as a machine is with its two parts side by side. */
+const WIDE = 550;
+let side: { readonly hex: Axial; readonly side: Side } | null = null;
+function placeTile() {
+  const { chosen } = view;
+  if (!chosen || !shown.get('tile')) return;
+  const [goal, rocky, build, own] = ['goal', 'rocky', 'build', 'tile'].map((id) => sizes.get(part(id)) ?? NO_SIZE) as [typeof NO_SIZE, typeof NO_SIZE, typeof NO_SIZE, typeof NO_SIZE];
+  const free: Box = { left: build.width + 2 * EDGE, top: EDGE, right: innerWidth - EDGE, bottom: innerHeight - rocky.height - 2 * EDGE };
+  const building = w.buildingAt(state, chosen);
+  const on = map.boxOf(building ? w.tilesOf(building) : [chosen]);
+  tile.classList.toggle('wide', Math.max(roomAt('left', on, free), roomAt('right', on, free)) >= WIDE);
+  tile.style.maxHeight = `${free.bottom - free.top}px`;
+  if (own.width === 0) return; // the observer calls again once it has a size
+  const over: Box = { left: (innerWidth - goal.width) / 2, top: EDGE, right: (innerWidth + goal.width) / 2, bottom: EDGE + goal.height };
+  const at = placePopup(on, own, free, over, side && equals(side.hex, chosen) ? side.side : null);
+  side = { hex: chosen, side: at.side };
+  tile.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
+}
+const observer = new ResizeObserver((entries) => {
+  for (const { target, borderBoxSize } of entries) sizes.set(target, { width: borderBoxSize[0]!.inlineSize, height: borderBoxSize[0]!.blockSize });
+  placeTile();
+});
+for (const id of ['goal', 'rocky', 'build', 'tile']) observer.observe(part(id), { box: 'border-box' });
 
 /** The tiles of a line that is being dragged, and which tile of a finished one is pulled. */
 let dragged: readonly Axial[] = [];
@@ -170,7 +204,7 @@ const buildOrder = (kind: w.BuildingKind, hex: Axial): w.Order => ({ type: 'buil
 
 function place(hex: Axial) {
   if (view.placing && isLine(view.placing)) return placeLine(view.placing, hex);
-  if (view.placing && run(buildOrder(view.placing, hex))) view = { ...view, chosen: hex, placing: null };
+  if (view.placing && run(buildOrder(view.placing, hex))) view = { ...view, chosen: null, placing: null };
   refresh();
 }
 
@@ -227,6 +261,7 @@ function act(asked: Act) {
       if (view.route && run({ type: 'reroute', line: view.route.line, ...view.route.ways.at(-1)! })) view = { ...view, route: null };
       break;
     case 'leave': break;
+    case 'close': view = { ...view, chosen: null }; break;
     case 'choose': view = { ...view, chosen: asked.hex }; break;
     case 'ask-restart': view = { ...view, isRestarting: true }; break;
     case 'restart':
@@ -286,7 +321,9 @@ addEventListener('keydown', (e) => {
     map.panBy(...way);
   }
   else if (kind) act({ type: 'place', kind });
-  else if (e.code === 'KeyR') {
+  else if (e.code === 'KeyQ') {
+    if (state.other && !e.repeat) act({ type: 'switch' });
+  } else if (e.code === 'KeyR') {
     if (view.placing) act({ type: 'turn-ghost', by: e.shiftKey ? -1 : 1 });
     else turnBuilding(e.shiftKey);
   } else if (e.code === 'Backspace' && (view.route || view.points.length > 0)) act({ type: 'take-back' });
@@ -327,7 +364,6 @@ function routeMark({ line, ways, bent }: NonNullable<View['route']>) {
   return { line: track ? 'track' as const : 'aqueduct' as const, pins: [], from, to, ...way, isGood: (ways.length === 1 && !bent) || w.order(state, { type: 'reroute', line, ...way }).ok };
 }
 
-const shown = new Map<string, string>();
 function show(id: string, html: string) {
   if (shown.get(id) === html) return;
   shown.set(id, html);
@@ -350,7 +386,11 @@ function refresh() {
   show('goal', goalPanel(state));
   show('rocky', rockyPanel(state, view));
   show('tile', tilePanel(state, view));
+  if (view.chosen && !(side && equals(side.hex, view.chosen))) tile.scrollTop = 0;
+  // A building may have been turned, or built there.
+  placeTile();
   show('build', buildPanel(state, view));
+  show('game', gamePanel(view));
   showMenu();
 }
 refresh();

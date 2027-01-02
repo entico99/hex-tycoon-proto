@@ -11,7 +11,7 @@ const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind
 const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
 
 test('every picture is there', () => {
-  const files = [...Object.values(LINE_ICONS), WASTE_ART.clay, WASTE_ART.spire, ...Object.values(WASTE_ART.finds).flat(), ...Object.values(WASTE_ART.goods),
+  const files = [...Object.values(LINE_ICONS), WASTE_ART.clay, WASTE_ART.spire, WASTE_ART.shell, ...WASTE_ART.robots.flatMap(({ sprite, walk }) => [sprite.src, walk!.src]), ...Object.values(WASTE_ART.finds).flat(), ...Object.values(WASTE_ART.goods),
     ...Object.values(WASTE_ART.buildings).flatMap(({ src, glow, part }) => [src, glow, part].filter((f) => f !== undefined))];
   expect(files.filter((f) => !existsSync(join(import.meta.dirname, '../public', f)))).toEqual([]);
 });
@@ -44,7 +44,7 @@ describe('panels', () => {
   test('a find offers what it gives, and a find for later offers nothing', () => {
     const grove = tilePanel(start, { ...view, chosen: find('grove') });
     expect(grove.match(/Gather 20/g)).toHaveLength(2);
-    expect(tilePanel(start, { ...view, chosen: find('burrow') })).not.toContain('<button');
+    expect(tilePanel(start, { ...view, chosen: find('burrow') })).not.toContain('gather');
     expect(tilePanel(start, { ...view, chosen: w.SPIRE })).toContain('Resonance Spire');
     expect(tilePanel(start, { ...view, chosen: { q: 30, r: 0 } })).toBe('');
   });
@@ -75,7 +75,7 @@ describe('panels', () => {
     const state: w.State = { ...start, discoveries: ['kiln', 'mites', 'fluids'], buildings: [wheel, vat], aqueducts: [aqueduct] };
     const panel = (hex: w.Building['hex'], s = state) => tilePanel(s, { ...view, chosen: hex });
     expect(panel(aqueduct.hexes[0]!)).toMatch(/from the <b>Brine Scoop-Wheel<\/b> to the <b>Fungal Vat/);
-    expect(panel(shore)).toContain('3 Brine');
+    expect(panel(shore)).toMatch(/Output.*3 \/ 40/s);
     expect(panel(shore)).not.toContain('>Take<');
     expect(panel(vat.hex)).toContain('Comes from 1 Brine Scoop-Wheel');
     expect(panel(vat.hex, { ...state, aqueducts: [] })).toContain('Lay an aqueduct');
@@ -106,12 +106,12 @@ test('a machine that needs a worker says so, and offers Rocky and its places', (
   const crew = { mites: 0, ...w.EMPTY_LARDER };
   const at = (more: Partial<w.Building>, state: Partial<w.State> = {}) => tilePanel({ ...start, ...state, buildings: [{ ...kiln, facing: 0, crew, stock: { clay: 20, peat: 10 }, ...more }] }, { ...view, chosen: kiln.hex });
   expect(at({})).toContain('Stopped: nobody works here');
-  expect(at({})).toContain('Rocky works it');
+  expect(at({})).toMatch(/Crew.*Production.*Materials.*Recipes.*Output/s);
   expect(at({})).not.toContain('of 2 mites'); // nobody has seen a mite yet
   const discoveries = ['kiln', 'mites'] as const;
   expect(at({}, { discoveries })).toContain('0 of 2 mites');
-  expect(at({ crew: { ...crew, mites: 1, food: 5, fedMs: 1000 } }, { discoveries })).toContain('Work at 25% of full speed');
-  expect(at({ crew: { ...crew, mites: 2, fedMs: 1000, isOnPaste: true } }, { discoveries })).toContain('Work at 100% of full speed');
+  expect(at({ crew: { ...crew, mites: 1, food: 5, fedMs: 1000 } }, { discoveries })).toContain('Speed: 25%');
+  expect(at({ crew: { ...crew, mites: 2, fedMs: 1000, isOnPaste: true } }, { discoveries })).toContain('Speed: 100%');
   const working = { ...start, buildings: [{ ...kiln, facing: 0, crew, stock: { clay: 20, peat: 10 } }] };
   const job = w.order(working, { type: 'work', building: 1, count: 5 });
   expect(job.ok && jobText(job.state, job.state.jobs[0]!)).toBe('Work the Kiln: Ceramic Brick, 0 of 5 rounds');
@@ -160,7 +160,7 @@ test('a long building turns to the next free direction, and says how while it is
   expect([turnOf(state, long), turnOf(state, long, true)]).toMatchObject([{ facing: 5 }, { facing: 1 }]);
   const lab: w.Building = { ...kiln, id: 2, kind: 'lab', recipe: null, hex: { q: 0, r: 1 } };
   expect(turnOf({ ...state, buildings: [long, lab] }, long)).toMatchObject({ facing: 4 });
-  expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('↻ Right');
+  expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('↻ R');
   expect(menuPanel(state, { ...view, menu: long.hex })).toContain('Turn');
   expect(buildPanel(state, { ...view, placing: 'kiln' })).toContain('↻ R');
 });
@@ -181,7 +181,7 @@ test('the panel names the Stockpiles that touch a machine', () => {
   const long: w.Building = { ...kiln, hex: { q: 0, r: 0 }, facing: 0, crew: { mites: 0, ...w.EMPTY_LARDER } };
   const pile: w.Building = { ...kiln, id: 9, kind: 'stockpile', recipe: null, hex: { q: -1, r: 0 }, stock: { clay: 5 } };
   const state = { ...start, buildings: [long, pile] };
-  expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('Gets Clay');
+  expect(tilePanel(state, { ...view, chosen: long.hex })).toContain('from the Stockpile beside it');
   expect(tilePanel(state, { ...view, chosen: pile.hex })).toContain('Supplies the Kiln');
 });
 
@@ -209,4 +209,36 @@ test('goals that count mites say where they go and how many work already', () =>
   const state = { ...start, discoveries: ['kiln', 'mites', 'fluids'] as const, buildings: [crewed] };
   expect(goalPanel(state)).toMatch(/12 mites on tracks or in machines <b>2 \/ 12</);
   expect(goalPanel({ ...state, badges: ['twelve'] })).not.toContain('/ 12');
+});
+
+describe('two Rockies', () => {
+  const discoveries = ['kiln', 'mites', 'fluids', 'revival'] as const;
+  const asleep: w.State = { ...start, discoveries, buildings: [kiln] };
+  const awake: w.State = { ...asleep, shell: null, other: { rocky: { ...start.rocky, id: 2, hex: { q: 2, r: 0 } }, jobs: [] } };
+
+  test('the goals lead to the second one and to work together', () => {
+    const titles = [asleep, { ...asleep, rocky: { ...start.rocky, pack: { solvent: 1 } } }, awake, { ...awake, badges: ['freed', 'pair'] as const }].map((s) => goalOf(s).title);
+    expect(titles).toEqual(['Brew Revival Solvent', 'Free the second Rocky', 'Build with both Rockies', 'Save up for Rift Capping']);
+  });
+
+  test('the shell can be looked at and freed', () => {
+    expect(isOpenGround(start, start.shell!)).toBe(false);
+    expect(tilePanel(start, { ...view, chosen: start.shell })).toContain('Needs the discovery Carapace Revival');
+    expect(menuPanel({ ...asleep, rocky: { ...start.rocky, pack: { solvent: 1 } } }, { ...view, menu: start.shell })).toContain('Free this Rocky');
+  });
+
+  test('the panel shows what both do, and lets the player choose', () => {
+    expect(rockyPanel(start, view)).not.toContain('Rocky 2');
+    const site = w.LAND.find((h) => !w.siteProblem(awake, h, 'lab'))!;
+    const busy: w.State = { ...awake, other: { ...awake.other!, jobs: [{ id: 9, done: 0, type: 'build', kind: 'lab', hex: site }] } };
+    expect(rockyPanel(busy, view)).toMatch(/Rocky 1.*No orders.*Rocky 2.*Build the Research Lab/s);
+    expect(menuPanel(busy, { ...view, menu: site })).toContain('Help to build');
+    expect(menuPanel(busy, { ...view, menu: { q: 2, r: 0 } })).toContain('Order Rocky 2');
+  });
+});
+
+test('the panel of a tile gives way to the menu, and to what is placed or drawn', () => {
+  const chosen = find('grove');
+  expect(tilePanel(start, { ...view, chosen })).toContain('Peat');
+  for (const more of [{ menu: chosen }, { placing: 'lab' as const }, { route: { line: 1, ways: [], bent: null } }]) expect(tilePanel(start, { ...view, chosen, ...more })).toBe('');
 });
