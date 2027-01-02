@@ -9,7 +9,7 @@ const two = (name: string): readonly string[] => [0, 1].map((i) => vector(`find-
 export const GOOD_ICONS = Object.fromEntries(wasteland.GOODS.map(({ id }) => [id, vector(`good-${id}`)])) as Record<wasteland.GoodId, string>;
 
 /** For the build bar. The map draws tracks and aqueducts itself. */
-export const LINE_ICONS: Readonly<Record<wasteland.LineKind, string>> = { track: vector('waste-track'), aqueduct: vector('waste-aqueduct') };
+export const LINE_ICONS: Readonly<Record<wasteland.LineKind, string>> = { track: vector('waste-track'), aqueduct: vector('waste-aqueduct'), conduit: vector('waste-conduit') };
 
 export const WASTE_ART: WasteArt = {
   finds: { basalt: two('basalt'), quartz: two('quartz'), grove: two('grove'), burrow: two('burrow') },
@@ -26,6 +26,9 @@ export const WASTE_ART: WasteArt = {
     wheel: { src: vector('waste-wheel'), part: vector('waste-wheel-part') },
     vat: { src: vector('waste-vat'), glow: vector('waste-vat-glow') },
     nursery: { src: vector('waste-nursery'), glow: vector('waste-nursery-glow') },
+    cap: { src: vector('waste-cap'), glow: vector('waste-cap-glow') },
+    furnace: { src: vector('waste-furnace'), glow: vector('waste-furnace-glow') },
+    cistern: { src: vector('waste-cistern') },
   },
   mite: MITE_ART.empty,
   goods: GOOD_ICONS,

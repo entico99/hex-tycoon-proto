@@ -25,7 +25,7 @@ test('the goals follow the game', () => {
   // After the mites the player chooses, and the steps go on below.
   expect(goalOf({ ...mites, buildings: [kiln] })).toMatchObject({ title: 'Choose what to research next', ways: [{ id: 'fluids' }, { id: 'capping' }] });
   expect(stepOf({ ...mites, buildings: [kiln] })).toMatchObject({ title: 'Build a Bio-Harvester', build: 'harvester', of: 'mites' });
-  expect(goalPanel({ ...mites, buildings: [kiln] })).toMatch(/Life: .*Heat: .*Next version/s);
+  expect(goalPanel({ ...mites, buildings: [kiln] })).toMatch(/Life: .*Heat: .*Steam/s);
   expect(stepPanel({ ...mites, buildings: [kiln] })).toMatch(/Build a Bio-Harvester.*Automate Clay/s);
   expect(goalOf({ ...mites, buildings: [kiln], research: ['fluids'] }).title).toBe('Discover Fluid Trenching & Breeding');
   const fluids: w.State = { ...mites, discoveries: ['kiln', 'mites', 'fluids'] };
@@ -222,8 +222,10 @@ describe('two Rockies', () => {
   const awake: w.State = { ...asleep, shell: null, other: { rocky: { ...start.rocky, id: 2, hex: { q: 2, r: 0 } }, jobs: [] } };
 
   test('the goals lead to the second one and to work together', () => {
-    const titles = [asleep, { ...asleep, rocky: { ...start.rocky, pack: { solvent: 1 } } }, awake, { ...awake, badges: w.BADGES.map(({ id }) => id) }].map((s) => goalOf(s).title);
-    expect(titles).toEqual(['Brew Revival Solvent', 'Free the second Rocky', 'Build with both Rockies', 'Save up for Rift Capping']);
+    const titles = [asleep, { ...asleep, rocky: { ...start.rocky, pack: { solvent: 1 } } }, awake, { ...awake, badges: ['pair'] as const }].map((s) => stepOf(s)?.title);
+    expect(titles).toEqual(['Brew Revival Solvent', 'Free the second Rocky', 'Build with both Rockies', 'Build a Brine Scoop-Wheel']);
+    // Heat is all that is left then.
+    expect(goalOf(awake).title).toBe('Discover Rift Capping');
   });
 
   test('the shell can be looked at and freed', () => {
@@ -255,6 +257,52 @@ test('the tree holds every discovery at a place of its own, after those that it 
   const state: w.State = { ...start, discoveries: ['kiln'], research: ['mites', 'fluids'] };
   expect(treePanel(state, view)).toBe('');
   const html = treePanel(state, { ...view, isTree: true });
-  expect(html).toMatch(/node found.*Kiln Firing.*node now.*Bring goods.*node planned.*Number 2 in the line.*node locked.*Carapace Revival.*node later.*Rift Capping/s);
+  expect(html).toMatch(/node found.*Kiln Firing.*node now.*Bring goods.*node planned.*Number 2 in the line.*node locked.*Carapace Revival.*node locked.*Rift Capping.*node later.*Acoustic Routing/s);
   expect(researchPanel(state, view)).toMatch(/Mite Husbandry &amp; Extraction.*Waits for goods/s);
+});
+
+describe('the Heat branch and the optional discoveries', () => {
+  const spots = w.LAND.filter((h) => !w.siteProblem(start, h, 'lab') && h.q !== 0);
+  const [a, b, c] = [spots[0]!, spots[9]!, spots[18]!];
+  const heat: w.State = { ...start, discoveries: ['kiln', 'mites', 'capping', 'glass', 'deep', 'pannier'], buildings: [kiln] };
+  const cap: w.Building = { ...kiln, id: 2, kind: 'cap', hex: find('rift'), recipe: 'vent' };
+  const conduit: w.Aqueduct = { id: 3, kind: 'conduit', hexes: [b], under: [], from: 2, to: 1 };
+
+  test('the steps lead to steam and to glass', () => {
+    const capped: w.State = { ...heat, discoveries: ['kiln', 'mites', 'capping'] };
+    expect([stepOf(capped), stepOf({ ...capped, buildings: [kiln, cap] }), stepOf(heat), stepOf({ ...heat, buildings: [{ ...kiln, kind: 'furnace', recipe: 'blow' }] })].map((s) => s?.title))
+      .toEqual(['Build a Geo-Rift Cap', 'Lay a Steam Conduit', 'Build a Glass Furnace', 'Blow a Glass Ampoule']);
+  });
+
+  test('every building and line has a tool, also beyond the twelve keys', () => {
+    const all: w.State = { ...heat, discoveries: w.DISCOVERIES.map(({ id }) => id) };
+    expect(new Set(toolsOf(all)).size).toBe(w.BUILDINGS.length + 3);
+    expect(buildPanel(all, view)).not.toContain('undefined');
+  });
+
+  test('a machine on steam says so, and its conduit can be taken up', () => {
+    const state: w.State = { ...heat, buildings: [{ ...kiln, stock: { steam: 2 } }, cap], aqueducts: [conduit] };
+    expect(tilePanel(state, { ...view, chosen: kiln.hex })).toMatch(/Steam<small>2 \/ \d+, instead of Peat.*Comes from 1 Geo-Rift Cap.*Steam Conduit/s);
+    expect(tilePanel(state, { ...view, chosen: cap.hex })).toContain('Flows to 1 Kiln');
+    expect(tilePanel(state, { ...view, chosen: b })).toMatch(/<h2>Steam Conduit<.*Steam flows/s);
+    expect(jobText(state, { id: 9, done: 0, type: 'drain', aqueduct: 3 })).toBe('Take up the conduit');
+    expect(tilePanel({ ...heat, buildings: [cap] }, { ...view, chosen: cap.hex })).toContain('Lay a conduit');
+  });
+
+  test('a Stockpile offers to be made deeper once', () => {
+    const pile: w.Building = { ...kiln, id: 4, kind: 'stockpile', hex: a, recipe: null, stock: { clay: 30 } };
+    const state: w.State = { ...heat, buildings: [pile] };
+    expect(tilePanel(state, { ...view, chosen: a })).toMatch(/Holds 30 of 200.*Deepen to 400/s);
+    expect(menuPanel(state, { ...view, menu: a })).toContain('Deepen to 400');
+    const deep = tilePanel({ ...state, buildings: [{ ...pile, isDeep: true }] }, { ...view, chosen: a });
+    expect(deep).toContain('Holds 30 of 400');
+    expect(deep).not.toContain('Deepen');
+  });
+
+  test('a track counts its panniers', () => {
+    const mite = { at: 0, good: null, load: 0 } as const;
+    const track = { id: 5, hexes: [c], under: [], from: { building: 1, waitMs: 0, served: 0 }, to: { building: 1, waitMs: 0, served: 0 }, out: [], back: [{ ...mite, pannier: true }, mite], ...w.EMPTY_LARDER } as unknown as w.Track;
+    expect(tilePanel({ ...heat, tracks: [track] }, { ...view, chosen: c })).toContain('1 of 2 with a pannier');
+    expect(tilePanel({ ...heat, discoveries: ['kiln', 'mites'], tracks: [{ ...track, back: [] }] }, { ...view, chosen: c })).not.toContain('pannier');
+  });
 });

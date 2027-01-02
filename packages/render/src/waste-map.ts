@@ -30,6 +30,8 @@ const HIDE = 6;
 /** Of a Brine Aqueduct and the brine in it, and the gap between two ripples. */
 const TROUGH_WIDTH = 19;
 const BRINE_WIDTH = 11;
+/** Of a Steam Conduit. */
+const PIPE_WIDTH = 13;
 const RIPPLE = 15;
 /** Milliseconds for the shuttle of a loom to go there and back. */
 const SLIDE_MS = 1400;
@@ -53,7 +55,7 @@ const ELBOW = HEX_SIZE * 0.5;
 const COLORS = {
   fog: '#0c0e0f', fogLine: '#151a1c', land: '#2a2b28', landLight: '#2f302c', line: '#3a3b36', border: '#7d735c',
   brine: '#1f5256', brineDeep: '#1a464b', shore: '#79b3a5', good: '#8ccf9a', bad: '#e0654f', chosen: '#ffffff', ring: '#f0a040', picked: 'rgb(255 255 255 / 0.55)', ringBack: 'rgb(0 0 0 / 0.55)',
-  stone: '#565b57', stoneEdge: '#1c1f1e', arrow: 'rgb(226 205 160 / 0.5)', dock: '#3f484c', dockRim: '#7c8990', dockHole: '#0f1213', trough: '#8a4a32', troughLight: '#b96d49', brineFlow: '#2f8087', ripple: 'rgb(190 240 232 / 0.75)', mark: 'rgb(12 14 15 / 0.88)',
+  stone: '#565b57', stoneEdge: '#1c1f1e', arrow: 'rgb(226 205 160 / 0.5)', dock: '#3f484c', dockRim: '#7c8990', dockHole: '#0f1213', trough: '#8a4a32', troughLight: '#b96d49', brineFlow: '#2f8087', ripple: 'rgb(190 240 232 / 0.75)', pipe: '#8a6a3c', pipeLight: '#c79a55', pipeShine: '#ecd09a', steam: 'rgb(255 255 255 / 0.55)', mark: 'rgb(12 14 15 / 0.88)',
   below: 'rgb(226 205 160 / 0.45)', scorched: '#1b1513', place: 'rgb(226 205 160 / 0.75)', lava: ['#7a2413', '#d9501c', '#ffb347'],
 };
 const FIND_GROUND: Readonly<Partial<Record<wasteland.FindKind, string>>> = { basalt: '#25292b', quartz: '#2e3133', grove: '#2b2a1e', burrow: '#2f2822', rift: '#241e1b' };
@@ -285,10 +287,15 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     strokeAlong(ctx, drawn, from, to,
       [[TROUGH_WIDTH + 3, COLORS.stoneEdge], [TROUGH_WIDTH, COLORS.trough], [TROUGH_WIDTH - 3, COLORS.troughLight], [BRINE_WIDTH + 2, COLORS.stoneEdge], [BRINE_WIDTH, COLORS.brineFlow]]);
   };
-  /** Ripples that run with the brine. */
-  const drawRipples = (ctx: CanvasRenderingContext2D, drawn: Drawn, now: number) => {
+  /** The closed brass pipe of a conduit. */
+  const drawPipe = (ctx: CanvasRenderingContext2D, drawn: Drawn, from: number, to: number) => {
+    strokeAlong(ctx, drawn, from, to, [[PIPE_WIDTH + 3, COLORS.stoneEdge], [PIPE_WIDTH, COLORS.pipe], [PIPE_WIDTH - 5, COLORS.pipeLight], [2.5, COLORS.pipeShine]]);
+    for (let at = Math.max(from, 0) + HEX_SIZE / 2; at < to; at += HEX_SIZE) strokeAlong(ctx, drawn, at, at + 3, [[PIPE_WIDTH + 5, COLORS.stoneEdge], [PIPE_WIDTH + 2, COLORS.pipe]]);
+  };
+  /** Ripples that run with the brine, or puffs of steam. */
+  const drawRipples = (ctx: CanvasRenderingContext2D, drawn: Drawn, now: number, color: string) => {
     const { length } = drawn.path;
-    for (let at = (now / 40) % RIPPLE; at < length; at += RIPPLE) strokeAlong(ctx, drawn, at, Math.min(length, at + 5), [[2.5, COLORS.ripple]]);
+    for (let at = (now / 40) % RIPPLE; at < length; at += RIPPLE) strokeAlong(ctx, drawn, at, Math.min(length, at + 5), [[2.5, color]]);
   };
   /** What lies above the ground of a line, from one of its tiles up to another, and the ramps of its underpasses. */
   const drawLine = (ctx: CanvasRenderingContext2D, line: wasteland.LineKind, { above, tunnels }: Laid, first = 0, last = Infinity) => {
@@ -297,7 +304,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       const [start, end] = [first, last].map((tile) => Math.max(0, Math.min(1, (tile - from) / (to - from)))) as [number, number];
       if (end <= start) return;
       // At the buildings it reaches under the hoppers in the walls.
-      (line === 'track' ? drawStone : drawTrough)(ctx, drawn, start === 0 && i === 0 ? -UNDER : start * length, end === 1 && i === above.length - 1 ? length + UNDER : end * length);
+      (line === 'track' ? drawStone : line === 'conduit' ? drawPipe : drawTrough)(ctx, drawn, start === 0 && i === 0 ? -UNDER : start * length, end === 1 && i === above.length - 1 ? length + UNDER : end * length);
     });
     for (const { from, to, mouths } of tunnels) {
       mouths.forEach((mouth, i) => {
@@ -505,7 +512,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.globalAlpha = 0.72;
     picture(ctx, art.spire, hexToWorld(wasteland.SPIRE), SPIRE_SIZE);
     ctx.globalAlpha = 1;
-    for (const aqueduct of state.aqueducts) drawLine(ctx, 'aqueduct', troughOf(state, aqueduct));
+    for (const aqueduct of state.aqueducts) drawLine(ctx, aqueduct.kind ?? 'aqueduct', troughOf(state, aqueduct));
     for (const track of state.tracks) {
       drawLine(ctx, 'track', laidOf(state, track));
       drawWay(ctx, laidOf(state, track), COLORS.arrow);
@@ -524,6 +531,13 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         ctx.lineWidth = 1.4;
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+      if (building.isDeep) {
+        ctx.beginPath();
+        outline(ctx, at, 0.66);
+        ctx.strokeStyle = COLORS.trough;
+        ctx.lineWidth = 4;
+        ctx.stroke();
       }
       const held = kind === 'stockpile' && wasteland.goodsIn(stock)[0];
       if (held) picture(ctx, art.goods[held[0]], at, 0.95);
@@ -554,7 +568,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     enter(ctx);
     for (const aqueduct of state.aqueducts) {
       const isRunning = state.buildings.some((b) => b.id === aqueduct.from && wasteland.statusOf(b) === 'working');
-      if (isRunning) for (const { drawn } of troughOf(state, aqueduct).above) drawRipples(ctx, drawn, now);
+      if (isRunning) for (const { drawn } of troughOf(state, aqueduct).above) drawRipples(ctx, drawn, now, aqueduct.kind ? COLORS.steam : COLORS.ripple);
       drawMouths(ctx, troughOf(state, aqueduct));
     }
     for (const track of state.tracks) drawMouths(ctx, laidOf(state, track));
@@ -611,7 +625,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     }
     wasteland.allJobs(state).forEach((job, i) => {
       const share = i === 0 ? progressOf(state) : i === state.jobs.length ? progressOf(wasteland.switched(state)) : null;
-      if (job.type === 'track' || job.type === 'aqueduct') {
+      if (job.type === 'track' || job.type === 'aqueduct' || job.type === 'conduit') {
         // Laid tiles are whole, the others still to come.
         const drawn = lay(job, [job.from, job.to]);
         drawLine(ctx, job.type, drawn, 0, job.done);
@@ -625,7 +639,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       if (job.type === 'reroute') {
         const track = state.tracks.find((t) => t.id === job.line);
         const aqueduct = state.aqueducts.find((a) => a.id === job.line);
-        const line = track ? 'track' : 'aqueduct';
+        const line = track ? 'track' : aqueduct!.kind ?? 'aqueduct';
         const drawn = lay(job, track ? wasteland.endsOf(state, track.from.building, track.to.building) : wasteland.endsOf(state, aqueduct!.from, aqueduct!.to));
         ctx.globalAlpha = 0.45;
         drawLine(ctx, line, drawn);
@@ -816,7 +830,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         else if (was && !equals(was.hex, hex)) walkers.set(id, passes(walker, hexToWorld(hex)));
       }
       if (old && !old.shell !== !next.shell) isStillStale = true;
-      const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}:${hexKey(b.hex)}:${b.facing ?? ''}:${b.crew?.mites ?? ''}${b.kind === 'stockpile' ? wasteland.goodsIn(b.stock)[0]?.[0] : wasteland.joinsOf(s, b).map((j) => `${j.way}${j.good}`)}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()} ${s.aqueducts.map((a) => a.id).join()}`;
+      const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}:${hexKey(b.hex)}:${b.facing ?? ''}:${b.crew?.mites ?? ''}${b.kind === 'stockpile' ? `${b.isDeep}${wasteland.goodsIn(b.stock)[0]?.[0]}` : wasteland.joinsOf(s, b).map((j) => `${j.way}${j.good}`)}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()} ${s.aqueducts.map((a) => a.id).join()}`;
       if (old && looks(old) !== looks(next)) isStillStale = true;
       // Another way for a line.
       const ways = (s: wasteland.State) => [...s.tracks, ...s.aqueducts].map((l) => l.hexes);
