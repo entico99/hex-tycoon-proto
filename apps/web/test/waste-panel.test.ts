@@ -223,6 +223,25 @@ test('goals that count mites say where they go and how many work already', () =>
   expect(stepPanel({ ...state, badges: ['twelve'] })).not.toContain('/ 12');
 });
 
+test('a recipe is let go when the goods run out, on a cancel and on a walk (D91)', () => {
+  const given = (state: w.State, order: w.Order): w.State => {
+    const outcome = w.order(state, order);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    return outcome.state;
+  };
+  const run = (state: w.State, ms: number): w.State => {
+    for (let t = 0; t < ms; t += 100) state = w.tick(state, 100);
+    return state;
+  };
+  const chosen = (state: w.State) => rockyPanel(state, view).split('class="recipe"').slice(1).filter((r) => r.startsWith(' aria-pressed="true"')).length;
+  const begun = given({ ...start, rocky: { ...start.rocky, pack: { peat: 6 } } }, { type: 'craft', recipe: 'cord' });
+  expect([chosen(begun), chosen(run(begun, 3000))]).toEqual([1, 1]);
+  const ends = { out: run(begun, 7000), cancelled: given(run(begun, 3000), { type: 'cancel', job: begun.jobs[0]!.id }), walked: given(run(begun, 3000), { type: 'walk', hex: { q: 0, r: 1 } }) };
+  expect(Object.values(ends).map(chosen)).toEqual([0, 0, 0]);
+  // It does not begin again by itself.
+  expect(Object.values(ends).map((s) => run(s, 10_000).rocky.pack)).toEqual([{ cord: 3 }, { peat: 4, cord: 1 }, { peat: 4, cord: 1 }]);
+});
+
 describe('two Rockies', () => {
   const discoveries = ['kiln', 'mites', 'fluids', 'revival'] as const;
   const asleep: w.State = { ...start, discoveries, buildings: [kiln] };

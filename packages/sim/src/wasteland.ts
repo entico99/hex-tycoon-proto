@@ -789,7 +789,8 @@ function orderNow(state: State, asked: Order): Outcome {
       if (!isInReach(state, asked.hex)) return no(TOO_FAR);
       if (!canWalk(land, asked.hex)) return no('Rocky cannot walk there');
       // A new walk takes the place of the last one. It waits only for a building that is going up or coming down.
-      const rest = withJobs(state, state.jobs.filter((j) => j.type !== 'walk'));
+      // It also ends what Rocky makes by hand, and lets go of the recipe (Marcin, D91).
+      const rest = withJobs(state, state.jobs.filter((j) => j.type !== 'walk' && j.type !== 'craft'));
       const [now] = rest.jobs;
       const isBuilding = (now?.type === 'build' || now?.type === 'remove') && rest.rocky.workMs > 0 && equals(rest.rocky.hex, siteOf(rest, now)!);
       return addJob(rest, asked, isBuilding ? 1 : 0);

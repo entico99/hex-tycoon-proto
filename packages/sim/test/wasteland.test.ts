@@ -119,6 +119,20 @@ describe('by hand', () => {
     expect(until(tight, idle).rocky.pack).toEqual({ basalt: 65, block: 20, quartz: 20 });
   });
 
+  test('a walk ends crafting for good, and leaves other orders and the other Rocky alone (D91)', () => {
+    const begun = run(given(holding({ peat: 20 }), craft('cord'), gather('basalt'), craft('block')), 3000);
+    const sent = given(begun, { type: 'walk', hex: { q: 0, r: 1 } });
+    expect(sent.jobs.map((j) => j.type)).toEqual(['walk', 'gather']);
+    // The piece that was not finished costs nothing.
+    expect([sent.rocky.pack, sent.rocky.workMs]).toEqual([{ peat: 18, cord: 1 }, 0]);
+    expect(until(sent, idle).rocky.pack).toEqual({ peat: 18, cord: 1, basalt: 20 });
+    // A walk that is refused changes nothing.
+    expect(refusal(begun, { type: 'walk', hex: { q: 99, r: 0 } })).toContain('too far');
+
+    const two = { ...begun, other: { rocky: { ...begun.rocky, id: 2 as const }, jobs: begun.jobs } };
+    expect(given(two, { type: 'walk', hex: { q: 0, r: 1 } }).other!.jobs).toEqual(begun.jobs);
+  });
+
   test('orders count what earlier orders will bring', () => {
     expect(refusal(w.newGame(1), craft('block'))).toBe('Needs 1 Basalt in the pack');
     const planned = given(w.newGame(1), gather('basalt'), craft('block'));
