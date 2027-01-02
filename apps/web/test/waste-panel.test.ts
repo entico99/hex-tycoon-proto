@@ -4,7 +4,7 @@ import { progressOf } from '@hex/render';
 import { distance, TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
-import { buildPanel, costPanel, dragTo, goalOf, goalPanel, gripOf, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, placeInTree, researchPanel, rockyPanel, slotsOf, stepOf, stepPanel, tilePanel, toolsOf, treePanel, turnOf, waitText, type View } from '../src/waste-panel.ts';
+import { buildPanel, closesPanel, costPanel, dragTo, goalOf, goalPanel, gripOf, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, placeInTree, researchPanel, rockyPanel, slotsOf, stepOf, stepPanel, tilePanel, toolsOf, treePanel, turnOf, waitText, type View } from '../src/waste-panel.ts';
 
 const view: View = { chosen: null, picked: null, placing: null, points: [], grip: null, isPlan: false, marked: [], facing: 0, menu: null, route: null, copied: null, isRestarting: false, isTree: false };
 const start = w.newGame(1);
@@ -244,6 +244,13 @@ test('a recipe is let go when the goods run out, on a cancel and on a walk (D91)
   expect([second.jobs[0]!.done, progressOf(run(begun, 800)), progressOf(run(begun, 1600)), progressOf(second)]).toEqual([1, 0.5, 0, 0.5]);
   // It does not begin again by itself.
   expect(Object.values(ends).map((s) => run(s, 10_000).rocky.pack)).toEqual([{ cord: 3 }, { peat: 4, cord: 1 }, { peat: 4, cord: 1 }]);
+});
+
+test('the panel closes after the last order there, and stays for the work at a machine', () => {
+  const hex = find('basalt');
+  const last: w.Order[] = [{ type: 'gather', hex, good: 'basalt' }, { type: 'collect', hex }, { type: 'remove', building: 1 }, { type: 'lift', track: 1 }];
+  expect(last.map(closesPanel)).toEqual([true, true, true, true]);
+  expect([{ type: 'work' as const, building: 1, count: 1 }, { type: 'recipe' as const, building: 1, recipe: 'brick' }].map(closesPanel)).toEqual([false, false]);
 });
 
 describe('two Rockies', () => {

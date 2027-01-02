@@ -6,7 +6,7 @@ import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
 import { placePopup, roomAt, type Box, type Side } from './popup.ts';
 import { WASTE_ART } from './waste-art.ts';
-import { buildPanel, BELOW, buildProblem, costPanel, dragTo, gamePanel, goalPanel, gripOf, ground, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, researchPanel, rockyPanel, stepPanel, tilePanel, TOOL_KEYS, toolsOf, treePanel, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
+import { buildPanel, closesPanel, BELOW, buildProblem, costPanel, dragTo, gamePanel, goalPanel, gripOf, ground, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, researchPanel, rockyPanel, stepPanel, tilePanel, TOOL_KEYS, toolsOf, treePanel, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
 
 /** The new game in the wasteland (D72), at /wasteland.html, beside the old one until it can replace it. */
 
@@ -365,7 +365,7 @@ function act(asked: Act) {
       map.recenter();
       save();
       break;
-    default: run(asked);
+    default: if (run(asked) && closesPanel(asked)) view = { ...view, chosen: null };
   }
   refresh();
 }

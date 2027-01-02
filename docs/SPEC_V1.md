@@ -930,6 +930,7 @@ Marcin, 2027-01-01 (23:52), after D82: the panel has to leave the corner, into R
 - It opens beside the tile, on the side with more room, and never covers that tile while the screen has room elsewhere. It keeps clear of the build menu and Rocky's bar, and passes below the goal if it fits there (Claude).
 - It stays with its tile while the map moves or zooms. When the tile leaves the screen it waits at the edge (Claude).
 - Esc, its × and a click on open ground close it. It is closed while the menu of a right click is open, and hidden while something is placed or drawn (Claude).
+- It closes once an order is given there (Marcin, 2027-01-02, 14:31): gather, pick up, free the second Rocky, take down and take up. A refused order leaves it open. All other orders to buildings leave it open too, because several often follow each other (Claude).
 - A machine with a crew shows Crew and Production side by side where there is room, and one above the other where there is not (Claude).
 
 ### D84. The wasteland: production starts by itself

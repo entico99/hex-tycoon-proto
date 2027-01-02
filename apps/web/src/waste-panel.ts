@@ -623,6 +623,10 @@ function buildingPanel(state: w.State, building: w.Building): string {
   return `<div class="machine${def.places ? ' crewed' : ''}"><div class="head">${head}</div>${crewSection(state, building)}${productionSection(state, building)}<div class="rest">${parts.join('')}</div></div>`;
 }
 
+/** Orders after which nothing is left to do in the panel of a tile, so it closes (Marcin). Machines get several in a row, so theirs stay open. */
+const LAST_ORDERS: readonly w.Order['type'][] = ['gather', 'collect', 'revive', 'remove', 'lift', 'drain'];
+export const closesPanel = ({ type }: w.Order): boolean => LAST_ORDERS.includes(type);
+
 /** The panel of the chosen tile, beside that tile. Only one of it and the menu is open, and none while something is placed or drawn. */
 export function tilePanel(state: w.State, view: View): string {
   const html = view.chosen && !view.menu && !view.placing && !view.route ? `${aboutTile(state, view.chosen)}${heapPart(state, view.chosen)}` : '';
