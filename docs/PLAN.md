@@ -138,7 +138,12 @@ Marcin locked the design on 2027-01-01. It replaces the economy of the slice abo
 - [ ] Research for the whole base, in a tree with two branches (D85, D86), and Marcin has played it
 - [ ] Discoveries 5 and 6: steam and glass, playable without paste, tamed mites or the second Rocky (D86, D87), and Marcin has played it
 - [ ] The two optional discoveries: Deep Stockpile and Ceramic Pannier (D86, D88), and Marcin has played it
-- [ ] Discovery 7 and Spire Stage 1, on the map of 20 tiles a side
+- [ ] More space at the start: 10 tiles a side and room between finds (D89), and Marcin has played it
+- [ ] Land without an edge, a signal from the base instead of a border, and soft fog (D90), and Marcin has played it
+- [ ] Making by hand by the recipe (D91), and tracks that fork (D92), and Marcin has played it
+- [ ] Open-ended lines (D93), nothing comes back and heaps on the ground (D94), and Marcin has played it
+- [ ] The plan: ghosts that Rocky builds (D95), and Marcin has played it
+- [ ] Discovery 7, with the Chime Splitter and Spire Stage 1
 - [ ] The wasteland replaces the old game
 
 ## List 2: Parking Lot (no code)

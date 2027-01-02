@@ -19,7 +19,7 @@ test('there are source files to check', () => expect(files.length).toBeGreaterTh
 test.each(files)('%s is deterministic and imports only sim files', (file) => {
   const code = withoutComments(readFileSync(join(src, file), 'utf8'));
   expect(code).not.toMatch(FORBIDDEN);
-  for (const [, specifier] of code.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+  for (const [, specifier] of code.matchAll(/(?<!['"])\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
     expect(specifier).toMatch(/^\.\//);
   }
 });

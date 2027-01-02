@@ -1,5 +1,5 @@
 import { progressOf } from '@hex/render';
-import { distance, equals, hexKey, neighbors, TILE, wasteland as w, type Axial } from '@hex/sim';
+import { distance, equals, neighbors, TILE, wasteland as w, type Axial } from '@hex/sim';
 import { GOOD_ICONS, LINE_ICONS, WASTE_ART } from './waste-art.ts';
 
 /** Turns the state of the wasteland into the panels of its page (D72). What is allowed it asks the sim. */
@@ -15,6 +15,8 @@ export interface View {
   readonly placing: Tool | null;
   /** A track or an aqueduct that is being drawn: the building where it begins, and points that it has to pass. */
   readonly points: readonly Axial[];
+  /** The loose end from which a finished line goes on (D93). `points` begin with its own tiles then, from the other end. */
+  readonly grip: w.Grip | null;
   /** The way a long building will point. */
   readonly facing: number;
   /** The tile whose menu is open. */
@@ -23,19 +25,29 @@ export interface View {
   readonly route: { readonly line: number; readonly ways: readonly w.Way[]; readonly bent: w.Way | null } | null;
   /** What the player copied of a machine, to paste into others of its kind (D79). */
   readonly copied: { readonly kind: w.BuildingKind; readonly recipe: string } | null;
+  /** Whether tools only plan, and what was picked of the plan (D95). */
+  readonly isPlan: boolean;
+  readonly marked: readonly number[];
   readonly isRestarting: boolean;
   /** Whether the tree of discoveries is open (D85). */
   readonly isTree: boolean;
 }
 
 /** What a button does: an order to Rocky, or something on the page only. */
-export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'close' | 'ask-restart' | 'restart' | 'tree' }
+export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'close' | 'ask-restart' | 'restart' | 'tree' | 'plan-mode' }
+  | { readonly type: 'mark'; readonly ghosts: readonly number[] }
   /** Turns what is being placed, by sixths of a full turn to the right. */
   | { readonly type: 'turn-ghost'; readonly by: number }
   | { readonly type: 'copy' | 'paste'; readonly building: number }
   /** Begins to change the way of a line, takes back the last pin or bend, agrees with the new way, or leaves it. */
   | { readonly type: 'route'; readonly line: number }
-  | { readonly type: 'take-back' | 'agree' | 'leave' };
+  | { readonly type: 'take-back' | 'agree' | 'leave' }
+  /** Goes on from the loose end on a tile, or ends the line that is drawn on bare ground. */
+  | { readonly type: 'continue'; readonly hex: Axial }
+  | { readonly type: 'finish' };
+
+/** What tools work on: the base as it is, or as it would be with the whole plan built. */
+export const ground = (state: w.State, { isPlan }: View): w.State => (isPlan ? w.plannedWorld(state) : state);
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (good: w.GoodId) => `<img class="icon" src="${GOOD_ICONS[good]}" alt="" />`;
@@ -47,6 +59,15 @@ const button = (act: Act, label: string, { refusal, isOn, title, css }: { refusa
 const ask = (state: w.State, order: w.Order, label: string) => {
   const outcome = w.order(state, order);
   return button(order, label, { refusal: outcome.ok ? undefined : outcome.reason });
+};
+
+/** Why some orders are refused, to stand under their buttons (Marcin). */
+const reasons = (state: w.State, orders: readonly w.Order[]): string => {
+  const all = orders.flatMap((order) => {
+    const outcome = w.order(state, order);
+    return outcome.ok ? [] : [outcome.reason];
+  });
+  return [...new Set(all)].map((text) => `<p class="reason">${text}</p>`).join('');
 };
 
 const chips = (needs: w.Goods, has?: w.Goods) => w.goodsIn(needs).map(([id, n]) => {
@@ -278,7 +299,7 @@ export function jobText(state: w.State, job: w.Job): string {
   switch (job.type) {
     case 'walk': return 'Walk';
     case 'gather': return `Gather ${w.goodDef(job.good).label}, ${job.done} of ${job.count}`;
-    case 'craft': return `Make ${w.goodDef(w.goodsIn(w.recipeDef(job.recipe)!.gives)[0]![0]).label}, ${job.done} of ${job.count}`;
+    case 'craft': return `Make ${w.goodDef(w.goodsIn(w.recipeDef(job.recipe)!.gives)[0]![0]).label}, ${job.done} made`;
     case 'build': return `Build the ${w.buildingDef(job.kind).label}`;
     case 'fill': return `Bring ${w.inWords(job.goods)} to the ${at(job.building)}`;
     case 'work': {
@@ -291,8 +312,13 @@ export function jobText(state: w.State, job: w.Job): string {
     case 'deliver': return `Bring goods for ${w.discoveryDef(job.discovery).label}`;
     case 'stow': return `Put ${w.goodDef(job.good).label} into the ${at(job.building)}`;
     case 'take': return `Take ${w.goodDef(job.good).label} from the ${at(job.building)}`;
+    case 'realize': {
+      const left = state.plan.filter((g) => job.ghosts.includes(g.id)).length;
+      return `Build the plan, ${left} ${left === 1 ? 'part' : 'parts'} left`;
+    }
+    case 'collect': return 'Pick up what lies on the ground';
     case 'remove': return `Take down the ${at(job.building)}`;
-    case 'track': return `Lay track, ${job.done} of ${job.hexes.length}`;
+    case 'track': return job.hexes.length === 0 ? 'Join the track to a building' : `Lay ${job.isBranch ? 'a branch' : 'track'}, ${job.done} of ${job.hexes.length}`;
     case 'reroute': return `Change the route of the ${w.LINES[kindOfLine(state, job.line)].name}`;
     case 'aqueduct':
     case 'conduit': return `Lay ${w.LINES[job.type].name}, ${job.done} of ${job.hexes.length}`;
@@ -323,7 +349,13 @@ export function rockyPanel(state: w.State, { picked }: View): string {
   });
   const byHand = w.RECIPES.filter((r) => r.madeIn === 'hand' && (r.id !== 'silk-cord' || state.discoveries.includes('mites'))).map((recipe) => {
     const [good] = w.goodsIn(recipe.gives)[0]!;
-    return `<div class="row">${icon(good)}<span class="grow">${w.goodDef(good).label}<small>${w.inWords(recipe.needs)}, ${recipe.ms / 1000} s</small></span>${[1, 5, 10].map((count) => ask(state, { type: 'craft', recipe: recipe.id, count }, String(count))).join('')}</div>`;
+    const label = `${icon(good)}<span>${w.goodDef(good).label}<small>${w.inWords(recipe.needs)}, ${recipe.ms / 1000} s</small></span>`;
+    // It is chosen until all goods in the pack are used up (Marcin, D91). A second click ends it.
+    const job = state.jobs.findLast((j) => j.type === 'craft' && j.recipe === recipe.id);
+    if (job) return button({ type: 'cancel', job: job.id }, label, { css: 'recipe', isOn: true, title: 'Stop' });
+    const order: w.Order = { type: 'craft', recipe: recipe.id };
+    const outcome = w.order(state, order);
+    return button(order, label, { css: 'recipe', isOn: false, refusal: outcome.ok ? undefined : outcome.reason, title: 'Makes all that the goods in the pack are enough for' });
   });
   const jobs = state.jobs.map((job, i) =>
     `<div class="row"><span class="grow">${jobText(state, job)}</span>${button({ type: 'cancel', job: job.id }, '×', { title: 'Cancel' })}</div>${i === 0 ? bar(progressOf(state) ?? 0) : ''}`);
@@ -353,12 +385,26 @@ function statusText(state: w.State, building: w.Building): string {
   return status === 'working' ? 'Working' : status === 'full' ? `Full of ${madeBy(building)}${building.kind === 'wheel' ? '' : ': take some out'}` : `Stopped: it needs ${named(w.missingIn(building))}`;
 }
 
-/** Why the mites of a track wait with nothing to do, or nothing if they walk. */
+/** Why the mites of a track and its branches wait with nothing to do, or nothing if they walk. */
 export function waitText(state: w.State, track: w.Track): string | undefined {
+  const all = w.teamAt(state, track);
+  // Loose ends are no fault, and the panel names them already.
+  const team = all.filter((t) => t.to.building !== w.NOWHERE);
+  if (team.length === 0 || all[0]!.from.building === w.NOWHERE) return undefined;
+  if (all.length === 1) return waitOn(state, track, track.back, track.hexes.length * TILE);
+  const lengths = team.map((t) => w.fullWay(state.tracks, t)!.hexes.length * TILE);
+  // All of them wait at the start, whichever way they came back.
+  const waiting = all.flatMap((t) => t.back.filter((m) => m.at >= w.fullWay(state.tracks, t)!.hexes.length * TILE));
+  const stuck = team.findIndex((t, i) => t.out[0]?.good && t.out[0].at >= lengths[i]! && t.to.waitMs === 0);
+  if (stuck >= 0) return waitOn(state, { ...team[stuck]!, from: all[0]!.from }, [], lengths[stuck]!);
+  // While one end still takes something they go on.
+  const texts = waiting.length === 0 ? [] : team.map((t, i) => waitOn(state, { ...t, from: all[0]!.from }, [{ ...waiting[0]!, at: lengths[i]! }], lengths[i]!));
+  return texts.includes(undefined) ? undefined : texts[0];
+}
+function waitOn(state: w.State, track: w.Track, back: readonly w.TrackMite[], end: number): string | undefined {
   const [from, to] = [track.from, track.to].map((end) => state.buildings.find((b) => b.id === end.building)!) as [w.Building, w.Building];
   const [source, goal] = [w.buildingDef(from.kind).label, w.buildingDef(to.kind).label];
-  const end = track.hexes.length * TILE;
-  const [full, empty] = [track.out[0], track.back[0]];
+  const [full, empty] = [track.out[0], back[0]];
   const isStuck = full?.good && full.at >= end && track.to.waitMs === 0;
   if (!isStuck && !(empty && empty.at >= end && track.from.waitMs === 0)) return undefined;
   const ready = w.goodsIn(w.readyIn(from)).map(([id]) => id);
@@ -383,32 +429,61 @@ const lengthOf = (way: w.Way): string => {
 };
 
 /** A track, its mites and what they eat. */
-function trackPanel(state: w.State, track: w.Track): string {
-  const { id } = track;
+function trackPanel(state: w.State, clicked: w.Track): string {
+  const { id } = clicked;
+  const team = w.teamAt(state, clicked);
+  const track = w.wholeTrack(state, clicked);
   const speed = w.percentOf(track);
   const food = (held: number, good: w.FoodId, label: string, about: string) =>
     `<div class="row">${icon(good)}<span class="grow">${held} ${label}<small>${about}</small></span>${ask(state, { type: 'feed', track: id, good, amount: 5 }, '+5')}</div>`;
   const count = w.mitesOn(track);
-  const perMinute = Math.round(w.flowOf(track));
-  const [from, to] = [track.from, track.to].map((end) => state.buildings.find((b) => b.id === end.building)!);
-  const [source, goal] = [w.buildingDef(from!.kind).label, w.buildingDef(to!.kind).label];
+  const perMinute = Math.round(w.teamFlow(state, clicked));
+  const [source, goal] = [nameAt(state, track.from.building), nameAt(state, clicked.to.building)];
   const waits = waitText(state, track);
-  // Long buildings have one end for each way.
-  const canTurn = from!.facing === undefined && to!.facing === undefined && w.cargoBetween(state, to!.hex, from!.hex).length > 0;
-  return `<h2>Stone Track</h2><p class="quiet">Mites load at the <b>${source}</b> and unload at the <b>${goal}</b>, the way of the arrows.</p>
-<div class="row"><span class="grow">${lengthOf(track)}</span>${canTurn ? ask(state, { type: 'reverse', track: id }, 'Reverse') : ''}</div>
+  const canTurn = team.length === 1 && w.order(state, { type: 'reverse', track: id }).ok;
+  const begins = track.from.building === w.NOWHERE ? 'Nothing loads here yet' : `Mites load at the <b>${source}</b>`;
+  const isLoose = track.from.building === w.NOWHERE || clicked.to.building === w.NOWHERE;
+  const ends = team.map((t) => `<div class="row"><span class="grow">${nameAt(state, t.to.building)}<small>${t.hexes.length === 0 ? 'Right at the fork' : lengthOf(t)}${t.trunk ? '' : ', from the start'}</small></span>${button({ type: 'choose', hex: state.buildings.find((b) => b.id === t.to.building)?.hex ?? t.hexes.at(-1)! }, 'Show')}${ask(state, { type: 'lift', track: t.id }, 'Take up')}</div>`);
+  return `<h2>Stone Track</h2>${team.length > 1 ? `<p class="quiet">${begins}. They go in turns to the ends that need something.</p>${ends.join('')}` : isLoose ? '' : `<p class="quiet">${begins} and unload at the <b>${goal}</b>, the way of the arrows. Another track can begin at any tile of it.</p>`}${loosePart(state, clicked)}
+<div class="row"${team.length > 1 ? ' hidden' : ''}><span class="grow">${lengthOf(clicked)}</span>${canTurn ? ask(state, { type: 'reverse', track: id }, 'Reverse') : ''}</div>
 <div class="row">${icon('worker')}<span class="grow">${count} Worker ${count === 1 ? 'Mite' : 'Mites'}<small>${count > 0 ? `carry up to ${perMinute} a minute` : 'Rocky brings them from the Loom'}</small></span>${ask(state, { type: 'recall', track: id, amount: 1 }, '−1')}${ask(state, { type: 'assign', track: id, amount: 1 }, '+1')}${ask(state, { type: 'assign', track: id, amount: 5 }, '+5')}</div>
 ${isFound(state, 'pannier') || w.panniersOn(track) > 0 ? `<div class="row">${icon('pannier')}<span class="grow">${w.panniersOn(track)} of ${count} with a pannier<small>They carry 5 instead of 2</small></span>${ask(state, { type: 'equip', track: id, amount: 1 }, '+1')}${ask(state, { type: 'equip', track: id, amount: 5 }, '+5')}</div>` : ''}${food(track.food, 'peat', 'Peat', 'Half speed')}${state.discoveries.includes('fluids') || track.paste > 0 ? food(track.paste, 'paste', 'Nutrient Paste', 'Full speed') : ''}<p class="quiet">${speed === 100 ? 'They eat paste and walk at full speed.' : speed === w.PEAT_PERCENT ? 'They eat Peat and walk at half speed.' : 'They are hungry and walk at a quarter of full speed.'}</p>
 ${waits ? `<p><b>${waits}</b></p>` : ''}
-<div class="row">${button({ type: 'route', line: id }, 'Change route')}${ask(state, { type: 'lift', track: id }, 'Take up')}<span class="quiet">Blocks, bricks and mites come back</span></div>`;
+<div class="row">${button({ type: 'route', line: id }, 'Change route')}${team.length > 1 ? '' : ask(state, { type: 'lift', track: id }, 'Take up')}<span class="quiet">${team.length > 1 ? 'Of the part that you clicked' : 'Its price is lost. Its mites and their food stay on the ground'}</span></div>`;
 }
 
-const nameAt = (state: w.State, id: number) => w.buildingDef(state.buildings.find((b) => b.id === id)!.kind).label;
+/** The name of the building at an end of a line, which may be a loose one. */
+const nameAt = (state: w.State, id: number) => {
+  const building = state.buildings.find((b) => b.id === id);
+  return building ? w.buildingDef(building.kind).label : 'Not connected';
+};
+/** What can be done with the loose ends of a line. It is the normal state of one that is being planned, so it is said quietly. */
+function loosePart(state: w.State, line: w.Track | w.Aqueduct): string {
+  const ends = w.looseEndsOf(line);
+  if (ends.length === 0) return '';
+  const [from, to] = w.buildingsOf(line);
+  const joined = [from && `begins at the <b>${nameAt(state, from)}</b>`, to && `ends at the <b>${nameAt(state, to)}</b>`].filter(Boolean);
+  return `<p class="quiet">${joined.length > 0 ? `It ${joined.join()}. The other end is not connected: drag it to a building, or go on from it.` : 'Not connected: drag an end to a building, or go on from it.'}</p><div class="row">${ends.map(({ hex, atStart }) => button({ type: 'continue', hex }, ends.length === 1 ? 'Continue' : atStart ? 'Continue its start' : 'Continue its end')).join('')}</div>`;
+}
+/** What lies on the ground on a tile (D94). */
+function heapPart(state: w.State, hex: Axial): string {
+  const heap = w.heapAt(state, hex);
+  if (!heap) return '';
+  const order: w.Order = { type: 'collect', hex };
+  return `<h2>On the ground</h2><div class="row">${chips(heap.goods)}</div><div class="row">${ask(state, order, 'Pick up')}<span class="quiet">As much as fits into the pack</span></div>${reasons(state, [order])}<p class="quiet">It keeps. Nothing can be built here until it is gone.</p>`;
+}
+/** A line to go on with from a loose end: what is drawn then. */
+export function gripOf(state: w.State, grip: w.Grip): Pick<View, 'placing' | 'points' | 'grip'> {
+  const { hexes } = [...state.tracks, ...state.aqueducts].find((l) => l.id === grip.line)!;
+  return { placing: kindOfLine(state, grip.line), points: grip.atStart ? [...hexes].reverse() : hexes, grip };
+}
 
 function aqueductPanel(state: w.State, aqueduct: w.Aqueduct): string {
   const { id, from, to } = aqueduct;
-  return `<h2>${w.LINES[aqueduct.kind ?? 'aqueduct'].label}</h2><p class="quiet">${aqueduct.kind ? 'Steam' : 'Brine'} flows from the <b>${nameAt(state, from)}</b> to the <b>${nameAt(state, to)}</b>, ${lengthOf(aqueduct)}.</p>
-<div class="row">${button({ type: 'route', line: id }, 'Change route')}${ask(state, { type: 'drain', aqueduct: id }, 'Take up')}<span class="quiet">Bricks come back</span></div>`;
+  const { label } = w.LINES[aqueduct.kind ?? 'aqueduct'];
+  const isLoose = w.looseEndsOf(aqueduct).length > 0;
+  return `<h2>${label}</h2><p class="quiet">${isLoose ? '' : `${aqueduct.kind ? 'Steam' : 'Brine'} flows from the <b>${nameAt(state, from)}</b> to the <b>${nameAt(state, to)}</b>, `}${lengthOf(aqueduct)}.</p>${loosePart(state, aqueduct)}
+<div class="row">${button({ type: 'route', line: id }, 'Change route')}${ask(state, { type: 'drain', aqueduct: id }, 'Take up')}<span class="quiet">Its price is lost</span></div>`;
 }
 
 /** What a machine can make now. */
@@ -532,20 +607,29 @@ function buildingPanel(state: w.State, building: w.Building): string {
   const tracks = w.tracksOf(state, building.id);
   if (tracks.length > 0) parts.push('<h2>Tracks</h2>', ...tracks.map((track) => {
     const isSource = track.from.building === building.id;
-    const other = state.buildings.find((b) => b.id === (isSource ? track.to : track.from).building)!;
-    const count = w.mitesOn(track);
-    return `<div class="row"><span class="grow">${isSource ? 'To' : 'From'} the ${w.buildingDef(other.kind).label}<small>${count} ${count === 1 ? 'mite' : 'mites'}</small></span>${button({ type: 'choose', hex: track.hexes[0]! }, 'Show')}</div>`;
+    const other = (isSource ? track.to : track.from).building;
+    const count = w.mitesOn(w.wholeTrack(state, track));
+    return `<div class="row"><span class="grow">${other === w.NOWHERE ? 'Not connected at the other end' : `${isSource ? 'To' : 'From'} the ${nameAt(state, other)}`}<small>${count} ${count === 1 ? 'mite' : 'mites'}</small></span>${button({ type: 'choose', hex: track.hexes[0] ?? track.trunk!.hex }, 'Show')}</div>`;
   }));
-  if (building.facing !== undefined) parts.push(`<h2>Direction</h2><p class="quiet">Goods pass the way of its arrows. A Stockpile that touches an end needs no track.</p><div class="row">${ask(state, turnOf(state, building, true), '↺')}${ask(state, turnOf(state, building), '↻ R')}${ask(state, { type: 'turn', building: building.id }, 'Swap ends')}</div>`);
-  parts.push(`<div class="row">${ask(state, { type: 'remove', building: building.id }, 'Take down')}<span class="quiet">${building.stock.brine ? 'All but the brine comes back' : building.stock.steam ? 'All but the steam comes back' : 'All goods come back'}</span></div>`);
+  if (building.facing !== undefined) {
+    const turns = [turnOf(state, building, true), turnOf(state, building), { type: 'turn', building: building.id }] as const;
+    parts.push(`<h2>Direction</h2><p class="quiet">Goods pass the way of its arrows. A Stockpile that touches an end needs no track.</p><div class="row">${['↺', '↻ R', 'Swap ends'].map((label, i) => ask(state, turns[i]!, label)).join('')}</div>${reasons(state, turns)}`);
+  }
+  const remove: w.Order = { type: 'remove', building: building.id };
+  const isFluid = building.stock.brine || building.stock.steam;
+  parts.push(`<div class="row">${ask(state, remove, 'Take down')}<span class="quiet">The building is lost. What is inside drops on the ground${isFluid ? `, but not the ${building.stock.brine ? 'brine' : 'steam'}` : ''}</span></div>${reasons(state, [remove])}`);
   if (!isMachine) return `${head}${parts.join('')}`;
   // With room for it, the page puts Production beside the others.
   return `<div class="machine${def.places ? ' crewed' : ''}"><div class="head">${head}</div>${crewSection(state, building)}${productionSection(state, building)}<div class="rest">${parts.join('')}</div></div>`;
 }
 
+/** Orders after which nothing is left to do in the panel of a tile, so it closes (Marcin). Machines get several in a row, so theirs stay open. */
+const LAST_ORDERS: readonly w.Order['type'][] = ['gather', 'collect', 'revive', 'remove', 'lift', 'drain'];
+export const closesPanel = ({ type }: w.Order): boolean => LAST_ORDERS.includes(type);
+
 /** The panel of the chosen tile, beside that tile. Only one of it and the menu is open, and none while something is placed or drawn. */
 export function tilePanel(state: w.State, view: View): string {
-  const html = view.chosen && !view.menu && !view.placing && !view.route ? aboutTile(state, view.chosen) : '';
+  const html = view.chosen && !view.menu && !view.placing && !view.route ? `${aboutTile(state, view.chosen)}${heapPart(state, view.chosen)}` : '';
   return html && `${button({ type: 'close' }, '×', { title: 'Close (Esc)', css: 'close' })}${html}`;
 }
 
@@ -560,9 +644,9 @@ function aboutTile(state: w.State, chosen: Axial): string {
   if (state.shell && equals(state.shell, chosen)) {
     return `<h2>A Rocky in its shell</h2><p class="quiet">It has slept here for ages. Revival Solvent from a Fungal Vat would soften the crust.</p>${state.discoveries.includes('revival') ? `<div class="row"><span class="grow">${chips({ solvent: 1 }, w.owned(state))}</span>${ask(state, { type: 'revive' }, 'Free it')}</div>` : `<p>Needs the discovery ${w.discoveryDef('revival').label}.</p>`}`;
   }
+  if (!w.isSeen(state, chosen)) return '';
   const land = w.landOf(state.seed);
-  const kind = land.findAt.get(hexKey(chosen));
-  if (!kind && !w.isOnLand(chosen)) return '';
+  const kind = land.findAt(chosen);
   const site = w.allJobs(state).find((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, chosen)));
   const gives = w.gatherable(land, chosen);
   const below = w.tunnelAt(state, chosen);
@@ -570,13 +654,17 @@ function aboutTile(state: w.State, chosen: Axial): string {
     : kind ? [w.FINDS[kind].label, w.FINDS[kind].about]
     : gives.length > 0 ? ['Shore of the brine pool', 'Soft clay lies here. It never runs out. You can also build on it.']
     : ['Bare ground', 'Room for a building.'];
-  return `<h2>${title}</h2><p class="quiet">${about}</p>${below ? `<div class="row"><span class="grow">${w.LINES[kindOfLine(state, below.id)].label} runs below</span>${button({ type: 'choose', hex: below.hexes[0]! }, 'Show')}</div>` : ''}${site ? '' : gives.map((good) => `<div class="row">${icon(good)}<span class="grow">${w.goodDef(good).label}</span>${ask(state, { type: 'gather', hex: chosen, good }, `Gather ${w.GATHER_COUNT}`)}</div>`).join('')}`;
+  if (!site && !kind && gives.length === 0 && w.heapAt(state, chosen)) return ''; // what lies there is said below
+  const signal = w.hasSignal(state, chosen) ? '' : `<p>${w.isInReach(state, chosen) ? 'No signal here. Rocky walks slowly, and nothing can be built.' : 'Too far from the signal of your base for Rocky. Every building and track carries it further.'}</p>`;
+  return `<h2>${title}</h2><p class="quiet">${about}</p>${signal}${below ? `<div class="row"><span class="grow">${w.LINES[kindOfLine(state, below.id)].label} runs below</span>${button({ type: 'choose', hex: below.hexes[0]! }, 'Show')}</div>` : ''}${site ? '' : gives.map((good) => `<div class="row">${icon(good)}<span class="grow">${w.goodDef(good).label}</span>${ask(state, { type: 'gather', hex: chosen, good }, `Gather ${w.GATHER_COUNT}`)}</div>`).join('')}`;
 }
 
 /** Whether a click on a tile sends Rocky there: on open ground, with nothing to look at. */
 export const isOpenGround = (state: w.State, hex: Axial): boolean => {
+  // In the dark the order itself says that it is too far.
+  if (!w.isSeen(state, hex)) return true;
   const land = w.landOf(state.seed);
-  return w.canWalk(land, hex) && !land.findAt.has(hexKey(hex)) && w.gatherable(land, hex).length === 0 && !w.buildingAt(state, hex) && !w.trackAt(state, hex) && !w.aqueductAt(state, hex)
+  return w.canWalk(land, hex) && !land.findAt(hex) && w.gatherable(land, hex).length === 0 && !w.buildingAt(state, hex) && !w.trackAt(state, hex) && !w.aqueductAt(state, hex) && !w.heapAt(state, hex)
     && !(state.shell && equals(state.shell, hex)) && !w.allJobs(state).some((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, hex)));
 };
 
@@ -589,8 +677,13 @@ export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
   };
   const good = (id: w.GoodId, verb: string) => `${icon(id)}<span>${verb} ${w.goodDef(id).label}</span>`;
   const plain = (label: string) => `<span>${label}</span>`;
+  const ghost = w.ghostAt(state, hex);
+  if (ghost) {
+    return `<h2>Planned: ${nameOfGhost(ghost)}</h2>${item({ type: 'realize', ghosts: [ghost.id] }, plain('Build it'), chips(w.planPrice(state, [ghost.id])))}${item({ type: 'unplan', ghosts: [ghost.id] }, plain('Delete the plan'))}${w.isInReach(state, hex) ? item({ type: 'walk', hex }, plain('Walk here')) : ''}`;
+  }
   const building = w.buildingAt(state, hex);
   const track = building ? undefined : w.trackAt(state, hex);
+  const whole = track && w.wholeTrack(state, track);
   const aqueduct = building ? undefined : w.aqueductAt(state, hex);
   const land = w.landOf(state.seed);
   const hasMites = state.discoveries.includes('mites');
@@ -626,11 +719,11 @@ export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
       if (now) items.push(item({ type: 'deliver' }, plain('Bring goods'), chips(w.unpaid(state, now))));
       items.push(button({ type: 'tree' }, `${plain('Research')}<span>T</span>`, { css: 'item' }));
     }
-  } else if (track) {
+  } else if (track && whole) {
     title = 'Stone Track';
-    items.push(item({ type: 'assign', track: track.id, amount: 1 }, good('worker', 'Add'), String(w.mitesOn(track))));
-    if (w.mitesOn(track) > 0) items.push(...(hasPaste ? ['paste', 'peat'] as const : ['peat'] as const).map((food) => item({ type: 'feed', track: track.id, good: food, amount: 5 }, good(food, 'Feed 5'))));
-    if (isFound(state, 'pannier') && w.panniersOn(track) < w.mitesOn(track)) items.push(item({ type: 'equip', track: track.id, amount: 1 }, good('pannier', 'Add'), `${w.panniersOn(track)} / ${w.mitesOn(track)}`));
+    items.push(item({ type: 'assign', track: track.id, amount: 1 }, good('worker', 'Add'), String(w.mitesOn(whole))));
+    if (w.mitesOn(whole) > 0) items.push(...(hasPaste ? ['paste', 'peat'] as const : ['peat'] as const).map((food) => item({ type: 'feed', track: track.id, good: food, amount: 5 }, good(food, 'Feed 5'))));
+    if (isFound(state, 'pannier') && w.panniersOn(whole) < w.mitesOn(whole)) items.push(item({ type: 'equip', track: track.id, amount: 1 }, good('pannier', 'Add'), `${w.panniersOn(whole)} / ${w.mitesOn(whole)}`));
     const turn: w.Order = { type: 'reverse', track: track.id };
     if (w.order(state, turn).ok) items.push(item(turn, plain('Reverse')));
     items.push(button({ type: 'route', line: track.id }, plain('Change route'), { css: 'item' }));
@@ -639,7 +732,8 @@ export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
     items.push(button({ type: 'route', line: aqueduct.id }, plain('Change route'), { css: 'item' }));
     items.push(item({ type: 'drain', aqueduct: aqueduct.id }, plain('Take up')));
   } else {
-    const kind = land.findAt.get(hexKey(hex));
+    if (!w.isSeen(state, hex)) return '';
+    const kind = land.findAt(hex);
     const gives = w.gatherable(land, hex);
     const isShell = state.shell && equals(state.shell, hex);
     if (isShell) items.push(item({ type: 'revive' }, plain('Free this Rocky'), chips({ solvent: 1 })));
@@ -647,6 +741,12 @@ export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
     items.push(...gives.map((g) => item({ type: 'gather', hex, good: g }, good(g, 'Gather'), String(w.GATHER_COUNT))));
   }
   if (state.other && equals(state.other.rocky.hex, hex)) items.unshift(item({ type: 'switch' }, plain(`Order Rocky ${state.other.rocky.id}`), 'Q'));
+  if (w.heapAt(state, hex)) {
+    if (!title) title = 'On the ground';
+    items.unshift(item({ type: 'collect', hex }, plain('Pick up'), chips(w.heapAt(state, hex)!.goods)));
+  }
+  const grip = w.looseEndAt(state, hex);
+  if (grip) items.unshift(button({ type: 'continue', hex }, plain('Continue'), { css: 'item' }));
   // A Rocky that stands there without orders helps.
   const isSite = state.other?.jobs.some((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, hex)));
   if (w.canWalk(land, hex)) items.push(item({ type: 'walk', hex }, plain(isSite ? 'Help to build' : 'Walk here')));
@@ -658,12 +758,16 @@ export function buildProblem(state: w.State, tool: Tool): string | undefined {
   if (isLine(tool)) {
     const { after } = w.LINES[tool];
     if (!state.discoveries.includes(after)) return `Needs the discovery ${w.discoveryDef(after).label}`;
-    if (w.LAND.filter((hex) => w.isLineEnd(state, hex, tool)).length < 2) return tool === 'track' ? 'Needs two buildings to go between' : tool === 'aqueduct' ? 'Needs a Brine Scoop-Wheel and a Fungal Vat' : 'Needs a Geo-Rift Cap and a machine that burns Peat';
     const missing = w.lacks(w.forecast(state), w.lineCost(tool, 1));
     return w.goodsIn(missing).length > 0 ? `Needs ${w.inWords(missing)} more` : undefined;
   }
   const facings = w.buildingDef(tool).isLong ? [0, 1, 2, 3, 4, 5] : [0];
-  const free = w.LAND.flatMap((hex) => facings.map((facing) => ({ hex, facing }))).find(({ hex, facing }) => !w.siteProblem(state, hex, tool, facing));
+  const { seen, clear } = w.signalOf(state);
+  const findFree = () => {
+    for (let i = 0; i < clear; i++) for (const facing of facings) if (!w.siteProblem(state, seen[i]!, tool, facing)) return { hex: seen[i]!, facing };
+    return undefined;
+  };
+  const free = findFree();
   const outcome = free && w.order(state, { type: 'build', kind: tool, ...free });
   return !outcome ? 'There is no place left for it' : outcome.ok ? undefined : outcome.reason;
 }
@@ -683,26 +787,26 @@ export const TOOL_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-',
 const partsOf = (line: w.LineKind): readonly (readonly [w.Goods, string])[] => [[w.plus(w.lineCost(line, 1), w.lineCost(line, 0), -1), 'a tile'], ...(line === 'track' ? [[w.lineCost(line, 0), 'both ends'] as const] : [])];
 
 /** What is said and asked while a line is drawn, or gets another way. */
-function linePanel(state: w.State, { placing, points, route }: View): string {
+function linePanel(state: w.State, { placing, points, route, grip }: View): string {
   if (route) {
     const way = route.ways.at(-1)!;
     const outcome = w.order(state, { type: 'reroute', line: route.line, ...way });
-    const { pays, back } = w.rerouteCost(state, route.line, way);
-    const price = [w.goodsIn(pays).length > 0 ? `costs ${chips(pays)}` : '', w.goodsIn(back).length > 0 ? `gives back ${chips(back)}` : ''].filter(Boolean).join(', ');
+    const pays = w.rerouteCost(state, route.line, way);
+    const price = w.goodsIn(pays).length > 0 ? `costs ${chips(pays)}` : '';
     return `<div class="row"><b>Drag any tile of it to where it should go.</b>${price ? `<span>It ${price}</span>` : ''}${button({ type: 'agree' }, 'Lay it (Enter)', { refusal: outcome.ok ? undefined : outcome.reason })}${route.ways.length > 1 ? button({ type: 'take-back' }, 'Undo (Backspace)') : ''}${button({ type: 'leave' }, 'Leave (Esc)')}</div>`;
   }
   if (!placing || !isLine(placing)) return '';
-  const hint = points.length === 0 ? `Click the building where ${placing === 'track' ? 'mites load' : placing === 'aqueduct' ? 'brine comes from' : 'steam comes from'}, or hold the button there and drag.` : 'Click open ground to pin the route there, or drag from its last point tile by tile. Click a building to end it.';
-  return `<div class="row"><b>${hint}</b>${points.length > 0 ? button({ type: 'take-back' }, 'Undo (Backspace)') : ''}</div>`;
+  const hint = points.length === 0 ? `Click the building where ${placing === 'track' ? 'mites load, or a tile of a track to branch off,' : placing === 'aqueduct' ? 'brine comes from' : 'steam comes from'}, or hold the button there and drag. It can begin and end on open ground too.` : `${grip ? 'It goes on from here. ' : ''}Click open ground to pin the route there, or drag from its last point tile by tile. A click or a drag on something in the way takes it underground. Click a building to end it, or double-click open ground to end it there.`;
+  return `<div class="row"><b>${hint}</b>${points.length > 1 || (grip && points.length > 0) ? button({ type: 'finish' }, 'End here (Enter)') : ''}${points.length > 0 ? button({ type: 'take-back' }, 'Undo (Backspace)') : ''}</div>`;
 }
 
 /** What stands at the mouse while a line is drawn: what each part of it costs, and what is missing. `drawn` is how it goes to the mouse. */
 export function costPanel(state: w.State, view: View, hover: Axial | null, drawn?: ReturnType<typeof wayTo>): string {
   const row = (text: string, goods: w.Goods) => `<div class="row"><span class="grow">${text}</span>${chips(goods)}</div>`;
-  const parts = (line: w.LineKind, way: w.Way, more: number) => {
+  const parts = (line: w.LineKind, way: w.Way, more: number, isBranch = false) => {
     const [tiles, tunnels] = [way.hexes.length - way.under.length + more, w.tunnelsOf(way)];
-    const ends = w.lineCost(line, 0);
-    return [row(`${tiles} ${tiles === 1 ? 'tile' : 'tiles'}`, w.plus(w.lineCost(line, tiles), ends, -1)), ...(w.goodsIn(ends).length > 0 ? [row('Both ends', ends)] : []),
+    const ends = w.lineCost(line, 0, 0, isBranch ? 1 : 2);
+    return [row(`${tiles} ${tiles === 1 ? 'tile' : 'tiles'}`, w.plus(w.lineCost(line, tiles), ends, -1)), ...(w.goodsIn(ends).length > 0 ? [row(isBranch ? 'Its end' : 'Both ends', ends)] : []),
       ...(tunnels > 0 ? [row(tunnels === 1 ? 'Underpass' : `${tunnels} underpasses`, w.plus({}, w.TUNNEL_COST, tunnels))] : [])].join('');
   };
   const red = (text: string) => `<p class="bad">${text}</p>`;
@@ -714,20 +818,24 @@ export function costPanel(state: w.State, view: View, hover: Axial | null, drawn
     const { line, ways, bent } = view.route;
     const way = bent ?? ways.at(-1)!;
     if (!bent && ways.length === 1) return '';
-    const { pays, back } = w.rerouteCost(state, line, way);
-    return `${parts(kindOfLine(state, line), way, 0)}${w.goodsIn(pays).length > 0 ? row('You pay', pays) : ''}${w.goodsIn(back).length > 0 ? row('Comes back', back) : ''}${lacking(pays)}`;
+    const [pays, lost] = [w.rerouteCost(state, line, way), w.lostTiles(state, line, way)];
+    return `${parts(kindOfLine(state, line), way, 0, !!state.tracks.find((t) => t.id === line)?.trunk)}${w.goodsIn(pays).length > 0 ? row('You pay', pays) : ''}${lost > 0 ? lostText(lost) : ''}${lacking(pays)}`;
   }
   const { placing, points } = view;
   if (!placing || !isLine(placing) || !hover || !drawn || equals(points[0]!, hover)) return '';
   const way = drawn;
-  if (way.hexes.length === 0) return way.problem ? red(way.problem) : '';
-  // Until it has reached a building, the tile under the mouse counts too.
-  const isEnd = w.isLineEnd(state, hover, placing);
-  if (!isEnd && !equals(way.to, hover)) return red(way.problem!);
-  const price = w.lineCost(placing, way.hexes.length - way.under.length + (isEnd ? 0 : 1), w.tunnelsOf(way));
-  const short = lacking(price);
-  return `${parts(placing, way, isEnd ? 0 : 1)}${short || (way.problem ? red(way.problem) : '')}`;
+  if (!way.isWhole) return red(way.problem!);
+  if (view.grip) {
+    const { line } = view.grip;
+    const [pays, lost] = [w.rerouteCost(state, line, way), w.lostTiles(state, line, way)];
+    return `${row(lengthOf(way), {})}${w.goodsIn(pays).length > 0 ? row('You pay', pays) : ''}${lost > 0 ? lostText(lost) : ''}${lacking(pays) || (way.problem ? red(way.problem) : '')}`;
+  }
+  const isBranch = placing === 'track' && !w.buildingAt(state, points[0]!) && !!w.trackAt(state, points[0]!);
+  if (way.hexes.length === 0 && (way.problem || !isBranch)) return way.problem ? red(way.problem) : '';
+  const price = w.priceOf(placing, way, isBranch);
+  return `${parts(placing, way, 0, isBranch)}${lacking(price) || (way.problem ? red(way.problem) : '')}`;
 }
+const lostText = (n: number): string => `<p>${n} ${n === 1 ? 'tile goes' : 'tiles go'}, and the price of ${n === 1 ? 'it' : 'them'} is lost</p>`;
 
 /** The tiles of a line that is dragged by hand, with the next tile under the mouse. Going back takes tiles away, and sharp corners are cut. */
 export function dragTo(path: readonly Axial[], goal: Axial): readonly Axial[] {
@@ -747,31 +855,65 @@ export function dragTo(path: readonly Axial[], goal: Axial): readonly Axial[] {
 export const pinsOf = (points: readonly Axial[]): readonly Axial[] =>
   points.filter((hex, i) => i > 0 && !(points[i + 1] && distance(points[i - 1]!, hex) === 1 && distance(hex, points[i + 1]!) === 1));
 
-export function buildPanel(state: w.State, view: View): string {
+const nameOfGhost = (ghost: w.Ghost): string => (ghost.type === 'build' ? w.buildingDef(ghost.kind).label : w.LINES[ghost.type].label);
+
+/** The switch of the plan, and what was picked of it: what it costs, against the pack of the Rocky that would build it (D95). */
+function planPart(state: w.State, { isPlan, marked, placing }: View): string {
+  const toggle = button({ type: 'plan-mode' }, `<span class="grow">Plan<small>${isPlan ? 'On: nothing is paid or built' : 'Draw first, build later'}</small></span><kbd>P</kbd>`, { isOn: isPlan, css: 'plan' });
+  const all = state.plan.map((g) => g.id);
+  const picked = state.plan.filter((g) => marked.includes(g.id));
+  const pickAll = all.length > picked.length ? button({ type: 'mark', ghosts: all }, 'Pick all') : '';
+  if (picked.length === 0) {
+    const hint = !isPlan ? '' : `<p class="quiet">${all.length === 0 ? 'Choose what to plan below.' : 'Click what you planned, or drag a box around it, to build or delete it.'}</p>`;
+    return `${toggle}${hint}${isPlan && !placing && pickAll ? `<div class="row">${pickAll}</div>` : ''}`;
+  }
+  const tiles = picked.reduce((sum, g) => sum + (g.type === 'build' ? 0 : w.tilesOfGhost(g).length), 0);
+  const names = [...new Set(picked.filter((g) => g.type === 'build').map(nameOfGhost))].map((name) => `${picked.filter((g) => nameOfGhost(g) === name).length} × ${name}`);
+  const order: w.Order = { type: 'realize', ghosts: picked.map((g) => g.id) };
+  return `${toggle}<section class="picked"><p><b>${[...names, ...(tiles > 0 ? [`${tiles} ${tiles === 1 ? 'tile' : 'tiles'} of lines`] : [])].join(', ')}</b></p>
+<div class="row">${chips(w.planPrice(state, order.ghosts), state.rocky.pack)}</div><p class="quiet">Rocky${state.other ? ` ${state.rocky.id}` : ''} builds as much as the goods in the pack are enough for. The rest stays planned.</p>
+<div class="row">${ask(state, order, 'Build')}${button({ type: 'unplan', ghosts: order.ghosts }, 'Delete')}${pickAll}</div>${reasons(state, [order])}</section>`;
+}
+
+export function buildPanel(real: w.State, view: View): string {
   const { placing } = view;
+  const state = ground(real, view);
   const goal = goalOf(state).build ?? stepOf(state)?.build;
   const turns = placing && !isLine(placing) && w.buildingDef(placing).isLong;
   const title = turns ? `<div class="row"><b>${w.buildingDef(placing).label}: goods go in at the mouse and come out at the other end.</b>${button({ type: 'turn-ghost', by: -1 }, '↺')}${button({ type: 'turn-ghost', by: 1 }, '↻ R')}</div>` : linePanel(state, view) || '<h1>Build</h1>';
-  return `${title}<div class="tools">${toolsOf(state).map((tool, i) => {
+  return `${title}${planPart(real, view)}<div class="tools">${toolsOf(state).map((tool, i) => {
     const { label, cost, about } = isLine(tool) ? { ...w.LINES[tool], cost: w.lineCost(tool, 1) } : w.buildingDef(tool);
     const src = isLine(tool) ? LINE_ICONS[tool] : WASTE_ART.buildings[tool].src;
     return button({ type: 'place', kind: tool }, `<img src="${src}" alt="" /><span class="grow">${label}<small>${isLine(tool) ? partsOf(tool).map(([goods, what]) => `${chips(goods)} ${what}`).join(', ') : chips(cost)}</small></span><kbd>${TOOL_KEYS[i] ?? ''}</kbd>`, { refusal: buildProblem(state, tool), isOn: tool === placing, title: about, ...(tool === goal ? { css: 'next' } : {}) });
   }).join('')}</div>`;
 }
 
+export interface Drawn extends w.Ends, w.Way {
+  readonly problem?: string;
+  /** Whether it goes all the way to the last point. */
+  readonly isWhole: boolean;
+  /** What orders it. Undefined if it cannot end there. */
+  readonly order?: w.Order;
+}
 /**
- * The track or aqueduct from the building where it begins to where the mouse is, and why it cannot be ordered like that.
+ * The track or aqueduct from where it begins to where the mouse is, and why it cannot be ordered like that.
  * It comes back turned if goods can only go the other way.
  */
-export function wayTo(state: w.State, line: w.LineKind, points: readonly Axial[], last: Axial): { readonly from: Axial; readonly to: Axial; readonly problem?: string } & w.Way {
-  const { from, to, way } = w.lineThrough(state, line, [...points, last]);
+export function wayTo(state: w.State, line: w.LineKind, drawn: readonly Axial[], last: Axial, grip: w.Grip | null = null): Drawn {
+  // Back on a tile of its own it ends there.
+  const again = drawn.findIndex((h, i) => (i > 0 || grip !== null) && equals(h, last));
+  const points = again < 0 ? drawn : drawn.slice(0, again);
+  const { way, isBelow, isTurned, ...ends } = w.lineThrough(state, line, [...points, last], grip ?? undefined);
   // While it is dragged underground it is shown as far as it lies above.
   for (let n = points.length - 1; !way && n >= Math.max(1, points.length - w.TUNNEL_TILES); n--) {
-    const begun = w.lineThrough(state, line, points.slice(0, n + 1));
-    if (begun.way && distance(points.at(-1)!, last) === 1) return { from: begun.from, to: begun.to, ...begun.way, problem: `It is underground here. Go on straight to where it comes up, after ${w.TUNNEL_TILES} tiles at most` };
+    const { way: begun, from, to, loose } = w.lineThrough(state, line, points.slice(0, n + 1), grip ?? undefined);
+    if (begun && distance(points.at(-1)!, last) === 1) return { from, to, ...(loose ? { loose } : {}), ...begun, isWhole: false, problem: BELOW };
   }
-  if (!way) return { from, to, hexes: [], under: [], problem: `There is no way for ${w.LINES[line].a} here. It turns by 60 degrees at most, and goes underground for ${w.TUNNEL_TILES} tiles at most` };
-  if (!w.isLineEnd(state, last, line)) return { from, to, ...way };
-  const outcome = w.order(state, { type: line, from, to, ...way });
-  return outcome.ok ? { from, to, ...way } : { from, to, ...way, problem: outcome.reason };
+  if (!way) return { ...ends, hexes: [], under: [], isWhole: false, problem: `There is no way for ${w.LINES[line].a} here. It turns by 60 degrees at most, and goes underground for ${w.TUNNEL_TILES} tiles at most` };
+  if (isBelow) return { ...ends, ...way, isWhole: true };
+  const order: w.Order = grip ? { type: 'reroute', line: grip.line, ...ends, ...way, ...(isTurned ? { isTurned } : {}) } : { type: line, ...ends, ...way };
+  // On bare ground it may still go on, so nothing is wrong yet.
+  const outcome = w.isLineEnd(state, last, line) ? w.order(state, order) : undefined;
+  return { ...ends, ...way, isWhole: true, order, ...(outcome && !outcome.ok && !outcome.isPlanned ? { problem: outcome.reason } : {}) };
 }
+export const BELOW = `It is underground here. Go on straight to where it comes up, after ${w.TUNNEL_TILES} tiles at most`;
