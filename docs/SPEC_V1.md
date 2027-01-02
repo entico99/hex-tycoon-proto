@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 to D89 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 to D90 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -964,7 +964,7 @@ Marcin, 2027-01-02 (00:18), agreed to branches instead of a straight line. After
 | 2 Mite Husbandry & Extraction | 1 |
 | Life: 3 Fluid Trenching & Breeding, 4 Carapace Revival | 2, then 3 |
 | Heat: 5 Rift Capping, 6 Crude Glassblowing | 2, then 5 |
-| 7 Acoustic Routing & Survey | 4 and 6 |
+| 7 Acoustic Routing | 4 and 6 |
 | Optional: Deep Stockpile | 1 |
 | Optional: Ceramic Pannier | 2 |
 
@@ -1007,6 +1007,20 @@ Marcin, 2027-01-02 (08:54): the finds lie so close together that there is hardly
 - Basalt, the grove and quartz begin about 4 tiles from the start, as they are needed first. The rift begins at 5, the burrow at 7 and the pool at 8 (Claude). Near and far ones take turns around the start, which keeps them apart.
 - The Spire moves out with the border and still stands right outside.
 - Games from before end, because nothing in them would stand where it was. The page keeps a copy of the last one (Claude).
+
+### D90. The wasteland: the base is the signal, and the land has no edge
+
+Marcin, 2027-01-02 (08:46 to 08:59), wants to expand freely, without beacons in the way, and agreed to try these rules. They replace the border of the first land, the Survey Cairn and the larger map of discovery 7. The numbers are in `SIGNAL` and `FURTHER`.
+
+- **The signal reaches 10 tiles** from where Rocky woke, from every finished building and from every tile of a track, aqueduct or conduit.
+- **It has to link back to the start.** A source counts only within range of another one that is joined, so nobody walks off for ever by taking the last Stockpile along.
+- **Rocky can go 5 tiles beyond**, and no further. The first step there takes 40% longer, the fifth three times as long. Rocky picks the quickest way, not the shortest.
+- Building and laying lines needs signal on every tile. Gathering works wherever Rocky can go.
+- **A part that is cut off goes on**: its machines and mites need no signal. Rocky cannot be sent there. One that is there already can always walk back, at the slowest pace. Goods there do not count for orders (Claude).
+- **Soft fog**: land with signal is clear. Another 10 tiles show dimly with their finds, and darker with each tile. The rest is dark (Claude: 10, so that one sees further than Rocky can go).
+- **The land goes on without an edge** and is the same for the same seed. Further out lie the same kinds of finds, in groups with at least 4 bare tiles between them, larger but rarer with distance. The first ones begin 19 tiles from the start (Claude).
+- Discovery 7, now Acoustic Routing, keeps the Chime Splitter and the first stage of the Spire.
+- Games from D89 on go on.
 - Deep Stockpile, planned: 15 Ceramic Bricks. Rocky deepens a Stockpile for 5 bricks, and it holds 400. Ceramic Pannier, planned: 25 Ceramic Bricks and 10 Fiber Cord. The Loom makes one from 2 of each in 6 seconds, and a mite with it carries 5 (Claude).
 
 ## Rules and numbers

@@ -1,5 +1,5 @@
 import { progressOf } from '@hex/render';
-import { distance, equals, hexKey, neighbors, TILE, wasteland as w, type Axial } from '@hex/sim';
+import { distance, equals, neighbors, TILE, wasteland as w, type Axial } from '@hex/sim';
 import { GOOD_ICONS, LINE_ICONS, WASTE_ART } from './waste-art.ts';
 
 /** Turns the state of the wasteland into the panels of its page (D72). What is allowed it asks the sim. */
@@ -560,9 +560,9 @@ function aboutTile(state: w.State, chosen: Axial): string {
   if (state.shell && equals(state.shell, chosen)) {
     return `<h2>A Rocky in its shell</h2><p class="quiet">It has slept here for ages. Revival Solvent from a Fungal Vat would soften the crust.</p>${state.discoveries.includes('revival') ? `<div class="row"><span class="grow">${chips({ solvent: 1 }, w.owned(state))}</span>${ask(state, { type: 'revive' }, 'Free it')}</div>` : `<p>Needs the discovery ${w.discoveryDef('revival').label}.</p>`}`;
   }
+  if (!w.isSeen(state, chosen)) return '';
   const land = w.landOf(state.seed);
-  const kind = land.findAt.get(hexKey(chosen));
-  if (!kind && !w.isOnLand(chosen)) return '';
+  const kind = land.findAt(chosen);
   const site = w.allJobs(state).find((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, chosen)));
   const gives = w.gatherable(land, chosen);
   const below = w.tunnelAt(state, chosen);
@@ -570,13 +570,16 @@ function aboutTile(state: w.State, chosen: Axial): string {
     : kind ? [w.FINDS[kind].label, w.FINDS[kind].about]
     : gives.length > 0 ? ['Shore of the brine pool', 'Soft clay lies here. It never runs out. You can also build on it.']
     : ['Bare ground', 'Room for a building.'];
-  return `<h2>${title}</h2><p class="quiet">${about}</p>${below ? `<div class="row"><span class="grow">${w.LINES[kindOfLine(state, below.id)].label} runs below</span>${button({ type: 'choose', hex: below.hexes[0]! }, 'Show')}</div>` : ''}${site ? '' : gives.map((good) => `<div class="row">${icon(good)}<span class="grow">${w.goodDef(good).label}</span>${ask(state, { type: 'gather', hex: chosen, good }, `Gather ${w.GATHER_COUNT}`)}</div>`).join('')}`;
+  const signal = w.hasSignal(state, chosen) ? '' : `<p>${w.isInReach(state, chosen) ? 'No signal here. Rocky walks slowly, and nothing can be built.' : 'Too far from the signal of your base for Rocky. Every building and track carries it further.'}</p>`;
+  return `<h2>${title}</h2><p class="quiet">${about}</p>${signal}${below ? `<div class="row"><span class="grow">${w.LINES[kindOfLine(state, below.id)].label} runs below</span>${button({ type: 'choose', hex: below.hexes[0]! }, 'Show')}</div>` : ''}${site ? '' : gives.map((good) => `<div class="row">${icon(good)}<span class="grow">${w.goodDef(good).label}</span>${ask(state, { type: 'gather', hex: chosen, good }, `Gather ${w.GATHER_COUNT}`)}</div>`).join('')}`;
 }
 
 /** Whether a click on a tile sends Rocky there: on open ground, with nothing to look at. */
 export const isOpenGround = (state: w.State, hex: Axial): boolean => {
+  // In the dark the order itself says that it is too far.
+  if (!w.isSeen(state, hex)) return true;
   const land = w.landOf(state.seed);
-  return w.canWalk(land, hex) && !land.findAt.has(hexKey(hex)) && w.gatherable(land, hex).length === 0 && !w.buildingAt(state, hex) && !w.trackAt(state, hex) && !w.aqueductAt(state, hex)
+  return w.canWalk(land, hex) && !land.findAt(hex) && w.gatherable(land, hex).length === 0 && !w.buildingAt(state, hex) && !w.trackAt(state, hex) && !w.aqueductAt(state, hex)
     && !(state.shell && equals(state.shell, hex)) && !w.allJobs(state).some((j) => j.type === 'build' && w.tilesOf(j).some((h) => equals(h, hex)));
 };
 
@@ -639,7 +642,8 @@ export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
     items.push(button({ type: 'route', line: aqueduct.id }, plain('Change route'), { css: 'item' }));
     items.push(item({ type: 'drain', aqueduct: aqueduct.id }, plain('Take up')));
   } else {
-    const kind = land.findAt.get(hexKey(hex));
+    if (!w.isSeen(state, hex)) return '';
+    const kind = land.findAt(hex);
     const gives = w.gatherable(land, hex);
     const isShell = state.shell && equals(state.shell, hex);
     if (isShell) items.push(item({ type: 'revive' }, plain('Free this Rocky'), chips({ solvent: 1 })));
@@ -658,12 +662,17 @@ export function buildProblem(state: w.State, tool: Tool): string | undefined {
   if (isLine(tool)) {
     const { after } = w.LINES[tool];
     if (!state.discoveries.includes(after)) return `Needs the discovery ${w.discoveryDef(after).label}`;
-    if (w.LAND.filter((hex) => w.isLineEnd(state, hex, tool)).length < 2) return tool === 'track' ? 'Needs two buildings to go between' : tool === 'aqueduct' ? 'Needs a Brine Scoop-Wheel and a Fungal Vat' : 'Needs a Geo-Rift Cap and a machine that burns Peat';
+    if ([...state.buildings, ...w.allJobs(state).filter((j) => j.type === 'build')].flatMap(w.tilesOf).filter((hex) => w.isLineEnd(state, hex, tool)).length < 2) return tool === 'track' ? 'Needs two buildings to go between' : tool === 'aqueduct' ? 'Needs a Brine Scoop-Wheel and a Fungal Vat' : 'Needs a Geo-Rift Cap and a machine that burns Peat';
     const missing = w.lacks(w.forecast(state), w.lineCost(tool, 1));
     return w.goodsIn(missing).length > 0 ? `Needs ${w.inWords(missing)} more` : undefined;
   }
   const facings = w.buildingDef(tool).isLong ? [0, 1, 2, 3, 4, 5] : [0];
-  const free = w.LAND.flatMap((hex) => facings.map((facing) => ({ hex, facing }))).find(({ hex, facing }) => !w.siteProblem(state, hex, tool, facing));
+  const { seen, clear } = w.signalOf(state);
+  const findFree = () => {
+    for (let i = 0; i < clear; i++) for (const facing of facings) if (!w.siteProblem(state, seen[i]!, tool, facing)) return { hex: seen[i]!, facing };
+    return undefined;
+  };
+  const free = findFree();
   const outcome = free && w.order(state, { type: 'build', kind: tool, ...free });
   return !outcome ? 'There is no place left for it' : outcome.ok ? undefined : outcome.reason;
 }

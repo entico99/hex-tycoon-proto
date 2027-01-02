@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { TILE, wasteland as w } from '@hex/sim';
+import { distance, TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
 import { buildPanel, costPanel, dragTo, goalOf, goalPanel, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, placeInTree, researchPanel, rockyPanel, slotsOf, stepOf, stepPanel, tilePanel, toolsOf, treePanel, turnOf, waitText, type View } from '../src/waste-panel.ts';
@@ -50,7 +50,12 @@ describe('panels', () => {
     expect(grove.match(/Gather 20/g)).toHaveLength(2);
     expect(tilePanel(start, { ...view, chosen: find('burrow') })).not.toContain('gather');
     expect(tilePanel(start, { ...view, chosen: w.SPIRE })).toContain('Resonance Spire');
+    // Beyond the signal the panel says so, and what is dark it does not tell.
+    const dim = (far: number) => w.signalOf(start).seen.find((h) => distance(h, { q: 0, r: 0 }) === far && !w.landOf(1).findAt(h))!;
+    expect(tilePanel(start, { ...view, chosen: dim(12) })).toContain('Rocky walks slowly');
+    expect(tilePanel(start, { ...view, chosen: dim(18) })).toContain('Too far from the signal');
     expect(tilePanel(start, { ...view, chosen: { q: 30, r: 0 } })).toBe('');
+    expect([isOpenGround(start, { q: 30, r: 0 }), menuPanel(start, { ...view, menu: { q: 30, r: 0 } })]).toEqual([true, '']);
   });
 
   test('what is refused says why', () => {

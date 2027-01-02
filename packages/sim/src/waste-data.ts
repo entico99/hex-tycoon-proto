@@ -158,7 +158,7 @@ export const DISCOVERIES: readonly DiscoveryDef[] = [
   // This way may never ask for paste, tamed mites or the second Rocky, and the other one never for steam or glass.
   { id: 'capping', label: 'Rift Capping', needs: ['mites'], branch: 'Heat', gives: 'Steam from the rift drives machines instead of Peat.', price: { brick: 30, sealant: 20, grit: 15 }, ms: 60_000, unlocks: 'Geo-Rift Cap and Steam Conduit' },
   { id: 'glass', label: 'Crude Glassblowing', needs: ['capping'], branch: 'Heat', gives: 'Glass Ampoules let mites carry brine.', price: { grit: 25, brick: 20, sealant: 15 }, ms: 60_000, unlocks: 'Glass Furnace, Fluid Cistern and Glass Ampoule' },
-  { id: 'routing', label: 'Acoustic Routing & Survey', needs: ['revival', 'glass'], price: { ampoule: 35, brick: 30, grit: 25 }, ms: 60_000, unlocks: 'Chime Splitter, Survey Cairn, a larger map and the first stage of the Spire', isLater: true },
+  { id: 'routing', label: 'Acoustic Routing', needs: ['revival', 'glass'], price: { ampoule: 35, brick: 30, grit: 25 }, ms: 60_000, unlocks: 'Chime Splitter and the first stage of the Spire', isLater: true },
   { id: 'deep', label: 'Deep Stockpile', needs: ['kiln'], price: { brick: 15 }, ms: 60_000, unlocks: 'Deeper Stockpiles, which hold 400 instead of 200', isOptional: true },
   { id: 'pannier', label: 'Ceramic Pannier', needs: ['mites'], price: { brick: 25, cord: 10 }, ms: 60_000, unlocks: 'Ceramic Pannier, with which a mite on a track carries 5 instead of 2', isOptional: true },
 ];
@@ -185,6 +185,16 @@ export const FINDS: Readonly<Record<FindKind, FindDef>> = {
 
 /** The first land is a hexagon with this many tiles along each side: 271 in all (D89). The Spire stands right outside. */
 export const LAND_SIDE = 10;
+/**
+ * The base is the signal (Marcin, D90): every building and every tile of a line carries it `range` tiles far. Rocky can go `past`
+ * tiles beyond, and each of them takes `slower` percent longer than the one before. `sight` is how far beyond one can see.
+ */
+export const SIGNAL = { range: 10, past: 5, slower: 40, sight: 10 };
+/**
+ * Groups of finds beyond the first land (D90), one at most in each square of `cell` tiles, and none within `from` of the start.
+ * `chance` is in percent. It falls by one for each tile of distance, down to `least`, and groups grow by their own size every `grows` tiles.
+ */
+export const FURTHER = { from: 19, cell: 14, margin: 2, chance: 80, least: 25, grows: 25, most: 30 };
 /** The Resonance Spire covers this tile and the six around it. */
 export const SPIRE: Axial = { q: 11, r: -5 };
 

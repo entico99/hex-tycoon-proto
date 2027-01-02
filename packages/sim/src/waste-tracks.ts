@@ -1,4 +1,4 @@
-import { add, DIRECTIONS, equals, hexKey, type Axial } from './hex.ts';
+import { add, DIRECTIONS, distance, equals, hexKey, type Axial } from './hex.ts';
 import { carryOf, HOPPER_MS, MITE_SPEED, TILE } from './mites.ts';
 import { HUNGRY_PERCENT, PASTE_MS, PEAT_MS, PEAT_PERCENT, TUNNEL_DETOUR, TUNNEL_TILES, type GoodId } from './waste-data.ts';
 
@@ -127,7 +127,7 @@ export function isLine(from: Axial, hexes: readonly Axial[], to: Axial, under: r
  */
 export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boolean, canDig: (hex: Axial) => boolean = () => false): Way | undefined {
   /** `depth` counts the tiles since it went underground, and is ABOVE or OUT, on the tile where it just came out. `goal` is the next point. */
-  interface Step { readonly hex: Axial; readonly way: number | null; readonly depth: number; readonly goal: number; readonly before: Step | null }
+  interface Step { readonly spent: number; readonly hex: Axial; readonly way: number | null; readonly depth: number; readonly goal: number; readonly before: Step | null }
   const [ABOVE, OUT] = [0, -1];
   const last = points.length - 1;
   const ask = (rule: (hex: Axial) => boolean) => {
@@ -140,7 +140,11 @@ export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boole
   };
   const [free, dug] = [ask(isFree), ask(canDig)];
   const seen = new Set<string>();
-  const open: Step[][] = [[{ hex: points[0]!, way: null, depth: ABOVE, goal: 1, before: null }]];
+  /** Tiles that are left at least, over all points to come. What looks shortest is tried first. */
+  const after = points.map((_, i) => points.slice(i + 1).reduce((sum, p, k) => sum + distance(points[i + k]!, p), 0));
+  const left = (hex: Axial, goal: number) => (goal > last ? 0 : distance(hex, points[goal]!) + after[goal]!);
+  const open: Step[][] = [];
+  open[left(points[0]!, 1)] = [{ spent: 0, hex: points[0]!, way: null, depth: ABOVE, goal: 1, before: null }];
   for (let cost = 0; cost < open.length; cost++) {
     for (const step of open[cost] ?? []) {
       if (step.goal > last) {
@@ -161,7 +165,11 @@ export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boole
         const key = hexKey(hex);
         for (let s: Step | null = step; s; s = s.before) if (equals(s.hex, hex)) return;
         const isGoal = equals(hex, points[step.goal]!);
-        const go = (depth: number, price: number) => (open[cost + price] ??= []).push({ hex, way, depth, goal: step.goal + (isGoal ? 1 : 0), before: step });
+        const go = (depth: number, price: number) => {
+          const goal = step.goal + (isGoal ? 1 : 0);
+          const spent = step.spent + price;
+          (open[spent + left(hex, goal)] ??= []).push({ spent, hex, way, depth, goal, before: step });
+        };
         if (isGoal && step.goal === last) {
           // Two buildings side by side need a way around, because a line has a tile at least.
           if (step.before && step.depth <= 0) go(ABOVE, 1);

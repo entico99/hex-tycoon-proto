@@ -1,14 +1,16 @@
 import { add, DIRECTIONS, distance, equals, hexKey, neighbors, type Axial } from './hex.ts';
 import {
   BADGE_BRICKS, BADGE_MITES, BADGE_MORE_MITES, BADGES, buildingDef, DEEP_COST, DEEP_MS, DEEP_ROOM, isHeated, lineFor, DISCOVERIES, FUEL_ROOM, FUEL_ROUNDS, LARDER, TRACK_MS, discoveryDef, GATHER_COUNT, GATHER_MS, HELP_RANGE, goodDef, GOODS, goodsIn, HANDLE_MS, inWords, isFluid, lacks, lineCost, LINES, MACHINE_ROOM, MACHINE_ROUNDS,
-  MAX_JOBS, PACK_SLOTS, plus, recipeDef, RECIPES, REMOVE_MS, REVIVE_MS, STEP_MS, STOCKPILE_ROOM, usesOf,
+  MAX_JOBS, PACK_SLOTS, plus, recipeDef, RECIPES, REMOVE_MS, REVIVE_MS, SIGNAL, STOCKPILE_ROOM, usesOf,
   type BadgeId, type BuildingKind, type DiscoveryId, type FoodId, type GoodId, type Goods, type LineKind, type Recipe,
 } from './waste-data.ts';
-import { canWalk, gatherable, isOnLand, landOf, placesAt, reach, shellPlace, stepToward } from './waste-land.ts';
+import { canWalk, gatherable, landOf, placesAt, shellPlace } from './waste-land.ts';
+import { makeSignal, pastSignal, stepTime, stepToward, type Signal } from './waste-signal.ts';
 import { eat, EMPTY_LARDER, findLine, isLine, tunnelsOf, mitesOn, panniersOn, percentOf, putMites, putPanniers, runTrack, turnTrack, type Aqueduct, type Larder, type Track, type TrackMite, type Way } from './waste-tracks.ts';
 
 export * from './waste-data.ts';
 export * from './waste-land.ts';
+export * from './waste-signal.ts';
 export * from './waste-tracks.ts';
 
 /**
@@ -298,8 +300,34 @@ function needsOf(job: Job): Goods {
 /** What comes back of a building. */
 const costOf = ({ kind, isDeep }: Building): Goods => plus(buildingDef(kind).cost, isDeep ? DEEP_COST : {});
 
+/** The last few, each with what it was made of. It depends on nothing else, so it is only ever worked out once. */
+const signals: { readonly of: readonly unknown[]; readonly signal: Signal }[] = [];
+const signalIn = new WeakMap<State, Signal>();
+/** Where the signal reaches now (D90): from where Rocky woke, over every building and every tile of a line. */
+export function signalOf(state: State): Signal {
+  const known = signalIn.get(state);
+  if (known) return known;
+  const lines = [...state.tracks, ...state.aqueducts];
+  // The places stay the same objects from tick to tick.
+  const of = [...state.buildings.flatMap((b) => [b.hex, b.facing]), ...lines.map((l) => l.hexes)];
+  let found = signals.find((s) => s.of.length === of.length && s.of.every((part, i) => part === of[i]));
+  if (!found) {
+    found = { of, signal: makeSignal([...state.buildings.flatMap(tilesOf), ...lines.flatMap((l) => l.hexes)]) };
+    signals.unshift(found);
+    signals.length = Math.min(signals.length, 4);
+  }
+  signalIn.set(state, found.signal);
+  return found.signal;
+}
+export const hasSignal = (state: State, hex: Axial): boolean => pastSignal(signalOf(state), hex) === 0;
+/** Whether Rocky can go there. */
+export const isInReach = (state: State, hex: Axial): boolean => pastSignal(signalOf(state), hex) <= SIGNAL.past;
+/** Whether the player can see it. */
+export const isSeen = (state: State, hex: Axial): boolean => signalOf(state).steps.has(hexKey(hex));
+const TOO_FAR = 'That is too far from the signal of your base. Build closer to it first';
+
 /** All that Rocky can use now: what is in the pack, and what lies ready in buildings. */
-export const owned = (state: State): Goods => state.buildings.reduce((sum, b) => plus(sum, readyIn(b)), state.rocky.pack);
+export const owned = (state: State): Goods => state.buildings.reduce((sum, b) => (isInReach(state, b.hex) ? plus(sum, readyIn(b)) : sum), state.rocky.pack);
 
 /** All that Rocky has or will have once every open job is done. New orders are measured against this, so they can be planned ahead. */
 export function forecast(state: State): Goods {
@@ -343,6 +371,8 @@ type NewJob = Job extends infer J ? (J extends Job ? Omit<J, 'id' | 'done'> : ne
 const addJob = (state: State, job: NewJob, place = state.jobs.length): Outcome => {
   if (state.jobs.length >= MAX_JOBS) return no(`Rocky has ${MAX_JOBS} orders already`);
   const made = { ...job, id: state.nextId, done: 0 } as Job;
+  const site = siteOf(state, made);
+  if (site && !equals(site, state.rocky.hex) && !isInReach(state, site)) return no(TOO_FAR);
   return yes(withJobs({ ...state, nextId: state.nextId + 1 }, [...state.jobs.slice(0, place), made, ...state.jobs.slice(place)]));
 };
 
@@ -366,21 +396,22 @@ export function siteProblem(state: State, hex: Axial, kind: BuildingKind, facing
   const { works, stands, label } = buildingDef(kind);
   for (const tile of tilesOf({ kind, hex, facing })) {
     // A rift is no ground to stand on, but a cap goes over it.
-    const isOver = works === 'on' && isOnLand(tile) && recipesAt(state.seed, kind, hex).length > 0;
+    const isOver = works === 'on' && recipesAt(state.seed, kind, hex).length > 0;
     if (!canWalk(land, tile) && !isOver) return 'Nothing can be built here';
+    if (!hasSignal(state, tile)) return 'There is no signal here. Build closer to your base first';
     if (isTaken(state, tile)) return 'This tile is taken';
-    if (works !== 'on' && land.findAt.has(hexKey(tile))) return `The ${label} needs bare ground`;
+    if (works !== 'on' && land.findAt(tile) !== undefined) return `The ${label} needs bare ground`;
   }
   return works && recipesAt(state.seed, kind, hex).length === 0 ? `The ${label} stands ${stands}` : undefined;
 }
 
 /** Where track and aqueducts can lie: on bare ground. */
 const isFreeForTrack = (state: State) => (hex: Axial): boolean =>
-  canWalk(landOf(state.seed), hex) && !landOf(state.seed).findAt.has(hexKey(hex)) && !isTaken(state, hex);
+  canWalk(landOf(state.seed), hex) && !landOf(state.seed).findAt(hex) && hasSignal(state, hex) && !isTaken(state, hex);
 
 /** Where they can pass underground: under whatever there is but brine and rifts, with one of them under a tile. */
 const canDig = (state: State) => (hex: Axial): boolean =>
-  canWalk(landOf(state.seed), hex) && !tunnelAt(state, hex) && !allJobs(state).some((j) => lays(j) && has(j.under, hex));
+  canWalk(landOf(state.seed), hex) && hasSignal(state, hex) && !tunnelAt(state, hex) && !allJobs(state).some((j) => lays(j) && has(j.under, hex));
 
 /** The way of a track or an aqueduct from a building through some points, the last of which may be a building. Undefined if there is none. */
 export function trackWay(state: State, points: readonly Axial[]): Way | undefined {
@@ -509,6 +540,7 @@ export function order(state: State, asked: Order): Outcome {
   const isLeaving = (id: number) => allJobs(state).some((j) => j.type === 'remove' && j.building === id);
   switch (asked.type) {
     case 'walk': {
+      if (!isInReach(state, asked.hex)) return no(TOO_FAR);
       if (!canWalk(land, asked.hex)) return no('Rocky cannot walk there');
       // A new walk takes the place of the last one. It waits only for a building that is going up or coming down.
       const rest = withJobs(state, state.jobs.filter((j) => j.type !== 'walk'));
@@ -783,13 +815,11 @@ const finish = (state: State): State => withJobs(state, state.jobs.slice(1));
 const fail = (state: State, text: string): State => tell(finish(state), state.other ? `Rocky ${state.rocky.id}: ${text}` : text);
 const withPack = (state: State, pack: Goods): State => ({ ...state, rocky: { ...state.rocky, pack } });
 
-/** Where Rocky stands to work at a tile: on it, or beside it if nobody can walk there. */
+/** Where Rocky stands to work at a tile: on it, or beside it if nobody can walk there. Until then it is the tile itself. */
 function standAt(state: State, hex: Axial): Axial {
   const land = landOf(state.seed);
   if (canWalk(land, hex)) return hex;
-  const steps = reach(land, state.rocky.hex);
-  const far = (h: Axial) => steps.get(hexKey(h)) ?? Infinity;
-  return neighbors(hex).reduce((a, b) => (far(b) < far(a) ? b : a));
+  return distance(state.rocky.hex, hex) === 1 ? state.rocky.hex : hex;
 }
 
 /** Where a job is done. Undefined if what it needs is not there. */
@@ -804,7 +834,8 @@ const siteOf = (state: State, job: Job): Axial | undefined =>
 
 /** Begins one step nearer. */
 function head(state: State, to: Axial, dt: number): State {
-  const next = stepToward(landOf(state.seed), state.rocky.hex, to);
+  if (!isInReach(state, to)) return fail(state, 'There is no signal there any more, so Rocky left that out');
+  const next = stepToward(landOf(state.seed), signalOf(state), state.rocky.hex, to);
   return next ? { ...state, rocky: { ...state.rocky, next, stepMs: dt, workMs: 0 } } : fail(state, 'Rocky cannot get there');
 }
 
@@ -816,9 +847,8 @@ function work(state: State, dt: number, ms: number): State | undefined {
 const working = (state: State, dt: number): State => ({ ...state, rocky: { ...state.rocky, workMs: state.rocky.workMs + dt } });
 
 const nearest = (state: State, where: (b: Building) => boolean): Building | undefined => {
-  const steps = reach(landOf(state.seed), state.rocky.hex);
-  const far = (b: Building) => steps.get(hexKey(b.hex)) ?? Infinity;
-  return state.buildings.filter(where).sort((a, b) => far(a) - far(b) || a.id - b.id)[0];
+  const far = (b: Building) => distance(state.rocky.hex, b.hex);
+  return state.buildings.filter((b) => where(b) && isInReach(state, b.hex)).sort((a, b) => far(a) - far(b) || a.id - b.id)[0];
 };
 
 /** Brings what the work still needs into the pack. Undefined once all of it is there. */
@@ -1031,7 +1061,7 @@ function runRocky(state: State, dt: number): State {
   const { rocky } = state;
   if (rocky.next) {
     const stepMs = rocky.stepMs + dt;
-    if (stepMs < STEP_MS) return { ...state, rocky: { ...rocky, stepMs } };
+    if (stepMs < stepTime(signalOf(state), rocky.next)) return { ...state, rocky: { ...rocky, stepMs } };
     return { ...state, rocky: { ...rocky, hex: rocky.next, next: null, stepMs: 0 } };
   }
   const job = state.jobs[0];

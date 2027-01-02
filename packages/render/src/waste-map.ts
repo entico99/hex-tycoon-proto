@@ -1,4 +1,4 @@
-import { distance, equals, hexKey, neighbors, TILE, wasteland, type Axial } from '@hex/sim';
+import { equals, hexKey, neighbors, TILE, wasteland, type Axial } from '@hex/sim';
 import type { CarrierArt, RobotArt } from './art.ts';
 import { HOME, pan, screenToWorld, worldToScreen, zoomAt, type Camera } from './camera.ts';
 import { attachCameraInput } from './input.ts';
@@ -15,6 +15,11 @@ const MIN_ZOOM = 0.5;
 /** Above and below the land at the start, for the panels there, in pixels. */
 const MARGIN = 350;
 const SPIRE_SIZE = 6.4;
+/** The furthest zoom, however large the base is. */
+const FURTHEST = 0.1;
+const LINES_ZOOM = 0.25;
+/** How dark the fog is right beyond the signal, and where sight ends. */
+const FOG = { from: 0.4, to: 0.94 };
 /** Of a Stone Track, and how long one slab is, in world units. */
 const STONE_WIDTH = 27;
 const SLAB = 9;
@@ -206,9 +211,11 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     hooks.onMove();
   });
 
+  /** Far enough out for all that can be seen, within reason. */
+  const minZoom = () => Math.max(FURTHEST, Math.min(MIN_ZOOM, view.height / (2 * Math.sqrt(3) * HEX_SIZE * (state ? wasteland.signalOf(state).far : wasteland.LAND_SIDE))));
   const moveCamera = (next: Camera) => {
     // Some of the land always stays in view.
-    const limit = HEX_SIZE * 12;
+    const limit = HEX_SIZE * 1.6 * (state ? wasteland.signalOf(state).far : wasteland.LAND_SIDE);
     camera = { ...next, x: Math.max(-limit, Math.min(limit, next.x)), y: Math.max(-limit, Math.min(limit, next.y)) };
     invalidate();
     hooks.onMove();
@@ -216,7 +223,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
   const hexAt = (point: Point) => worldToHex(screenToWorld(camera, view, point));
   attachCameraInput(root, {
     onPan: (dx, dy) => moveCamera(pan(camera, dx, dy)),
-    onZoom: (anchor, factor) => moveCamera(zoomAt(camera, view, anchor, factor, MIN_ZOOM)),
+    onZoom: (anchor, factor) => moveCamera(zoomAt(camera, view, anchor, factor, minZoom())),
     onTap: (point) => hooks.onTap(hexAt(point)),
     onHover: (point) => hooks.onHover(point && hexAt(point), point ?? { x: 0, y: 0 }),
     onRightClick: (point) => hooks.onRightClick(hexAt(point), point),
@@ -231,7 +238,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
   };
   const outline = (ctx: CanvasRenderingContext2D, { x, y }: Point, size = 1) => {
     HEX_CORNERS.forEach((c, i) => ctx[i === 0 ? 'moveTo' : 'lineTo'](x + c.x * size, y + c.y * size));
-    ctx.closePath();
+    // Not `closePath`: in Chrome it takes longer the more tiles a path holds already, far too long for a screen full of them.
+    ctx.lineTo(x + HEX_CORNERS[0]!.x * size, y + HEX_CORNERS[0]!.y * size);
   };
   const polygon = (ctx: CanvasRenderingContext2D, points: readonly Point[], { x, y }: Point) => {
     points.forEach((p, i) => ctx[i === 0 ? 'moveTo' : 'lineTo'](x + p.x, y + p.y));
@@ -448,26 +456,45 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       ctx.fill();
     };
 
+    // Only what is on the screen: the land has no edge (D90).
+    const { steps } = wasteland.signalOf(state);
     const [from, to] = [screenToWorld(camera, view, { x: 0, y: 0 }), screenToWorld(camera, view, { x: view.width, y: view.height })];
+    /** From far away the lines between tiles are too fine to see. */
+    const hasLines = camera.zoom > LINES_ZOOM;
+    const seen: Axial[] = [];
+    /** Those without signal, by how far they are from it. */
+    const dim: Axial[][] = [];
+    const finds: wasteland.Find[] = [];
     ctx.beginPath();
     for (let q = worldToHex(from).q - 1; q <= worldToHex(to).q + 1; q++) {
       const first = worldToHex({ x: HEX_SIZE * 1.5 * q, y: from.y }).r - 1;
-      for (let r = first; hexToWorld({ q, r }).y < to.y + 2 * HEX_SIZE; r++) outline(ctx, hexToWorld({ q, r }));
+      for (let r = first; hexToWorld({ q, r }).y < to.y + 2 * HEX_SIZE; r++) {
+        const hex = { q, r };
+        const past = steps.get(hexKey(hex));
+        if (past === undefined) {
+          if (hasLines) outline(ctx, hexToWorld(hex));
+        } else {
+          seen.push(hex);
+          if (past > wasteland.SIGNAL.range) (dim[past - wasteland.SIGNAL.range - 1] ??= []).push(hex);
+          const kind = land.findAt(hex);
+          if (kind) finds.push({ hex, kind });
+        }
+      }
     }
     ctx.strokeStyle = COLORS.fogLine;
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    fill(wasteland.LAND.filter((h) => pickOf(h) % 2 === 0), COLORS.land);
-    fill(wasteland.LAND.filter((h) => pickOf(h) % 2 === 1), COLORS.landLight);
-    for (const [kind, color] of Object.entries(FIND_GROUND)) fill(land.finds.filter((f) => f.kind === kind).map((f) => f.hex), color);
+    fill(seen.filter((h) => pickOf(h) % 2 === 0), COLORS.land);
+    fill(seen.filter((h) => pickOf(h) % 2 === 1), COLORS.landLight);
+    for (const [kind, color] of Object.entries(FIND_GROUND)) fill(finds.filter((f) => f.kind === kind).map((f) => f.hex), color);
     ctx.beginPath();
-    for (const hex of wasteland.LAND) outline(ctx, hexToWorld(hex));
+    if (hasLines) for (const hex of seen) outline(ctx, hexToWorld(hex));
     ctx.strokeStyle = COLORS.line;
     ctx.stroke();
 
-    const brine = land.finds.filter((f) => f.kind === 'brine').map((f) => f.hex);
-    const isBrine = (hex: Axial) => land.findAt.get(hexKey(hex)) === 'brine';
+    const brine = finds.filter((f) => f.kind === 'brine').map((f) => f.hex);
+    const isBrine = (hex: Axial) => land.findAt(hex) === 'brine';
     fill(brine, COLORS.brine);
     fill(brine.filter((h) => neighbors(h).every(isBrine)), COLORS.brineDeep);
     const edges = (hexes: readonly Axial[], isIn: (hex: Axial) => boolean, color: string, width: number) => {
@@ -486,13 +513,12 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       ctx.lineCap = 'round';
       ctx.stroke();
     };
-    edges(wasteland.LAND.filter((h) => !isBrine(h)), (h) => wasteland.isOnLand(h) || isBrine(h), COLORS.border, 2);
     edges(brine, isBrine, COLORS.shore, 2.5);
 
-    const rift = land.finds.filter((f) => f.kind === 'rift').map((f) => f.hex);
+    const rift = finds.filter((f) => f.kind === 'rift').map((f) => f.hex);
     const shapes = rift.map((hex) => ({
       at: hexToWorld(hex),
-      shape: riftShape(hex, neighbors(hex).flatMap((n, side) => (rift.some((h) => equals(h, n)) ? [side] : [])).slice(0, 2)),
+      shape: riftShape(hex, neighbors(hex).flatMap((n, side) => (land.findAt(n) === 'rift' ? [side] : [])).slice(0, 2)),
     }));
     for (const [width, color] of [[2.1, COLORS.scorched], [1.25, COLORS.lava[0]!], [0.85, COLORS.lava[1]!], [0.4, COLORS.lava[2]!]] as const) {
       ctx.beginPath();
@@ -501,13 +527,22 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       ctx.fill();
     }
 
-    for (const { hex, kind } of land.finds) {
+    for (const { hex, kind } of finds) {
       const choices = art.finds[kind];
       if (choices && !wasteland.buildingAt(state, hex)) picture(ctx, choices[pickOf(hex) % choices.length]!, hexToWorld(hex), PICTURE_SIZE);
     }
-    for (const hex of wasteland.LAND) {
+    const shore = new Map(brine.flatMap(neighbors).map((hex) => [hexKey(hex), hex]));
+    for (const hex of shore.values()) {
       if (wasteland.gatherable(land, hex).includes('clay') && !wasteland.buildingAt(state, hex)) picture(ctx, art.clay, hexToWorld(hex), PICTURE_SIZE, (pickOf(hex) % 6) * (Math.PI / 3));
     }
+    // Soft fog: dimmer with each tile beyond the signal. What was built there still shows.
+    dim.forEach((hexes, i) => {
+      ctx.globalAlpha = FOG.from + ((FOG.to - FOG.from) * i) / (wasteland.SIGNAL.sight - 1);
+      fill(hexes, COLORS.fog);
+    });
+    ctx.globalAlpha = 1;
+    const isClear = (hex: Axial) => (steps.get(hexKey(hex)) ?? Infinity) <= wasteland.SIGNAL.range;
+    edges(seen.filter(isClear), isClear, COLORS.border, 2);
     if (state.shell) picture(ctx, art.shell, hexToWorld(state.shell), PICTURE_SIZE);
     ctx.globalAlpha = 0.72;
     picture(ctx, art.spire, hexToWorld(wasteland.SPIRE), SPIRE_SIZE);
@@ -659,7 +694,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       ctx.lineWidth = width;
       ctx.stroke();
     };
-    if (marks.hover && !marks.ghost && (wasteland.isOnLand(marks.hover) || distance(marks.hover, wasteland.SPIRE) <= 1)) mark(marks.hover, 'rgb(255 255 255 / 0.35)', 1.5);
+    if (marks.hover && !marks.ghost && wasteland.isSeen(state, marks.hover)) mark(marks.hover, 'rgb(255 255 255 / 0.35)', 1.5);
     if (marks.chosen) {
       const on = wasteland.trackAt(state, marks.chosen);
       const building = wasteland.buildingAt(state, marks.chosen);

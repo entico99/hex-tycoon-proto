@@ -53,7 +53,8 @@ describe('the first land', () => {
     expect(w.LAND).toHaveLength(271);
     for (const seed of SEEDS) {
       const { finds, findAt } = w.landOf(seed);
-      expect(findAt.size, `seed ${seed}`).toBe(finds.length);
+      expect(new Set(finds.map((f) => hexKey(f.hex))).size, `seed ${seed}`).toBe(finds.length);
+      expect(finds.every((f) => findAt(f.hex) === f.kind)).toBe(true);
       const count = (kind: w.FindKind) => finds.filter((f) => f.kind === kind).length;
       expect([count('basalt'), count('grove'), count('quartz'), count('burrow')], `seed ${seed}`).toEqual([4, 5, 3, 2]);
       expect(count('rift')).toBeGreaterThanOrEqual(3);
@@ -68,7 +69,7 @@ describe('the first land', () => {
       const steps = w.reach(land, HOME);
       expect(w.LAND.filter((h) => w.canWalk(land, h) && !steps.has(hexKey(h))), `seed ${seed}`).toEqual([]);
       expect(w.LAND.filter((h) => w.gatherable(land, h).includes('clay')).length, `seed ${seed}`).toBeGreaterThanOrEqual(4);
-      expect([HOME, ...neighbors(HOME)].every((h) => !land.findAt.has(hexKey(h)))).toBe(true);
+      expect([HOME, ...neighbors(HOME)].every((h) => !land.findAt(h))).toBe(true);
     }
   });
 
@@ -479,7 +480,7 @@ describe('underpasses', () => {
     const start = line({ stock: { clay: 100 } }, {});
     const pile = (id: number, hex: Axial): w.Building => ({ id, kind: 'stockpile', hex, stock: id === 20 ? { peat: 60 } : {}, recipe: null, workedMs: 0, heat: 0 });
     const state = { ...start, nextId: 30, buildings: [...start.buildings, pile(20, at(3, -3)), pile(21, at(3, 3))], rocky: { ...start.rocky, pack: { block: 20, brick: 20 } } };
-    const seed = SEEDS.find((s) => !w.landOf(s).findAt.has('3,0') && w.trackWay({ ...state, seed: s }, [at(3, -3), at(3), at(3, 3)])?.hexes.length === 5);
+    const seed = SEEDS.find((s) => !w.landOf(s).findAt(at(3)) && w.trackWay({ ...state, seed: s }, [at(3, -3), at(3), at(3, 3)])?.hexes.length === 5);
     expect(seed).toBeDefined();
     return { ...state, seed: seed! };
   };
@@ -714,7 +715,7 @@ describe('machines that need a worker', () => {
 describe('a route by hand', () => {
   const at = (q: number, r = 0): Axial => ({ q, r });
   const pile = (id: number, hex: Axial, stock: w.Goods = {}): w.Building => ({ id, kind: 'stockpile', hex, stock, recipe: null, workedMs: 0, heat: 0 });
-  const seed = Array.from({ length: 3000 }, (_, i) => i).find((s) => w.LAND.filter((h) => h.r <= 0 && h.r >= -2 && h.q >= -3 && h.q <= 3 && distance(h, HOME) <= 3).every((h) => !w.landOf(s).findAt.has(hexKey(h)) && w.canWalk(w.landOf(s), h)));
+  const seed = Array.from({ length: 3000 }, (_, i) => i).find((s) => w.LAND.filter((h) => h.r <= 0 && h.r >= -2 && h.q >= -3 && h.q <= 3 && distance(h, HOME) <= 3).every((h) => !w.landOf(s).findAt(h) && w.canWalk(w.landOf(s), h)));
   const piles = (pack: w.Goods = {}): w.State => ({ ...holding(pack, { nextId: 20, discoveries: ['kiln', 'mites', 'fluids'] }), seed: seed!, buildings: [pile(1, at(-3), { clay: 200 }), pile(2, at(3))] });
   const laid = (pack: w.Goods = {}, more: Partial<w.Track> = {}): w.State => {
     const end = (building: number) => ({ building, waitMs: 0, served: 0 });
@@ -945,7 +946,7 @@ describe('brine, paste and breeding', () => {
   });
 
   test('side by side it needs no aqueduct, and two Vats share', () => {
-    const [a, b] = neighbors(shore[0]!).filter((h) => w.isOnLand(h) && !w.landOf(1).findAt.has(hexKey(h)));
+    const [a, b] = neighbors(shore[0]!).filter((h) => w.isOnLand(h) && !w.landOf(1).findAt(h));
     const state = run(land({}, [building(1, 'wheel', shore[0]!), building(2, 'vat', a!, { peat: 10 }), building(3, 'vat', b!, { peat: 10 })]), 63_000);
     expect(Math.abs((stockOf(state, 2).paste ?? 0) - (stockOf(state, 3).paste ?? 0))).toBeLessThanOrEqual(2);
     expect((stockOf(state, 2).paste ?? 0) + (stockOf(state, 3).paste ?? 0)).toBeGreaterThanOrEqual(34);
@@ -1320,7 +1321,7 @@ describe('research', () => {
 
 describe('steam, glass and the two optional discoveries', () => {
   const heat = ['kiln', 'mites', 'capping', 'glass'] as const;
-  const rifts = (seed: number) => w.LAND.filter((h) => w.landOf(seed).findAt.get(hexKey(h)) === 'rift');
+  const rifts = (seed: number) => w.LAND.filter((h) => w.landOf(seed).findAt(h) === 'rift');
   const make = (id: number, kind: w.BuildingKind, hex: Axial, recipe: string | null, stock: w.Goods = {}, more: Partial<w.Building> = {}): w.Building =>
     ({ id, kind, hex, stock, recipe, workedMs: 0, heat: 0, ...(w.buildingDef(kind).isLong ? { facing: 0 } : {}), ...(w.buildingDef(kind).places ? { crew: { mites: w.buildingDef(kind).places!, food: 0, paste: 20, fedMs: 0, isOnPaste: false } } : {}), ...more });
   const base = (pack: w.Goods, buildings: w.Building[], more: Partial<w.State> = {}) => holding(pack, { nextId: 50, discoveries: heat, buildings, ...more });
@@ -1436,5 +1437,128 @@ describe('steam, glass and the two optional discoveries', () => {
     expect([...later.tracks[0]!.out, ...until(later, (s) => s.tracks[0]!.out.some((m) => m.load === 5)).tracks[0]!.out].some((m) => m.load === 5)).toBe(true);
     const back = until(given({ ...dressed, tracks: [{ ...dressed.tracks[0]!, out: [], back: dressed.tracks[0]!.back.concat(dressed.tracks[0]!.out).map((m) => ({ ...m, good: null, load: 0 })) }] }, { type: 'recall', track: 3, amount: 2 }), idle);
     expect(back.rocky.pack).toMatchObject({ worker: 2, pannier: 2 });
+  });
+});
+
+describe('the signal and the land without an edge', () => {
+  const at = (q: number, r = 0): Axial => ({ q, r });
+  const pile = (id: number, hex: Axial, stock: w.Goods = {}): w.Building => ({ id, kind: 'stockpile', hex, stock, recipe: null, workedMs: 0, heat: 0 });
+  /** Open tiles in a row out from the start, on a seed where nothing lies in the way. */
+  const seed = SEEDS.find((s) => Array.from({ length: 46 }, (_, q) => q).every((q) => !w.landOf(s).findAt(at(-q)) && !w.landOf(s).findAt(at(-q, 1))))!;
+  const base = (buildings: w.Building[], more: Partial<w.State> = {}): w.State => ({ ...w.newGame(seed), nextId: 90, buildings, ...more });
+  const stand = (state: w.State, hex: Axial): w.State => ({ ...state, rocky: { ...state.rocky, hex } });
+
+  test('land further out is the same for the same seed, in whatever order it is looked at', () => {
+    const tiles = Array.from({ length: 3000 }, (_, i) => at((i % 60) + 20, Math.floor(i / 60) - 25));
+    const look = (hexes: readonly Axial[]) => {
+      const land = w.makeLandOf(7);
+      return new Map(hexes.map((h) => [hexKey(h), land.findAt(h)]));
+    };
+    const [one, other] = [look(tiles), look([...tiles].reverse())];
+    expect([...one.values()].filter(Boolean).length).toBeGreaterThan(30);
+    for (const [key, kind] of one) expect(other.get(key)).toBe(kind);
+  });
+
+  test('further groups have room around them, grow, and get rarer', () => {
+    const groups = { near: [] as number[], far: [] as number[] };
+    for (const s of SEEDS.slice(0, 12)) {
+      const land = w.landOf(s);
+      for (const [name, middle] of [['near', at(-40)], ['far', at(-200)]] as const) {
+        const finds = Array.from({ length: 61 * 61 }, (_, i) => at(middle.q + (i % 61) - 30, Math.floor(i / 61) - 30)).filter((h) => distance(h, HOME) > 8 && land.findAt(h));
+        const left = new Map(finds.map((h) => [hexKey(h), h]));
+        while (left.size > 0) {
+          const group = [[...left.values()][0]!];
+          left.delete(hexKey(group[0]!));
+          const kind = land.findAt(group[0]!);
+          // What lies four tiles away or less belongs to the same group, and so is of one kind.
+          for (const h of group) for (const [key, o] of left) if (distance(h, o) <= 4) {
+            expect(land.findAt(o), `seed ${s}`).toBe(kind);
+            group.push(o);
+            left.delete(key);
+          }
+          if (kind !== 'brine') groups[name].push(group.length);
+        }
+      }
+    }
+    const mean = (all: number[]) => all.reduce((a, b) => a + b, 0) / all.length;
+    expect(groups.far.length).toBeLessThan(groups.near.length * 0.8);
+    expect(mean(groups.far)).toBeGreaterThan(mean(groups.near) * 1.5);
+  });
+
+  test('reaches 10 tiles from the start and from everything that is joined to it', () => {
+    const signal = (...hexes: Axial[]) => (h: Axial) => w.hasSignal(base(hexes.map((hex, i) => pile(i + 1, hex))), h);
+    expect([signal()(at(-10)), signal()(at(-11))]).toEqual([true, false]);
+    expect([signal(at(-10))(at(-20)), signal(at(-10))(at(-21))]).toEqual([true, false]);
+    // One that is too far from the others counts for nothing, until something joins it, also by a detour.
+    expect(signal(at(-20))(at(-20))).toBe(false);
+    expect(signal(at(-20), at(-10))(at(-30))).toBe(true);
+  });
+
+  test('a track carries it too', () => {
+    const hexes = [at(-9), at(-10), at(-11), at(-12)];
+    const track: w.Track = { id: 5, hexes, under: [], from: { building: 1, waitMs: 0, served: 0 }, to: { building: 2, waitMs: 0, served: 0 }, out: [], back: [], ...w.EMPTY_LARDER };
+    expect(w.hasSignal(base([], { tracks: [track] }), at(-22))).toBe(true);
+    expect(w.hasSignal(base([], { aqueducts: [{ id: 5, hexes, under: [], from: 1, to: 2 }] }), at(-22))).toBe(true);
+  });
+
+  test('Rocky goes five tiles beyond, slower with each, and no further', () => {
+    const state = base([]);
+    expect(refusal(state, { type: 'walk', hex: at(-16) })).toContain('too far from the signal');
+    const times = [-10, -11, -12, -13, -14, -15].map((q) => w.stepTime(w.signalOf(state), at(q)));
+    expect(times).toEqual([600, 840, 1080, 1320, 1560, 1800]);
+    const before = stand(state, at(-10));
+    const end = until(given(before, { type: 'walk', hex: at(-15) }), idle);
+    expect(end.rocky.hex).toEqual(at(-15));
+    // 6.6 seconds instead of 3, and a tick here and there.
+    expect(Math.abs(end.tick * FIXED_STEP_MS - 6600)).toBeLessThanOrEqual(500);
+  });
+
+  test('nothing is built without signal, and a new building opens more land', () => {
+    const state = { ...base([]), rocky: { ...w.newGame(seed).rocky, hex: at(-8), pack: { block: 10 } } };
+    expect(refusal(state, { type: 'build', kind: 'stockpile', hex: at(-11) })).toContain('There is no signal here');
+    const built = until(given(state, { type: 'build', kind: 'stockpile', hex: at(-10) }), idle);
+    expect(refusal(built, { type: 'build', kind: 'stockpile', hex: at(-20) })).toBeUndefined();
+  });
+
+  test('a part that is cut off goes on, and Rocky walks back from there, slowly', () => {
+    const machine: w.Building = { id: 2, kind: 'grinder', hex: at(-20), stock: { quartz: 10 }, recipe: 'grind', workedMs: 0, heat: 0 };
+    const whole = base([pile(1, at(-10)), { ...machine, recipe: w.recipesAt(seed, 'grinder', at(-20)).find((r) => r.needs.quartz)!.id }]);
+    const cut = stand({ ...whole, buildings: whole.buildings.slice(1) }, at(-20, 1));
+    expect([w.hasSignal(whole, at(-20)), w.isInReach(cut, at(-20)), w.owned(cut).quartz]).toEqual([true, false, undefined]);
+    expect(refusal(cut, { type: 'remove', building: 2 })).toContain('too far from the signal');
+    expect(run(cut, 30_000).buildings[0]!.stock.grit).toBeGreaterThan(0);
+    expect(until(given(cut, { type: 'walk', hex: HOME }), idle).rocky.hex).toEqual(HOME);
+    // An order from before is left out with a word.
+    const ordered = given(stand(whole, at(-12)), { type: 'walk', hex: at(-22) });
+    expect(until({ ...ordered, buildings: whole.buildings.slice(1) }, idle).notice?.text).toContain('no signal there any more');
+  });
+
+  test('nobody gets away by taking the last Stockpile along', () => {
+    let state: w.State = { ...base([]), rocky: { ...w.newGame(seed).rocky, pack: { block: 10 } } };
+    state = until(given(state, { type: 'build', kind: 'stockpile', hex: at(-10) }, { type: 'build', kind: 'stockpile', hex: at(-9) }), idle);
+    state = until(given(state, { type: 'remove', building: state.buildings[1]!.id }, { type: 'walk', hex: at(-19) }), idle);
+    state = until(given(state, { type: 'build', kind: 'stockpile', hex: at(-20) }), idle);
+    state = until(given(state, { type: 'remove', building: state.buildings[0]!.id }), idle);
+    expect(refusal(state, { type: 'build', kind: 'stockpile', hex: at(-21) })).toContain('no signal');
+  });
+
+  test('a large base is quick enough, and a long track finds its way', () => {
+    const many = Array.from({ length: 400 }, (_, i) => pile(i + 1, at(-(i % 40) * 3, Math.floor(i / 40) * 4 + 2)));
+    const start = process.hrtime.bigint();
+    const signal = w.makeSignal(many.map((b) => b.hex));
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    expect(signal.far).toBeGreaterThan(100);
+    expect(ms).toBeLessThan(500);
+    const state = base([pile(1, at(-8)), pile(2, at(-18)), pile(3, at(-28)), pile(4, at(-38))]);
+    expect(w.trackWay(state, [at(-8), at(-38)])).toBeDefined();
+  });
+
+  test('a cap also goes on a rift further out', () => {
+    const land = w.landOf(seed);
+    const rift = Array.from({ length: 81 * 81 }, (_, i) => at((i % 81) - 40, Math.floor(i / 81) - 40)).find((h) => distance(h, HOME) > 19 && land.findAt(h) === 'rift' && neighbors(h).some((n) => !land.findAt(n)))!;
+    const beside = neighbors(rift).find((n) => w.canWalk(land, n))!;
+    const chain: w.Building[] = [1, 2, 3, 4, 5, 6].map((i) => pile(i, at(Math.round((rift.q * i) / 7), Math.round((rift.r * i) / 7))));
+    const state = { ...base([...chain], { discoveries: ['kiln', 'mites', 'capping'] }), rocky: { ...w.newGame(seed).rocky, hex: beside, pack: { brick: 12, sealant: 6 } } };
+    expect(until(given(state, { type: 'build', kind: 'cap', hex: rift }), idle).buildings.at(-1)).toMatchObject({ kind: 'cap', recipe: 'vent' });
   });
 });
