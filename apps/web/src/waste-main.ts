@@ -5,7 +5,8 @@ import { distance, equals, FIXED_STEP_MS, wasteland as w, type Axial } from '@he
 import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
 import { placePopup, roomAt, type Box, type Side } from './popup.ts';
-import { WASTE_ART } from './waste-art.ts';
+import type { Timed } from './perf.ts';
+import { SOLID_ART, WASTE_ART } from './waste-art.ts';
 import { buildPanel, closesPanel, BELOW, buildProblem, costPanel, dragTo, gamePanel, goalPanel, gripOf, ground, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, researchPanel, rockyPanel, stepPanel, tilePanel, TOOL_KEYS, toolsOf, treePanel, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
 
 /** The new game in the wasteland (D72), at /wasteland.html, beside the old one until it can replace it. */
@@ -49,7 +50,9 @@ const shown = new Map<string, string>();
 /** Nothing is placed or drawn any more. */
 const DONE = { placing: null, points: [], grip: null } as const;
 
-const map = createWasteMap(part('field'), WASTE_ART, {
+/** The rendered look is a trial. L changes between it and the drawn one (D96). */
+let isSolid = true;
+const map = createWasteMap(part('field'), SOLID_ART, {
   onTap(hex) {
     if (isClosing) return;
     if (view.route) return bend(nearestTile(hex), hex, true);
@@ -418,6 +421,9 @@ addEventListener('keydown', (e) => {
   else if (kind) act({ type: 'place', kind });
   else if (e.code === 'KeyQ') {
     if (state.other && !e.repeat) act({ type: 'switch' });
+  } else if (e.code === 'KeyL') {
+    isSolid = !isSolid;
+    map.dress(isSolid ? SOLID_ART : WASTE_ART);
   } else if (e.code === 'KeyP') {
     if (!e.repeat) act({ type: 'plan-mode' });
   } else if (e.code === 'Delete' && view.marked.length > 0) act({ type: 'unplan', ghosts: view.marked });
@@ -510,11 +516,21 @@ function refresh() {
 }
 refresh();
 
+/** Only for development: `npm run dev`, or `?perf` in the address of a build. F3 hides it. */
+let addTime: ((what: Timed, ms: number) => void) | undefined;
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('perf')) {
+  void import('./perf.ts').then(({ showTimings }) => (addTime = showTimings(document.body)));
+}
+
 startLoop(FIXED_STEP_MS, (steps) => {
   const before = state.notice;
+  const began = performance.now();
   for (let i = 0; i < steps; i++) state = w.tick(state, FIXED_STEP_MS);
+  const ticked = performance.now();
+  addTime?.('sim', (ticked - began) / steps);
   if (state.notice && state.notice !== before) say(state.notice.text);
   refresh();
+  addTime?.('panel', performance.now() - ticked);
 });
 setInterval(save, SAVE_MS);
 addEventListener('pagehide', save);

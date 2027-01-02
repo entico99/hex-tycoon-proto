@@ -66,15 +66,29 @@ const COLORS = {
   stone: '#565b57', stoneEdge: '#1c1f1e', arrow: 'rgb(226 205 160 / 0.5)', dock: '#3f484c', dockRim: '#7c8990', dockHole: '#0f1213', trough: '#8a4a32', troughLight: '#b96d49', brineFlow: '#2f8087', ripple: 'rgb(190 240 232 / 0.75)', pipe: '#8a6a3c', pipeLight: '#c79a55', pipeShine: '#ecd09a', steam: 'rgb(255 255 255 / 0.55)', mark: 'rgb(12 14 15 / 0.88)',
   below: 'rgb(226 205 160 / 0.45)', scorched: '#1b1513', place: 'rgb(226 205 160 / 0.75)', lava: ['#7a2413', '#d9501c', '#ffb347'],
 };
+/** Over a pictured ground. */
+const PICTURED = { line: 'rgb(0 0 0 / 0.2)', shore: '#8f8676', wet: '#3b3026' };
+/** Sides of a ground picture in pixels. The nearest one that is large enough is drawn. */
+const GROUND_SIZES = [256, 512, 1024, 2048];
 const FIND_GROUND: Readonly<Partial<Record<wasteland.FindKind, string>>> = { basalt: '#25292b', quartz: '#2e3133', grove: '#2b2a1e', burrow: '#2f2822', rift: '#241e1b' };
 
+/** Pictures of a long building for each of its six directions, because light falls from one side only. */
+interface Turned {
+  readonly src: readonly string[];
+  readonly glow: readonly string[];
+}
+
 export interface WasteArt {
+  /** Seamless pictures of the ground and of brine, `side` world units wide. Without them both are plain. */
+  readonly ground?: { readonly land: string; readonly brine: string; readonly side: number };
+  /** Goods as they lie in a Stockpile. The others show their icon. */
+  readonly piles?: Readonly<Partial<Record<wasteland.GoodId, string>>>;
   /** Pictures of finds, of which each tile takes one. Rifts and brine are drawn. */
   readonly finds: Readonly<Partial<Record<wasteland.FindKind, readonly string[]>>>;
   readonly clay: string;
   readonly spire: string;
   /** `glow` shows while it works. `part` turns then, or slides from side to side. */
-  readonly buildings: Readonly<Record<wasteland.BuildingKind, { readonly src: string; readonly glow?: string; readonly part?: string; readonly slides?: true }>>;
+  readonly buildings: Readonly<Record<wasteland.BuildingKind, { readonly src: string; readonly glow?: string; readonly part?: string; readonly slides?: true; readonly turned?: Turned }>>;
   readonly mite: CarrierArt;
   readonly goods: Readonly<Record<wasteland.GoodId, string>>;
   /** Of each Rocky. */
@@ -176,12 +190,13 @@ interface Mouth extends Point {
 /** A number for each tile that looks random and never changes. For looks only. */
 const pickOf = ({ q, r }: Axial): number => (Math.imul(q + 91, 0x9e3779b1) ^ Math.imul(r + 57, 0x85ebca6b)) >>> 16;
 
-export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, stepMs: number) {
+export function createWasteMap(root: HTMLElement, firstArt: WasteArt, hooks: Hooks, stepMs: number) {
   const make = () => {
     const canvas = document.createElement('canvas');
     root.append(canvas);
     return { canvas, ctx: canvas.getContext('2d')! };
   };
+  let art = firstArt;
   const still = make();
   const rows = new Map<wasteland.GoodId | null, number>([[null, 0], ...wasteland.GOODS.map(({ id }, i) => [id, i + 1] as const)]);
   const mites = createMiteLayer([art.mite, ...wasteland.GOODS.map(({ id }) => ({ ...art.mite, badge: art.goods[id] }))], (text) => console.warn(text));
@@ -267,6 +282,27 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.rotate(angle);
     ctx.drawImage(sprites.get(src, px, px, { isUnderLens: false }), -wide / 2, -wide / 2, wide, wide);
     ctx.restore();
+  };
+
+  /** A building, or its glow. */
+  const drawBuilding = (ctx: CanvasRenderingContext2D, building: Pick<wasteland.Building, 'kind' | 'hex' | 'facing'>, layer: 'src' | 'glow' = 'src') => {
+    const { turned, ...one } = art.buildings[building.kind];
+    const { at, angle, size } = poseOf(building);
+    // Two tiles lie at 30 degrees or any 60 more.
+    const src = turned ? turned[layer][(Math.round(angle / (Math.PI / 3) - 0.5) + 6) % 6] : one[layer];
+    if (src) picture(ctx, src, at, size, turned ? 0 : angle);
+  };
+  const patterns = new WeakMap<HTMLCanvasElement, CanvasPattern>();
+  /** What the ground is filled with. Undefined until its picture is loaded. */
+  const groundOf = (ctx: CanvasRenderingContext2D, which: 'land' | 'brine'): CanvasPattern | undefined => {
+    if (!art.ground || !sprites.has(art.ground[which])) return undefined;
+    const { side } = art.ground;
+    const px = GROUND_SIZES.find((size) => size >= side * camera.zoom * ratio) ?? GROUND_SIZES.at(-1)!;
+    const tile = sprites.get(art.ground[which], px, px, { isUnderLens: false });
+    const pattern = patterns.get(tile) ?? ctx.createPattern(tile, 'repeat')!;
+    patterns.set(tile, pattern);
+    pattern.setTransform(new DOMMatrix().scale(side / px));
+    return pattern;
   };
 
   /** How a line lies between the tiles of two buildings. It is worked out once. */
@@ -522,9 +558,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.beginPath();
     for (const ghost of state.plan) {
       if (ghost.type !== 'build') continue;
-      const { at, angle, size } = poseOf(ghost);
       ctx.globalAlpha = 0.65;
-      picture(ctx, art.buildings[ghost.kind].src, at, size, angle);
+      drawBuilding(ctx, ghost);
       ctx.globalAlpha = 1;
       for (const hex of wasteland.tilesOf(ghost)) outline(ctx, hexToWorld(hex), 0.9);
     }
@@ -542,7 +577,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.fillStyle = COLORS.fog;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     enter(ctx);
-    const fill = (hexes: readonly Axial[], color: string) => {
+    const fill = (hexes: readonly Axial[], color: string | CanvasPattern) => {
       ctx.beginPath();
       for (const hex of hexes) outline(ctx, hexToWorld(hex), 1.01);
       ctx.fillStyle = color;
@@ -578,18 +613,23 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    fill(seen.filter((h) => pickOf(h) % 2 === 0), COLORS.land);
-    fill(seen.filter((h) => pickOf(h) % 2 === 1), COLORS.landLight);
-    for (const [kind, color] of Object.entries(FIND_GROUND)) fill(finds.filter((f) => f.kind === kind).map((f) => f.hex), color);
+    const ground = groundOf(ctx, 'land');
+    if (ground) fill(seen, ground);
+    else {
+      fill(seen.filter((h) => pickOf(h) % 2 === 0), COLORS.land);
+      fill(seen.filter((h) => pickOf(h) % 2 === 1), COLORS.landLight);
+    }
+    if (!ground) for (const [kind, color] of Object.entries(FIND_GROUND)) fill(finds.filter((f) => f.kind === kind).map((f) => f.hex), color);
     ctx.beginPath();
     if (hasLines) for (const hex of seen) outline(ctx, hexToWorld(hex));
-    ctx.strokeStyle = COLORS.line;
+    ctx.strokeStyle = ground ? PICTURED.line : COLORS.line;
     ctx.stroke();
 
     const brine = finds.filter((f) => f.kind === 'brine').map((f) => f.hex);
     const isBrine = (hex: Axial) => land.findAt(hex) === 'brine';
-    fill(brine, COLORS.brine);
-    fill(brine.filter((h) => neighbors(h).every(isBrine)), COLORS.brineDeep);
+    const water = groundOf(ctx, 'brine');
+    fill(brine, water ?? COLORS.brine);
+    if (!water) fill(brine.filter((h) => neighbors(h).every(isBrine)), COLORS.brineDeep);
     const edges = (hexes: readonly Axial[], isIn: (hex: Axial) => boolean, color: string, width: number) => {
       ctx.beginPath();
       for (const hex of hexes) {
@@ -606,7 +646,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       ctx.lineCap = 'round';
       ctx.stroke();
     };
-    edges(brine, isBrine, COLORS.shore, 2.5);
+    if (water) for (const [color, width] of [[PICTURED.wet, 11], [PICTURED.shore, 5]] as const) edges(brine, isBrine, color, width);
+    else edges(brine, isBrine, COLORS.shore, 2.5);
 
     const rift = finds.filter((f) => f.kind === 'rift').map((f) => f.hex);
     const shapes = rift.map((hex) => ({
@@ -648,8 +689,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     }
     for (const building of state.buildings) {
       const { kind, stock, crew } = building;
-      const { at, angle, size } = poseOf(building);
-      picture(ctx, art.buildings[kind].src, at, size, angle);
+      const { at, angle } = poseOf(building);
+      drawBuilding(ctx, building);
       // Places that no mite has taken.
       for (let i = crew?.mites ?? 0; crew && i < wasteland.buildingDef(kind).places!; i++) {
         const { x, y } = onWay(kind, (i * roundOf(kind)) / wasteland.buildingDef(kind).places!);
@@ -669,7 +710,9 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         ctx.stroke();
       }
       const held = kind === 'stockpile' && wasteland.goodsIn(stock)[0];
-      if (held) picture(ctx, art.goods[held[0]], at, 0.95);
+      const pile = held && art.piles?.[held[0]];
+      if (pile) picture(ctx, pile, at, PICTURE_SIZE);
+      else if (held) picture(ctx, art.goods[held[0]], at, 0.95);
     }
     for (const building of state.buildings) for (const join of wasteland.joinsOf(state, building)) drawJoin(ctx, join);
     for (const track of state.tracks) {
@@ -723,14 +766,13 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     }
     for (const building of state.buildings) {
       if (wasteland.statusNow(state, building) !== 'working') continue;
-      const { glow, part, slides } = art.buildings[building.kind];
+      const { part, slides } = art.buildings[building.kind];
       const { at, angle, size } = poseOf(building);
       const slide = (Math.abs(((now / SLIDE_MS) % 1) * 2 - 1) - 0.5) * 24;
       if (part && slides) picture(ctx, part, { x: at.x + slide * Math.cos(angle), y: at.y + slide * Math.sin(angle) }, size, angle);
       else if (part) picture(ctx, part, at, PICTURE_SIZE, now / 500);
-      if (!glow) continue;
       ctx.globalAlpha = 0.8 + 0.2 * Math.sin(now / 110) * Math.sin(now / 173);
-      picture(ctx, glow, at, size, angle);
+      drawBuilding(ctx, building, 'glow');
       ctx.globalAlpha = 1;
     }
     for (const building of state.buildings) {
@@ -785,8 +827,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       }
       if (job.type !== 'build') return;
       ctx.globalAlpha = 0.3 + 0.6 * (share ?? 0);
-      const { at, angle, size } = poseOf(job);
-      picture(ctx, art.buildings[job.kind].src, at, size, angle);
+      drawBuilding(ctx, job);
       ctx.globalAlpha = 1;
     });
     const mark = (hex: Axial, color: string, width: number, size = 0.95) => {
@@ -840,8 +881,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     }
     if (marks.ghost) {
       ctx.globalAlpha = 0.65;
-      const { at, angle, size } = poseOf(marks.ghost);
-      picture(ctx, art.buildings[marks.ghost.kind].src, at, size, angle);
+      drawBuilding(ctx, marks.ghost);
       ctx.globalAlpha = 1;
       for (const hex of wasteland.tilesOf(marks.ghost)) mark(hex, marks.ghost.isGood ? COLORS.good : COLORS.bad, 2.5);
       for (const hex of marks.joins) mark(hex, COLORS.good, 2, 0.8);
@@ -990,6 +1030,11 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     mark(next: WasteMarks) {
       if (JSON.stringify(marks) !== JSON.stringify(next)) isMovingStale = true;
       marks = next;
+    },
+    /** Other pictures for the ground, the finds and the buildings. */
+    dress(next: WasteArt) {
+      art = next;
+      invalidate();
     },
     panBy: (dx: number, dy: number) => moveCamera(pan(camera, dx, dy)),
     recenter,
