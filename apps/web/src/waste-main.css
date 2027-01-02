@@ -450,3 +450,146 @@ body {
   color: #a3aeab;
   text-overflow: ellipsis;
 }
+
+/* What is researched now, in the corner at the top right. */
+.side {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  gap: 8px;
+  width: 236px;
+}
+
+.side .card {
+  position: static;
+}
+
+#research {
+  padding: 8px;
+}
+
+#step h2 {
+  margin-top: 0;
+}
+
+#step p.quiet {
+  margin-bottom: 2px;
+}
+
+#research p,
+#research .row {
+  margin: 6px 2px 0;
+}
+
+#research .bar {
+  margin: 6px 2px 2px;
+}
+
+.card .open {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+}
+
+.open .grow {
+  flex: 1;
+}
+
+.open small {
+  display: block;
+  color: #a3aeab;
+}
+
+/* All discoveries. */
+#tree {
+  z-index: 1;
+  top: 8px;
+  left: 50%;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  background: #14181a;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+  transform: translateX(-50%);
+}
+
+#tree h1 {
+  padding-right: 40px;
+}
+
+.tree {
+  position: relative;
+}
+
+.tree svg {
+  position: absolute;
+}
+
+.tree path {
+  fill: none;
+  stroke: #46535a;
+  stroke-width: 2;
+}
+
+.tree path.found {
+  stroke: #8ccf9a;
+}
+
+.node {
+  position: absolute;
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  width: 204px;
+  height: 190px;
+  padding: 8px 9px;
+  border: 1px solid #46535a;
+  border-radius: 7px;
+  background: #1c2326;
+}
+
+.node small,
+.node p {
+  color: #a3aeab;
+  font-size: 12px;
+}
+
+.node .foot {
+  margin-top: auto;
+}
+
+.node .row {
+  margin: 4px 0 0;
+}
+
+.node .bar {
+  margin: 6px 0 2px;
+}
+
+.node .status {
+  font-size: 13px;
+}
+
+.node.found {
+  border-color: #4d7657;
+}
+
+.node.found .status {
+  color: #8ccf9a;
+}
+
+.node.now {
+  border-color: #f0a040;
+  background: #33291f;
+}
+
+.node.planned {
+  border-color: #a87738;
+}
+
+.node.later {
+  border-style: dashed;
+  opacity: 0.7;
+}

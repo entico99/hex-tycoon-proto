@@ -16,7 +16,7 @@ export * from './waste-tracks.ts';
  * plain JSON and whole numbers, and `tick` and `order` are pure, like the rest of the sim.
  */
 
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 /** Worker Mites that stay in a machine and run it (D76). */
 export interface Crew extends Larder {
@@ -55,7 +55,8 @@ export type Job = {
   | { readonly type: 'staff' | 'dismiss'; readonly building: number; readonly amount: number }
   | { readonly type: 'serve'; readonly building: number; readonly good: FoodId; readonly amount: number }
   | { readonly type: 'fill'; readonly building: number; readonly goods: Goods }
-  | { readonly type: 'research'; readonly discovery: DiscoveryId }
+  /** Brings goods for a discovery to the nearest Research Lab. */
+  | { readonly type: 'deliver'; readonly discovery: DiscoveryId; readonly goods: Goods }
   | { readonly type: 'revive' }
   /** From the pack into a Stockpile, and from any building into the pack. */
   | { readonly type: 'stow' | 'take'; readonly building: number; readonly good: GoodId }
@@ -81,6 +82,11 @@ export interface Rocky {
   readonly pack: Goods;
 }
 
+export interface Study {
+  readonly paid: Goods;
+  readonly ms: number;
+}
+
 export interface State {
   readonly version: number;
   readonly seed: number;
@@ -100,7 +106,10 @@ export interface State {
   /** Small goals that were reached. */
   readonly badges: readonly BadgeId[];
   readonly discoveries: readonly DiscoveryId[];
-  readonly research: { readonly id: DiscoveryId; readonly leftMs: number } | null;
+  /** What all Labs work on: the first one now, the others after it (D85). */
+  readonly research: readonly DiscoveryId[];
+  /** What was delivered for a discovery so far, and the time spent on it. It stays when the player changes to another one. */
+  readonly studies: Partial<Readonly<Record<DiscoveryId, Study>>>;
   /** The last thing that went wrong or was finished, and when. */
   readonly notice: { readonly tick: number; readonly text: string } | null;
 }
@@ -119,7 +128,10 @@ export type Order =
   | { readonly type: 'turn'; readonly building: number; readonly facing?: number }
   | { readonly type: 'fill' | 'remove'; readonly building: number }
   | { readonly type: 'stow' | 'take'; readonly building: number; readonly good: GoodId }
-  | { readonly type: 'research'; readonly discovery: DiscoveryId }
+  /** What the Labs work on now, what they do after the others, or what they leave out. */
+  | { readonly type: 'research' | 'line-up' | 'drop'; readonly discovery: DiscoveryId }
+  /** Rocky brings what the discovery of now still lacks, as far as there is some. */
+  | { readonly type: 'deliver' }
   /** Frees the second Rocky. Then `switch` chooses which of the two takes orders. */
   | { readonly type: 'revive' | 'switch' }
   | { readonly type: 'recipe'; readonly building: number; readonly recipe: string }
@@ -152,7 +164,7 @@ export const allJobs = ({ jobs, other }: State): readonly Job[] => (other ? [...
 export const newGame = (seed: number): State => ({
   version: SAVE_VERSION, seed, tick: 0, nextId: 1,
   rocky: newRocky(1, { q: 0, r: 0 }), other: null, shell: shellPlace(seed),
-  jobs: [], buildings: [], tracks: [], aqueducts: [], badges: [], discoveries: [], research: null, notice: null,
+  jobs: [], buildings: [], tracks: [], aqueducts: [], badges: [], discoveries: [], research: [], studies: {}, notice: null,
 });
 
 /** The tiles of a building, or of one that is still to be built. Goods go in at the first and come out at the last. */
@@ -163,7 +175,21 @@ const covers = (building: Pick<Building, 'kind' | 'hex' | 'facing'>, hex: Axial)
 export const buildingAt = (state: State, hex: Axial) => state.buildings.find((b) => covers(b, hex));
 const buildingOf = (state: State, id: number) => state.buildings.find((b) => b.id === id);
 
-const labOf = (state: State) => state.buildings.find((b) => b.kind === 'lab');
+const labsOf = (state: State) => state.buildings.filter((b) => b.kind === 'lab');
+
+/** What was done for a discovery so far. */
+export const studyOf = (state: State, id: DiscoveryId): Study => state.studies[id] ?? { paid: {}, ms: 0 };
+/** What a discovery still lacks of its price. */
+export const unpaid = (state: State, id: DiscoveryId): Goods => (state.discoveries.includes(id) ? {} : lacks(studyOf(state, id).paid, discoveryDef(id).price));
+/** Whether the Labs are at work: the whole price of the first discovery in the line is in. */
+export const isResearching = (state: State): boolean => state.research.length > 0 && labsOf(state).length > 0 && goodsIn(unpaid(state, state.research[0]!)).length === 0;
+/** What Labs still take, all of them together. Some may lie in one that was brought for an earlier discovery. */
+const wanted = (state: State): Goods => {
+  const [id] = state.research;
+  return id ? lacks(labsOf(state).reduce((sum, b) => plus(sum, b.stock), {}), unpaid(state, id)) : {};
+};
+/** As much of some goods as there is in others. */
+const upTo = (goods: Goods, most: Goods): Goods => Object.fromEntries(goodsIn(goods).flatMap(([id, n]) => ((most[id] ?? 0) > 0 ? [[id, Math.min(n, most[id]!)]] : [])));
 
 /** What a machine can make on this tile. Empty for buildings that make nothing. */
 export function recipesAt(seed: number, kind: BuildingKind, hex: Axial): readonly Recipe[] {
@@ -238,10 +264,10 @@ function needsOf(job: Job): Goods {
     case 'build': return buildingDef(job.kind).cost;
     case 'work':
     case 'reroute':
+    case 'deliver':
     case 'fill': return job.goods;
     case 'staff': return { worker: job.amount };
     case 'serve': return { [job.good]: job.amount };
-    case 'research': return discoveryDef(job.discovery).price;
     case 'revive': return { solvent: 1 };
     case 'track':
     case 'aqueduct': return priceOf(job.type, job);
@@ -425,7 +451,7 @@ export function cargoBetween(state: State, from: Axial, to: Axial, line: LineKin
   if (!first || !last || equals(inEnd(state, from), inEnd(state, to))) return [];
   const gives = choicesAt(state, first, from).flatMap((r) => goodsIn(r.gives).map(([id]) => id));
   // A crew takes food too.
-  const takes: readonly GoodId[] = [...choicesAt(state, last, to).flatMap(usesOf), ...(buildingDef(last).places ? ['peat', 'paste'] as const : [])];
+  const takes: readonly GoodId[] = last === 'lab' ? DISCOVERIES.flatMap((d) => goodsIn(d.price).map(([id]) => id)) : [...choicesAt(state, last, to).flatMap(usesOf), ...(buildingDef(last).places ? ['peat', 'paste'] as const : [])];
   const fits = GOODS.map(({ id }) => id).filter((id) => isFluid(id) === (line === 'aqueduct'));
   if (line === 'aqueduct') return fits.filter((id) => gives.includes(id) && takes.includes(id));
   return fits.filter((id) => (first === 'stockpile' || gives.includes(id)) && (last === 'stockpile' || takes.includes(id)));
@@ -433,7 +459,7 @@ export function cargoBetween(state: State, from: Axial, to: Axial, line: LineKin
 /** Whether a track can begin or end here, at a building that gives or takes goods, or an aqueduct, at one with brine. */
 export function isLineEnd(state: State, hex: Axial, line: LineKind): boolean {
   const kind = kindAt(state, hex);
-  if (kind === 'stockpile') return line === 'track';
+  if (kind === 'stockpile' || kind === 'lab') return line === 'track';
   return !!kind && recipesAt(state.seed, kind, hex).some((r) => [...usesOf(r), ...goodsIn(r.gives).map(([id]) => id)].some((id) => isFluid(id) === (line === 'aqueduct')));
 }
 /** Whether a line would carry something only the other way than it was drawn. It is laid that way then. */
@@ -554,16 +580,35 @@ export function order(state: State, asked: Order): Outcome {
       if (goodsIn(goods).length > 0) return addJob(state, { type: 'fill', building: machine.id, goods });
       return no(goodsIn(needs).length === 0 ? 'Needs Peat as fuel' : `Needs ${inWords(needs)} for each round`);
     }
-    case 'research': {
-      const { isLater, price } = discoveryDef(asked.discovery);
-      const before = DISCOVERIES[DISCOVERIES.findIndex((d) => d.id === asked.discovery) - 1];
+    case 'research':
+    case 'line-up': {
+      const { type, discovery: id } = asked;
+      const { isLater, needs } = discoveryDef(id);
+      const isNow = type === 'research';
       if (isLater) return no('This comes with the next version');
-      if (before && !state.discoveries.includes(before.id)) return no(`Needs the discovery ${before.label}`);
-      if (!labOf(state) && !allJobs(state).some((j) => j.type === 'build' && j.kind === 'lab')) return no('Needs a Research Lab');
-      if (state.discoveries.includes(asked.discovery)) return no('This is discovered already');
-      if (state.research || allJobs(state).some((j) => j.type === 'research')) return no('The Research Lab is busy');
-      const problem = payable(state, price);
-      return problem ? no(problem) : addJob(state, asked);
+      if (state.discoveries.includes(id)) return no('This is discovered already');
+      if (isNow ? state.research[0] === id : state.research.includes(id)) return no(isNow ? 'The Labs work on this already' : 'It is in the line already');
+      const before = needs.find((n) => !state.discoveries.includes(n) && (isNow || !state.research.includes(n)));
+      if (before) return no(`Needs the discovery ${discoveryDef(before).label}`);
+      return yes({ ...state, research: isNow ? [id, ...state.research.filter((r) => r !== id)] : [...state.research, id] });
+    }
+    case 'drop': {
+      if (!state.research.includes(asked.discovery)) return no('It is not in the line');
+      // What needs it cannot stay either.
+      const research = state.research.reduce<readonly DiscoveryId[]>((kept, id) =>
+        (id !== asked.discovery && discoveryDef(id).needs.every((n) => state.discoveries.includes(n) || kept.includes(n)) ? [...kept, id] : kept), []);
+      return yes({ ...state, research });
+    }
+    case 'deliver': {
+      const [id] = state.research;
+      if (!id) return no('Choose a discovery first');
+      if (labsOf(state).length === 0 && !allJobs(state).some((j) => j.type === 'build' && j.kind === 'lab')) return no('Needs a Research Lab');
+      const open = unpaid(state, id);
+      if (goodsIn(open).length === 0) return no('All of it is there');
+      const missing = lacks(allJobs(state).reduce<Goods>((sum, j) => (j.type === 'deliver' && j.discovery === id ? plus(sum, j.goods) : sum), {}), open);
+      if (goodsIn(missing).length === 0) return no('Rocky has this order already');
+      const goods = upTo(missing, forecast(state));
+      return goodsIn(goods).length === 0 ? no(`Needs ${inWords(missing)} more`) : addJob(state, { type: 'deliver', discovery: id, goods });
     }
     case 'revive': {
       if (!state.shell) return no('The second Rocky is free already');
@@ -590,7 +635,7 @@ export function order(state: State, asked: Order): Outcome {
       if (aqueductsOf(state, building.id).length > 0) return no('Take up its aqueducts first');
       if (allJobs(state).some((j) => (j.type === 'track' || j.type === 'aqueduct') && (covers(building, j.from) || covers(building, j.to)))) return no('Rocky still has work here');
       if (allJobs(state).some((j) => 'building' in j && j.building === building.id)) return no('Rocky still has work here');
-      if (building.kind === 'lab' && (state.research || allJobs(state).some((j) => j.type === 'research'))) return no('The Research Lab is busy');
+      if (building.kind === 'lab' && labsOf(state).length === 1 && allJobs(state).some((j) => j.type === 'deliver')) return no('Rocky still has work here');
       return addJob(state, { type: 'remove', building: building.id });
     }
     case 'recipe': {
@@ -694,7 +739,7 @@ const withPack = (state: State, pack: Goods): State => ({ ...state, rocky: { ...
 
 /** Where a job is done. Undefined if what it needs is not there. */
 const siteOf = (state: State, job: Job): Axial | undefined =>
-  job.type === 'research' ? labOf(state)?.hex
+  job.type === 'deliver' ? nearest(state, (b) => b.kind === 'lab')?.hex
     : job.type === 'revive' ? state.shell!
     : job.type === 'track' || job.type === 'aqueduct' ? job.hexes[job.done]
     : job.type === 'reroute' ? (newTiles(without(state, job.line)!.line, job)[job.done] ?? job.hexes[0])
@@ -836,9 +881,9 @@ function complete(state: State, job: Job): State {
       const filled = plus(pack, { worker: job.amount });
       return fitsPack(filled) ? finish(withPack(withBuilding(state, { ...machine, crew: { ...machine.crew!, mites: machine.crew!.mites - job.amount } }), filled)) : fail(state, 'Rocky’s pack is full');
     }
-    case 'research': {
-      const { price, ms } = discoveryDef(job.discovery);
-      return finish(withPack({ ...state, research: { id: job.discovery, leftMs: ms } }, plus(pack, price, -1)));
+    case 'deliver': {
+      const { paid, ms } = studyOf(state, job.discovery);
+      return finish(withPack({ ...state, studies: { ...state.studies, [job.discovery]: { paid: plus(paid, job.goods), ms } } }, plus(pack, job.goods, -1)));
     }
     case 'revive': {
       // A Vat that made the solvent goes back to what else it makes.
@@ -923,6 +968,12 @@ function runRocky(state: State, dt: number): State {
   }
   const job = state.jobs[0];
   if (!job) return state;
+  if (job.type === 'deliver') {
+    // Mites, or the other Rocky, may have brought some of it in the meantime.
+    const goods = upTo(job.goods, unpaid(state, job.discovery));
+    if (goodsIn(goods).length === 0) return finish(state);
+    if (goodsIn(lacks(goods, job.goods)).length > 0) return { ...state, jobs: [{ ...job, goods }, ...state.jobs.slice(1)] };
+  }
   const site = siteOf(state, job);
   if (!site && state.other?.jobs.some((j) => j.type === 'build' && j.kind === 'lab')) return state;
   if (!site) return fail(state, 'There is no Research Lab, so Rocky left the research out');
@@ -1009,7 +1060,7 @@ function runMachine(before: Building, dt: number, byHand: boolean): Building {
   return workedMs < ms ? { ...building, stock, heat, workedMs } : { ...building, stock: plus(stock, gives), heat, workedMs: 0 };
 }
 
-/** A Stockpile that touches an end of a machine with a crew, and trades with it without a track (D79). */
+/** A Stockpile that touches an end of a machine with a crew, or a Research Lab, and trades with it without a track (D79, D85). */
 export interface Join {
   readonly pile: Building;
   /** The end of the machine that it trades with. */
@@ -1025,12 +1076,12 @@ export interface Join {
 /** Everything that a machine can make where it stands. */
 const madeBy = (state: State, { kind, hex }: Building): ReadonlySet<GoodId> => new Set(recipesAt(state.seed, kind, hex).flatMap((r) => goodsIn(r.gives).map(([good]) => good)));
 
-/** Every Stockpile that touches a machine with places for a crew. One that touches both ends supplies what the machine uses, and takes anything else. */
+/** Every Stockpile that touches a machine with places for a crew, or a Lab, which takes only. One that touches both ends supplies what the machine uses, and takes anything else. */
 export function joinsOf(state: State, machine: Building): readonly Join[] {
   // All walls of a machine of one tile are its entry and its exit.
   const [entry, exit = entry] = tilesOf(machine);
-  if (!entry || !exit || !buildingDef(machine.kind).places) return [];
-  const takes = takesIn(machine);
+  if (!entry || !exit || (!buildingDef(machine.kind).places && machine.kind !== 'lab')) return [];
+  const takes = takesIn(state, machine);
   const now = machine.recipe ? goodsIn(recipeDef(machine.recipe)!.gives)[0]![0] : null;
   const makes = madeBy(state, machine);
   return state.buildings.flatMap((pile): Join[] => {
@@ -1087,7 +1138,7 @@ function supply(before: State, id: number): State {
   let state = before;
   for (const { pile, good } of joinsOf(state, buildingOf(state, id)!).filter((j) => j.way === 'in')) {
     const machine = buildingOf(state, id)!;
-    const count = good ? Math.min(pile.stock[good] ?? 0, roomIn(machine, good)) : 0;
+    const count = good ? Math.min(pile.stock[good] ?? 0, roomIn(state, machine, good)) : 0;
     if (!good || count <= 0) continue;
     state = move(state, pile, machine, good, count);
     if (good === 'clay' && machine.kind === 'kiln' && (state.tracks.some((t) => t.to.building === pile.id) || state.buildings.some((b) => b.kind === 'rig' && b.crew?.mites && joinsOf(state, b).some((j) => j.pile.id === pile.id && j.way === 'out' && j.good === 'clay')))) state = withBadge(state, 'clay');
@@ -1124,15 +1175,15 @@ const isFood = (good: GoodId): good is FoodId => good === 'peat' || good === 'pa
 const larderRoom = ({ crew }: Building, good: GoodId): number => (!crew?.mites || !isFood(good) ? 0 : Math.max(0, LARDER - (good === 'paste' ? crew.paste : crew.food)));
 
 /** How many more of a good a building takes from mites. */
-export const roomIn = (building: Building, good: GoodId): number =>
-  building.kind === 'stockpile' ? stockpileRoom(building, good) : (machineRoom(building)[good] ?? 0) + larderRoom(building, good);
+export const roomIn = (state: State, building: Building, good: GoodId): number =>
+  building.kind === 'lab' ? (wanted(state)[good] ?? 0) : building.kind === 'stockpile' ? stockpileRoom(building, good) : (machineRoom(building)[good] ?? 0) + larderRoom(building, good);
 
-/** What a building takes from mites: what it uses, and food for its crew. */
-export const takesIn = ({ recipe, crew }: Building): readonly GoodId[] => [...new Set([...(recipe ? usesOf(recipeDef(recipe)!) : []), ...(crew?.mites ? ['peat', 'paste'] as const : [])])];
+/** What a building takes from mites: what it uses, and food for its crew. Labs take what the discovery of now lacks. */
+export const takesIn = (state: State, { kind, recipe, crew }: Building): readonly GoodId[] => kind === 'lab' ? goodsIn(wanted(state)).map(([id]) => id) : [...new Set([...(recipe ? usesOf(recipeDef(recipe)!) : []), ...(crew?.mites ? ['peat', 'paste'] as const : [])])];
 
 /** Puts goods into a building. What the machine has no room for is food for its crew. */
 function put(building: Building, good: GoodId, count: number): Building {
-  const inside = building.kind === 'stockpile' || !isFood(good) ? count : Math.min(count, machineRoom(building)[good] ?? 0);
+  const inside = building.kind === 'stockpile' || building.kind === 'lab' || !isFood(good) ? count : Math.min(count, machineRoom(building)[good] ?? 0);
   const filled = { ...building, stock: plus(building.stock, { [good]: inside }) };
   return inside < count && isFood(good) ? { ...filled, crew: served(building.crew!, good, count - inside) } : filled;
 }
@@ -1141,11 +1192,13 @@ function put(building: Building, good: GoodId, count: number): Building {
  * What the next mite takes: something that lies ready at the start and that the far end has room for, with
  * all that is on its way there. Of several goods it is the one that is needed for the most rounds.
  */
-function cargoFor(from: Building, to: Building, track: Track, most: number): { good: GoodId; count: number } | null {
+function cargoFor(state: State, from: Building, to: Building, track: Track, most: number): { good: GoodId; count: number } | null {
   let best: { good: GoodId; count: number; rounds: number } | null = null;
   for (const [good, ready] of goodsIn(readyIn(from))) {
-    const coming = track.out.reduce((sum, m) => (m.good === good ? sum + m.load : sum), 0);
-    const free = roomIn(to, good) - coming;
+    // All Labs share one price, so what is on its way to any of them counts.
+    const tracks = to.kind === 'lab' ? state.tracks.filter((t) => t === track || buildingOf(state, t.to.building)!.kind === 'lab') : [track];
+    const coming = tracks.reduce((total, { out }) => out.reduce((sum, m) => (m.good === good ? sum + m.load : sum), total), 0);
+    const free = roomIn(state, to, good) - coming;
     const recipe = to.recipe && recipeDef(to.recipe)!;
     const each = (recipe && (recipe.needs[good] ?? (recipe.isFuelled && 1 / FUEL_ROUNDS))) || 1;
     if (free > 0 && (!best || free / each > best.rounds)) best = { good, count: Math.min(most, ready, free), rounds: free / each };
@@ -1183,14 +1236,15 @@ function runTracks(before: State, dt: number): State {
     const ran = runTrack(track, dt, {
       unload(good, count) {
         const to = buildingOf(state, track.to.building)!;
-        if (roomIn(to, good) < count) return false;
+        // A Lab takes a whole load even if it needs less, or the mite would wait for ever. The rest lies ready in it.
+        if (roomIn(state, to, good) < (to.kind === 'lab' ? 1 : count)) return false;
         state = withBuilding(state, put(to, good, count));
         if (good === 'clay' && to.kind === 'kiln') state = withBadge(state, 'clay');
         return true;
       },
       load(most) {
         const from = buildingOf(state, track.from.building)!;
-        const cargo = cargoFor(from, buildingOf(state, track.to.building)!, track, most);
+        const cargo = cargoFor(state, from, buildingOf(state, track.to.building)!, track, most);
         if (cargo) state = withBuilding(state, { ...from, stock: plus(from.stock, { [cargo.good]: cargo.count }, -1) });
         return cargo;
       },
@@ -1221,7 +1275,7 @@ function runFluids(before: State): State {
       if (!isFluid(good) || !readyIn(buildingOf(state, id)!)[good]) continue;
       for (let i = 0; i < count; i++) {
         const from = buildingOf(state, id)!;
-        const [to] = flowsTo(state, from).filter((b) => roomIn(b, good) > 0).sort((a, b) => roomIn(b, good) - roomIn(a, good) || a.id - b.id);
+        const [to] = flowsTo(state, from).filter((b) => roomIn(state, b, good) > 0).sort((a, b) => roomIn(state, b, good) - roomIn(state, a, good) || a.id - b.id);
         if (!to) break;
         state = withBuilding(withBuilding(state, { ...from, stock: plus(from.stock, { [good]: -1 }) }), { ...to, stock: plus(to.stock, { [good]: 1 }) });
       }
@@ -1233,22 +1287,60 @@ function runFluids(before: State): State {
 const withBadge = (state: State, id: BadgeId): State =>
   state.badges.includes(id) ? state : tell({ ...state, badges: [...state.badges, id] }, `Goal reached: ${BADGES.find((b) => b.id === id)!.label}`);
 
-/** The Rockies first, then machines, brine, tracks and research. */
+/** The Rockies first, then machines, brine, tracks and Labs. */
 export function tick(before: State, dt: number): State {
   if (!Number.isSafeInteger(dt) || dt <= 0) throw new RangeError(`dt must be a positive whole number of milliseconds, got ${dt}`);
   const state = forEach(before, (s) => runRocky(s, dt));
-  const next = { ...runTracks(runFluids(runMachines(state, dt)), dt), tick: state.tick + 1 };
-  if (!next.research) return next;
-  const leftMs = next.research.leftMs - dt;
-  if (leftMs > 0) return { ...next, research: { ...next.research, leftMs } };
-  const { id, label, unlocks } = discoveryDef(next.research.id);
-  return tell({ ...next, research: null, discoveries: [...next.discoveries, id] }, `Discovered: ${label}. New: ${unlocks}`);
+  return runLabs({ ...runTracks(runFluids(runMachines(state, dt)), dt), tick: state.tick + 1 }, dt);
+}
+
+/** Labs take goods for the first discovery in the line. Once its price is in they work on it, each as fast as the next (D85). */
+function runLabs(before: State, dt: number): State {
+  const [id] = before.research;
+  const labs = labsOf(before);
+  if (!id || labs.length === 0) return before;
+  let state = before;
+  const pay = (from: Building, good: GoodId) => {
+    const held = buildingOf(state, from.id)!;
+    const count = Math.min(held.stock[good] ?? 0, unpaid(state, id)[good] ?? 0);
+    if (count === 0) return;
+    const { paid, ms } = studyOf(state, id);
+    state = { ...withBuilding(state, { ...held, stock: plus(held.stock, { [good]: count }, -1) }), studies: { ...state.studies, [id]: { paid: plus(paid, { [good]: count }), ms } } };
+  };
+  for (const lab of labs) {
+    for (const [good] of goodsIn(lab.stock)) pay(lab, good);
+    for (const { pile, good } of joinsOf(state, lab)) if (good) pay(pile, good);
+  }
+  if (!isResearching(state)) return state;
+  const { paid, ms } = studyOf(state, id);
+  const spent = ms + dt * labs.length;
+  const { ms: whole, label, unlocks } = discoveryDef(id);
+  if (spent < whole) return { ...state, studies: { ...state.studies, [id]: { paid, ms: spent } } };
+  const { [id]: _, ...studies } = state.studies;
+  return tell({ ...state, research: state.research.slice(1), studies, discoveries: [...state.discoveries, id] }, `Discovered: ${label}. New: ${unlocks}`);
+}
+
+/** Before version 10 a Lab worked on one discovery, which was paid at once, and Rocky brought all of its price in a job `research`. */
+function withStudies(read: State): State {
+  if (!(read.version >= 5 && read.version <= 9)) return read;
+  const old = read.research as unknown as { readonly id: DiscoveryId; readonly leftMs: number } | null;
+  let chosen = old?.id;
+  const jobsNow = (jobs: readonly Job[]) => jobs.map((j): Job => {
+    if ((j.type as string) !== 'research') return j;
+    const { id, done, discovery } = j as Job & { readonly discovery: DiscoveryId };
+    chosen ??= discovery;
+    return { id, done, type: 'deliver', discovery, goods: discoveryDef(discovery).price };
+  });
+  const jobs = jobsNow(read.jobs);
+  const other = read.other && { ...read.other, jobs: jobsNow(read.other.jobs) };
+  const studies = old ? { [old.id]: { paid: discoveryDef(old.id).price, ms: discoveryDef(old.id).ms - old.leftMs } } : {};
+  return { ...read, version: read.version === 9 ? SAVE_VERSION : read.version, jobs, other, research: chosen ? [chosen] : [], studies };
 }
 
 /** Reads a save, or gives null for one that is broken or from a version before 5: the land and the machines have changed too much (D76). */
 export function load(json: string): State | null {
   try {
-    const read = JSON.parse(json) as State;
+    const read = withStudies(JSON.parse(json) as State);
     // Nothing went underground before version 6, work had no recipe of its own before version 7, and Rigs and Harvesters needed
     // nobody before version 8. Those that stand already get a mite, so that they go on.
     // There was no second Rocky before version 9. Its shell lies where nothing stands yet.

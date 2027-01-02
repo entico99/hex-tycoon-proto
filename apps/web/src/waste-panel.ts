@@ -24,10 +24,12 @@ export interface View {
   /** What the player copied of a machine, to paste into others of its kind (D79). */
   readonly copied: { readonly kind: w.BuildingKind; readonly recipe: string } | null;
   readonly isRestarting: boolean;
+  /** Whether the tree of discoveries is open (D85). */
+  readonly isTree: boolean;
 }
 
 /** What a button does: an order to Rocky, or something on the page only. */
-export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'close' | 'ask-restart' | 'restart' }
+export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'close' | 'ask-restart' | 'restart' | 'tree' }
   /** Turns what is being placed, by sixths of a full turn to the right. */
   | { readonly type: 'turn-ghost'; readonly by: number }
   | { readonly type: 'copy' | 'paste'; readonly building: number }
@@ -56,32 +58,77 @@ export interface Goal {
   readonly title: string;
   readonly text: string;
   readonly needs?: w.Goods;
+  /** What was delivered of it. */
+  readonly paid?: w.Goods;
   readonly share?: number;
   /** The button of the build bar that it is about. */
   readonly build?: Tool;
+  /** The discovery that a step belongs to, whose small goals show with it. */
+  readonly of?: w.DiscoveryId;
+  /** What the player can choose between. */
+  readonly ways?: readonly w.DiscoveryDef[];
 }
 
-/** What to do next. */
+const isFound = (state: w.State, id: w.DiscoveryId) => state.discoveries.includes(id);
+
+/** How to come by the price of a discovery, and what to do while the Labs work on it. */
+const HINTS: Partial<Record<w.DiscoveryId, { readonly how: string; readonly meanwhile: string }>> = {
+  kiln: { how: 'Peat lies in the grove. Let Rocky bring all of it to the Research Lab.', meanwhile: 'Meanwhile, gather Basalt and Peat for the Kiln.' },
+  mites: { how: 'Clay lies along the shore of the brine pool. The Kiln makes bricks of it with Peat as fuel, but only while somebody works it. Right-click it and let Rocky make Ceramic Bricks.', meanwhile: 'Meanwhile, fire more bricks. Each new machine needs some.' },
+  fluids: { how: 'The Kiln softens Resin into Resin Sealant. One Peat is enough for 10.', meanwhile: 'Meanwhile, fire bricks and make more Resin Sealant. Each new machine needs both.' },
+  revival: { how: 'A second Rocky lies in its shell near the edge of the land. This discovery can free it.', meanwhile: 'Meanwhile, make Nutrient Paste and Resin Sealant. The solvent takes 5 and 4.' },
+};
+
+/** The goal of making one discovery. */
+function discover(state: w.State, id: w.DiscoveryId): Goal {
+  const { label, price, ms } = w.discoveryDef(id);
+  const { paid, ms: spent } = w.studyOf(state, id);
+  const isNow = state.research[0] === id;
+  if (isNow && w.isResearching(state)) return { title: `Discovering ${label}`, text: HINTS[id]?.meanwhile ?? '', share: spent / ms };
+  return { title: `Discover ${label}`, text: `${isNow ? '' : 'Press T and choose it. '}${HINTS[id]?.how ?? ''}`, needs: price, paid };
+}
+
+/** What can be researched next, of what the game cannot go on without. */
+const nextOnes = (state: w.State) => w.DISCOVERIES.filter((d) => !d.isOptional && !isFound(state, d.id) && d.needs.every((id) => isFound(state, id)));
+
+/** What to do next. It follows the discovery that was chosen (D86). */
 export function goalOf(state: w.State): Goal {
   const has = (kind: w.BuildingKind) => state.buildings.some((b) => b.kind === kind);
-  const kiln = w.discoveryDef('kiln');
-  const mites = w.discoveryDef('mites');
-  if (!state.discoveries.includes('kiln')) {
-    if (state.research) return { title: `Discovering ${kiln.label}`, text: 'Meanwhile, gather Basalt and Peat for the Kiln.', share: 1 - state.research.leftMs / kiln.ms };
-    if (!has('lab')) return { title: 'Build a Research Lab', text: 'Gather Basalt at the outcrop, make it into Basalt Blocks by hand, then click the Lab in the build bar.', needs: w.buildingDef('lab').cost, build: 'lab' };
-    return { title: `Discover ${kiln.label}`, text: 'Peat lies in the grove. Then click the Research Lab and start the research.', needs: kiln.price };
+  const isBusy = w.isResearching(state);
+  if (!isFound(state, 'kiln')) {
+    if (!has('lab') && !isBusy) return { title: 'Build a Research Lab', text: 'Gather Basalt at the outcrop, make it into Basalt Blocks by hand, then click the Lab in the build bar.', needs: w.buildingDef('lab').cost, build: 'lab' };
+    return discover(state, 'kiln');
   }
   if (!has('kiln')) return { title: 'Build a Kiln', text: 'Twist Peat into Fiber Cord by hand.', needs: w.buildingDef('kiln').cost, build: 'kiln' };
-  if (!state.discoveries.includes('mites')) {
-    if (state.research) return { title: `Discovering ${mites.label}`, text: 'Meanwhile, fire more bricks. Each new machine needs some.', share: 1 - state.research.leftMs / mites.ms };
-    return { title: `Discover ${mites.label}`, text: 'Clay lies along the shore of the brine pool. The Kiln makes bricks of it with Peat as fuel, but only while somebody works it. Right-click it and let Rocky make Ceramic Bricks.', needs: mites.price };
-  }
   const idle = state.buildings.find((b) => w.statusOf(b) === 'needs-recipe' && !w.buildingDef(b.kind).places);
   if (idle) return { title: `Choose what the ${w.buildingDef(idle.kind).label} makes`, text: 'Right-click it, or click it and choose in its panel. It waits until then.' };
-  const fluids = w.discoveryDef('fluids');
-  const canPay = w.goodsIn(w.lacks(w.owned(state), fluids.price)).length === 0;
-  if (state.discoveries.includes('fluids')) return breedingGoal(state);
-  if (state.research) return { title: `Discovering ${fluids.label}`, text: 'Meanwhile, fire bricks and make more Resin Sealant. Each new machine needs both.', share: 1 - state.research.leftMs / fluids.ms };
+  const [chosen] = state.research;
+  if (chosen) return discover(state, chosen);
+  const ways = nextOnes(state);
+  const [only, ...others] = ways.filter((d) => !d.isLater);
+  if (only && ways.length === 1) return discover(state, only.id);
+  if (only) return { title: others.length > 0 || isFound(state, 'mites') ? 'Choose what to research next' : `Discover ${only.label}`, text: 'You need both ways in the end, in any order.', ways };
+  const step = stepOf(state);
+  if (step) return step;
+  const [next] = ways;
+  if (!next) return { title: 'You made it!', text: 'The next discoveries come with the next version.' };
+  if (w.goodsIn(w.lacks(w.owned(state), next.price)).length > 0) return { title: `Save up for ${next.label}`, text: next.gives ?? '', needs: next.price };
+  return { title: 'You made it!', text: `This would pay for ${next.label}. Steam comes with the next version.`, needs: next.price };
+}
+
+const build = (kind: w.BuildingKind, text: string): Goal => ({ title: `Build a ${w.buildingDef(kind).label}`, text, needs: w.buildingDef(kind).cost, build: kind });
+
+/** What to try out of what was discovered, the newest first. It shows at the side. */
+export function stepOf(state: w.State): Goal | undefined {
+  for (const [of, stepIn] of [['revival', rockyStep], ['fluids', breedingStep], ['mites', mitesStep]] as const) {
+    const step = isFound(state, of) ? stepIn(state) : undefined;
+    if (step) return { ...step, of };
+  }
+  return undefined;
+}
+
+function mitesStep(state: w.State): Goal | undefined {
+  const has = (kind: w.BuildingKind) => state.buildings.some((b) => b.kind === kind);
   if (!state.badges.includes('clay')) {
     if (!has('harvester')) return build('harvester', 'Put it beside the mite burrow. Then right-click it and let Rocky catch Wild Mites.');
     if (!has('loom')) return build('loom', 'Rocky sews saddlebags in it from Fiber Cord. Then switch it to Worker Mites and harness a wild one.');
@@ -90,20 +137,16 @@ export function goalOf(state: w.State): Goal {
     if (!state.tracks.some((t) => w.mitesOn(t) > 0)) return { title: 'Put a Worker Mite on the track', text: 'Let Rocky make one in the Loom. Then click the track.', needs: { worker: 1 } };
     return { title: 'Let the Rig dig clay', text: 'Right-click the Rig. Rocky can work it for a while, and a Worker Mite in it digs all day. It also needs Peat as fuel.' };
   }
-  if (!canPay && !state.badges.includes('crew')) return { title: 'Let mites run the Kiln', text: 'Two Worker Mites work it all day, so Rocky is free again. Make them in the Loom, then click the Kiln and put them in. They eat, like those on a track.', needs: { worker: 2 } };
-  if (!canPay && w.BADGES.some((b) => b.after === 'mites' && !state.badges.includes(b.id))) return { title: 'Let the mites do the work', text: state.badges.includes('clay') && state.badges.includes('four') ? 'Every 2 bricks take a Peat as well as Clay, so keep the Kiln supplied. A track from the Kiln to a Stockpile keeps it from filling up.' : 'They walk faster with Peat. They take it from a Stockpile at either end, or Rocky brings it.' };
-  return { title: `Discover ${fluids.label}`, text: 'The Kiln softens Resin into Resin Sealant. One Peat is enough for 10. Bring all of it to the Research Lab.', needs: fluids.price };
+  if (!state.badges.includes('crew')) return { title: 'Let mites run the Kiln', text: 'Two Worker Mites work it all day, so Rocky is free again. Make them in the Loom, then click the Kiln and put them in. They eat, like those on a track.', needs: { worker: 2 } };
+  if (w.BADGES.every((b) => b.after !== 'mites' || state.badges.includes(b.id))) return undefined;
+  return { title: 'Let the mites do the work', text: state.badges.includes('four') ? 'Every 2 bricks take a Peat as well as Clay, so keep the Kiln supplied. A track from the Kiln to a Stockpile keeps it from filling up.' : 'They walk faster with Peat. They take it from a Stockpile at either end, or Rocky brings it.' };
 }
 
-const build = (kind: w.BuildingKind, text: string): Goal => ({ title: `Build a ${w.buildingDef(kind).label}`, text, needs: w.buildingDef(kind).cost, build: kind });
-
 /** After the discovery of brine and breeding. */
-function breedingGoal(state: w.State): Goal {
-  const next = w.discoveryDef('revival');
-  if (state.discoveries.includes('revival')) return rockyGoal(state);
-  if (state.research) return { title: `Discovering ${next.label}`, text: 'Meanwhile, make Nutrient Paste and Resin Sealant. The solvent takes 5 and 4.', share: 1 - state.research.leftMs / next.ms };
+function breedingStep(state: w.State): Goal | undefined {
   const of = (kind: w.BuildingKind) => state.buildings.filter((b) => b.kind === kind);
   const has = (badge: w.BadgeId) => state.badges.includes(badge);
+  if (has('paste') && has('bred') && has('twelve')) return undefined;
   if (of('wheel').length === 0) return build('wheel', 'It lifts brine out of the pool. Put it on the shore, where clay lies.');
   if (of('vat').length === 0) return build('vat', 'It grows paste from peat and brine. Beside the Scoop-Wheel it needs no aqueduct.');
   if (!of('wheel').some((b) => w.flowsTo(state, b).length > 0)) return { title: 'Lay a Brine Aqueduct', text: 'Click the Scoop-Wheel, then the Fungal Vat. Every tile takes one brick.', needs: w.lineCost('aqueduct', 1), build: 'aqueduct' };
@@ -112,32 +155,103 @@ function breedingGoal(state: w.State): Goal {
     if (of('nursery').length === 0) return build('nursery', 'One wild mite and 3 Nutrient Paste become three tamed mites.');
     return { title: 'Breed mites', text: 'Bring a wild mite and 3 Nutrient Paste to the Nursery. Beside the burrow, a Bio-Harvester catches wild ones.', needs: { wild: 1, paste: 3 } };
   }
-  if (!has('twelve')) return { title: 'Grow the herd', text: 'The Loom makes workers from tamed mites too: switch what it makes. Right-click a track, or a machine with a free place, to add them. All of them count together, 12 in all.' };
-  return { title: `Discover ${next.label}`, text: 'A second Rocky lies in its shell near the edge of the land. This discovery can free it. Research it in the Lab.', needs: next.price };
+  return has('twelve') ? undefined : { title: 'Grow the herd', text: 'The Loom makes workers from tamed mites too: switch what it makes. Right-click a track, or a machine with a free place, to add them. All of them count together, 12 in all.' };
 }
 
 /** From the discovery of the solvent on, until two Rockies work. */
-function rockyGoal(state: w.State): Goal {
+function rockyStep(state: w.State): Goal | undefined {
   if (state.shell) {
     if (w.owned(state).solvent) return { title: 'Free the second Rocky', text: 'Right-click its shell, near the edge of the land. Rocky fetches the solvent and pours it over the crust.', needs: { solvent: 1 } };
     const vat = state.buildings.find((b) => b.recipe === 'solvent');
     if (vat) return { title: 'Brew Revival Solvent', text: 'Right-click that Fungal Vat and fill it up. It takes 10 seconds.', needs: w.recipeDef('solvent')!.needs };
     return { title: 'Brew Revival Solvent', text: 'Right-click the Fungal Vat and switch it to Revival Solvent. Paste that it holds is used for it, so Rocky only brings the sealant.', needs: w.recipeDef('solvent')!.needs };
   }
-  if (!state.badges.includes('pair')) return { title: 'Build with both Rockies', text: `Q changes between them. Let one build something and send the other one there. Without orders, and within ${w.HELP_RANGE} tiles, it helps: twice as fast. They share goods through Stockpiles.` };
-  const next = w.discoveryDef('capping');
-  if (w.goodsIn(w.lacks(w.owned(state), next.price)).length > 0) return { title: `Save up for ${next.label}`, text: 'The heat of the rift can drive machines.', needs: next.price };
-  return { title: 'You made it!', text: `This would pay for ${next.label}. Steam comes with the next version.`, needs: next.price };
+  return state.badges.includes('pair') ? undefined : { title: 'Build with both Rockies', text: `Q changes between them. Let one build something and send the other one there. Without orders, and within ${w.HELP_RANGE} tiles, it helps: twice as fast. They share goods through Stockpiles.` };
 }
 
+const plainText = (text: string) => text.replaceAll('&', '&amp;');
+
+const goalBody = (state: w.State, { text, needs, paid = {}, share, ways, of }: Goal): string => {
+  const badges = w.BADGES.filter(({ after }) => after === of);
+  return `<p>${text}</p>${(ways ?? []).map((d) => `<p><b>${d.branch}: ${plainText(d.label)}.</b> ${d.gives}${d.isLater ? ' Next version.' : ''}</p>`).join('')}${ways ? `<div class="row">${button({ type: 'tree' }, 'Choose (T)')}</div>` : ''}${needs ? `<div class="row">${chips(needs, w.plus(w.owned(state), paid))}</div>` : ''}${share === undefined ? '' : bar(share)}${badges.length > 0 ? `<div class="row">${badges.map(({ id, label }) => badge(state, id, label)).join('')}</div>` : ''}`;
+};
+
 export function goalPanel(state: w.State): string {
-  const { title, text, needs, share } = goalOf(state);
-  const badges = w.BADGES.filter(({ after }) => after === state.discoveries.at(-1));
-  return `<h1>${title}</h1><p>${text}</p>${needs ? `<div class="row">${chips(needs, w.owned(state))}</div>` : ''}${share === undefined ? '' : bar(share)}${badges.length > 0 ? `<div class="row">${badges.map(({ id, label }) => {
-    const isDone = state.badges.includes(id);
-    const count = isDone ? undefined : w.badgeCount(state, id);
-    return `<span class="badge${isDone ? ' done' : ''}">${isDone ? '✓' : '○'} ${label}${count ? ` <b>${count.now} / ${count.goal}</b>` : ''}</span>`;
-  }).join('')}</div>` : ''}`;
+  const goal = goalOf(state);
+  return `<h1>${plainText(goal.title)}</h1>${goalBody(state, goal)}`;
+}
+
+/** What to try of the last discoveries, at the side, so that the goal does not cover the map. Nothing if it is the goal itself. */
+export function stepPanel(state: w.State): string {
+  const step = stepOf(state);
+  return !step || step.title === goalOf(state).title ? '' : `<p class="quiet">Meanwhile</p><h2>${step.title}</h2>${goalBody(state, step)}`;
+}
+
+function badge(state: w.State, id: w.BadgeId, label: string): string {
+  const isDone = state.badges.includes(id);
+  const count = isDone ? undefined : w.badgeCount(state, id);
+  return `<span class="badge${isDone ? ' done' : ''}">${isDone ? '✓' : '○'} ${label}${count ? ` <b>${count.now} / ${count.goal}</b>` : ''}</span>`;
+}
+
+/** What the Labs do now, in a few words. */
+function researchText(state: w.State): string {
+  const [id] = state.research;
+  if (!id) return 'Nothing chosen';
+  if (w.isResearching(state)) return 'The Labs work on it';
+  const missing = w.unpaid(state, id);
+  return w.goodsIn(missing).length > 0 ? 'Waits for goods' : 'Needs a Research Lab';
+}
+/** How far the discovery of now is: the time, once all of its price is in. */
+const shareOf = (state: w.State, id: w.DiscoveryId) => w.studyOf(state, id).ms / w.discoveryDef(id).ms;
+
+/** What is researched now, always on the screen. A click opens the tree. */
+export function researchPanel(state: w.State, { isTree }: View): string {
+  const [id] = state.research;
+  return `${button({ type: 'tree' }, `<span class="grow">Research<small>${id ? plainText(w.discoveryDef(id).label) : 'Choose a discovery'}</small></span><kbd>T</kbd>`, { isOn: isTree, css: 'open' })}${id ? `<p class="quiet">${researchText(state)}</p>${w.isResearching(state) ? bar(shareOf(state, id)) : `<div class="row">${chips(w.discoveryDef(id).price, w.studyOf(state, id).paid)}</div>`}` : ''}`;
+}
+
+/** The size of one discovery in the tree, and the room between two, in pixels. */
+const NODE = { width: 204, height: 190, x: 32, y: 12 };
+/** Where a discovery stands: in the column after the last one that it needs, and in the row of its branch. */
+export function placeInTree(id: w.DiscoveryId): { readonly column: number; readonly row: number } {
+  const { needs, branch, isOptional } = w.discoveryDef(id);
+  return { column: needs.reduce((most, n) => Math.max(most, placeInTree(n).column + 1), 0), row: isOptional ? 2 : branch === 'Life' ? 0 : branch === 'Heat' ? 1 : 0.5 };
+}
+
+/** All discoveries, as a tree that is drawn from what each of them needs (D85, D86). */
+export function treePanel(state: w.State, { isTree }: View): string {
+  if (!isTree) return '';
+  const at = (id: w.DiscoveryId) => {
+    const { column, row } = placeInTree(id);
+    return { x: column * (NODE.width + NODE.x), y: row * (NODE.height + NODE.y) };
+  };
+  const all = w.DISCOVERIES.map(({ id }) => at(id));
+  const [wide, high] = [Math.max(...all.map(({ x }) => x)) + NODE.width, Math.max(...all.map(({ y }) => y)) + NODE.height];
+  const lines = w.DISCOVERIES.flatMap(({ id, needs }) => needs.map((n) => {
+    const [a, b] = [at(n), at(id)];
+    const [x, y, to] = [a.x + NODE.width, a.y + NODE.height / 2, b.y + NODE.height / 2];
+    return `<path class="${isFound(state, n) ? 'found' : ''}" d="M${x} ${y}H${b.x - NODE.x / 2}V${to}H${b.x}" />`;
+  }));
+  const nodes = w.DISCOVERIES.map((d) => {
+    const { id } = d;
+    const { x, y } = at(id);
+    const place = state.research.indexOf(id);
+    const { paid } = w.studyOf(state, id);
+    const isOpen = d.needs.every((n) => isFound(state, n));
+    const badges = w.BADGES.filter((b) => b.after === id);
+    const [css, status] = isFound(state, id) ? ['found', `✓ Discovered${badges.length > 0 ? `, ${badges.filter((b) => state.badges.includes(b.id)).length} of ${badges.length} goals` : ''}`]
+      : d.isLater ? ['later', 'Next version']
+      : place === 0 ? ['now', researchText(state)]
+      : place > 0 ? ['planned', `Number ${place + 1} in the line`]
+      : isOpen ? ['free', ''] : ['locked', ''];
+    const leave = place >= 0 ? button({ type: 'drop', discovery: id }, '×', { title: 'Leave it out' }) : '';
+    const buttons = isFound(state, id) || d.isLater ? '' : place === 0 ? `${ask(state, { type: 'deliver' }, 'Bring goods')}${leave}`
+      : `${ask(state, { type: 'research', discovery: id }, 'Research')}${place > 0 ? leave : state.research.length > 0 ? ask(state, { type: 'line-up', discovery: id }, 'Line up') : ''}`;
+    const price = isFound(state, id) ? '' : `<div class="row">${chips(d.price, place === 0 ? paid : w.plus(w.owned(state), paid))}${d.also ? `<span class="quiet">${d.also}</span>` : ''}</div>`;
+    return `<article class="node ${css}" style="left: ${x}px; top: ${y}px"${badges.length > 0 ? ` title="${badges.map((b) => `${state.badges.includes(b.id) ? '✓' : '○'} ${b.label}`).join('&#10;')}"` : ''}><b>${plainText(d.label)}</b><small>${[d.branch, d.isOptional ? 'Optional' : ''].filter(Boolean).join()}</small><p>${d.unlocks}</p><div class="foot">${price}${status ? `<span class="status">${status}</span>` : ''}${place === 0 && w.isResearching(state) ? bar(shareOf(state, id)) : buttons && `<div class="row">${buttons}</div>`}</div></article>`;
+  });
+  return `${button({ type: 'tree' }, '×', { title: 'Close (Esc)', css: 'close' })}<h1>Research</h1><p class="quiet">All Research Labs work on one discovery together. It starts by itself once its goods are in, and keeps them if you change to another one.</p>
+<div class="tree" style="width: ${wide}px; height: ${high}px"><svg width="${wide}" height="${high}" aria-hidden="true">${lines.join('')}</svg>${nodes.join('')}</div>`;
 }
 
 /** What a job is, in a few words. */
@@ -156,7 +270,7 @@ export function jobText(state: w.State, job: w.Job): string {
     case 'dismiss': return `Take ${job.amount} ${job.amount === 1 ? 'mite' : 'mites'} out of the ${at(job.building)}`;
     case 'serve': return `Bring ${job.amount} ${w.goodDef(job.good).label} to the crew of the ${at(job.building)}`;
     case 'revive': return 'Free the second Rocky';
-    case 'research': return `Bring goods for ${w.discoveryDef(job.discovery).label}`;
+    case 'deliver': return `Bring goods for ${w.discoveryDef(job.discovery).label}`;
     case 'stow': return `Put ${w.goodDef(job.good).label} into the ${at(job.building)}`;
     case 'take': return `Take ${w.goodDef(job.good).label} from the ${at(job.building)}`;
     case 'remove': return `Take down the ${at(job.building)}`;
@@ -227,12 +341,13 @@ export function waitText(state: w.State, track: w.Track): string | undefined {
   const isStuck = full?.good && full.at >= end && track.to.waitMs === 0;
   if (!isStuck && !(empty && empty.at >= end && track.from.waitMs === 0)) return undefined;
   const ready = w.goodsIn(w.readyIn(from)).map(([id]) => id);
-  const carried = isStuck ? [full.good!] : ready.filter((id) => to.kind === 'stockpile' || w.takesIn(to).includes(id));
+  const carried = isStuck ? [full.good!] : ready.filter((id) => to.kind === 'stockpile' || w.takesIn(state, to).includes(id));
+  if (to.kind === 'lab' && ready.length > 0 && !carried.some((id) => w.roomIn(state, to, id) > 0)) return state.research.length === 0 ? 'Mites wait: no discovery is chosen. Press T' : `Mites wait: the research needs no ${named(isStuck ? carried : ready)} now`;
   if (carried.length === 0) {
     if (ready.length > 0) return `Mites wait: the ${goal} does not use ${named(ready)} for what it makes now`;
     return `Mites wait: nothing lies ready at the ${source}${w.statusNow(state, from) === 'needs-goods' ? `, because it needs ${named(w.missingIn(from))}` : w.statusNow(state, from) === 'needs-worker' ? ', because nobody works there' : ''}`;
   }
-  if (carried.some((id) => w.roomIn(to, id) > 0) && !isStuck) return undefined; // the next one is about to load
+  if (carried.some((id) => w.roomIn(state, to, id) > 0) && !isStuck) return undefined; // the next one is about to load
   const status = w.statusNow(state, to);
   if (status === 'needs-worker') return `Mites wait: the ${goal} has enough ${named(carried)}, but nobody works it`;
   if (status === 'needs-goods') return `Mites wait: the ${goal} has enough ${named(carried)}, but it needs ${named(w.missingIn(to))}`;
@@ -368,16 +483,13 @@ function buildingPanel(state: w.State, building: w.Building): string {
     if (stowable.length === 0 && w.goodsIn(building.stock).length === 0) parts.push('<p>Empty. Rocky has nothing to put in.</p>');
   }
   if (building.kind === 'lab') {
-    for (const { id, label, unlocks, price, ms, isLater } of w.DISCOVERIES) {
-      if (state.discoveries.includes(id)) {
-        parts.push(`<p class="badge done" title="${unlocks}">✓ ${label.replace('&', '&amp;')}</p>`);
-        continue;
-      }
-      const isNow = state.research?.id === id;
-      parts.push(`<h2>${label}</h2><p class="quiet">${unlocks}</p>`);
-      if (isNow) parts.push(bar(1 - state.research!.leftMs / ms));
-      else parts.push(`<div class="row"><span class="grow">${chips(price, w.owned(state))}</span>${isLater ? '<span class="quiet">Next version</span>' : ask(state, { type: 'research', discovery: id }, 'Research')}</div>`);
-    }
+    const [id, ...later] = state.research;
+    const labs = state.buildings.filter((b) => b.kind === 'lab').length;
+    parts.push(`<h2>${id ? plainText(w.discoveryDef(id).label) : 'Research'}</h2><p><b>${researchText(state)}</b></p>`);
+    if (id && w.isResearching(state)) parts.push(bar(shareOf(state, id)));
+    else if (id) parts.push(`<div class="row"><span class="grow">${chips(w.discoveryDef(id).price, w.studyOf(state, id).paid)}</span>${ask(state, { type: 'deliver' }, 'Bring goods')}</div>`);
+    if (later.length > 0) parts.push(`<p class="quiet">Then ${later.map((d) => plainText(w.discoveryDef(d).label)).join(', ')}</p>`);
+    parts.push(`<div class="row">${button({ type: 'tree' }, 'All discoveries (T)')}</div><p class="quiet">${labs === 1 ? 'A second Lab makes research twice as fast.' : `${labs} Labs work together, ${labs} times as fast.`} Tracks, and a Stockpile that touches it, bring goods too.</p>`);
   }
   if (building.kind === 'wheel' || building.kind === 'vat') {
     const lines = w.aqueductsOf(state, building.id);
@@ -479,7 +591,11 @@ export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
       }
     }
     if (building.facing !== undefined) items.push(item(turnOf(state, building), plain('Turn'), 'R'), item({ type: 'turn', building: id }, plain('Swap ends')));
-    if (kind === 'lab') items.push(...w.DISCOVERIES.filter((d) => !d.isLater && !state.discoveries.includes(d.id)).map((d) => item({ type: 'research', discovery: d.id }, plain(d.label), chips(d.price))));
+    if (kind === 'lab') {
+      const [now] = state.research;
+      if (now) items.push(item({ type: 'deliver' }, plain('Bring goods'), chips(w.unpaid(state, now))));
+      items.push(button({ type: 'tree' }, `${plain('Research')}<span>T</span>`, { css: 'item' }));
+    }
   } else if (track) {
     title = 'Stone Track';
     items.push(item({ type: 'assign', track: track.id, amount: 1 }, good('worker', 'Add'), String(w.mitesOn(track))));
@@ -602,7 +718,7 @@ export const pinsOf = (points: readonly Axial[]): readonly Axial[] =>
 
 export function buildPanel(state: w.State, view: View): string {
   const { placing } = view;
-  const goal = goalOf(state).build;
+  const goal = goalOf(state).build ?? stepOf(state)?.build;
   const turns = placing && !isLine(placing) && w.buildingDef(placing).isLong;
   const title = turns ? `<div class="row"><b>${w.buildingDef(placing).label}: goods go in at the mouse and come out at the other end.</b>${button({ type: 'turn-ghost', by: -1 }, '↺')}${button({ type: 'turn-ghost', by: 1 }, '↻ R')}</div>` : linePanel(state, view) || '<h1>Build</h1>';
   return `${title}<div class="tools">${toolsOf(state).map((tool, i) => {

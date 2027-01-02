@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
-import { buildPanel, costPanel, dragTo, goalOf, goalPanel, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, rockyPanel, slotsOf, tilePanel, toolsOf, turnOf, waitText, type View } from '../src/waste-panel.ts';
+import { buildPanel, costPanel, dragTo, goalOf, goalPanel, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, placeInTree, researchPanel, rockyPanel, slotsOf, stepOf, stepPanel, tilePanel, toolsOf, treePanel, turnOf, waitText, type View } from '../src/waste-panel.ts';
 
-const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, route: null, copied: null, isRestarting: false };
+const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, route: null, copied: null, isRestarting: false, isTree: false };
 const start = w.newGame(1);
 const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind && w.isOnLand(f.hex))!.hex;
 const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
@@ -19,14 +19,18 @@ test('every picture is there', () => {
 test('the goals follow the game', () => {
   const discovered: w.State = { ...start, discoveries: ['kiln'] };
   const paid: w.State = { ...discovered, buildings: [{ ...kiln, stock: { brick: 15 } }], rocky: { ...start.rocky, pack: { cord: 10 } } };
-  expect([start, { ...start, buildings: [{ ...kiln, kind: 'lab' as const, recipe: null }] }, { ...start, research: { id: 'kiln' as const, leftMs: 30_000 } }, discovered, { ...discovered, buildings: [kiln] }, paid]
+  expect([start, { ...start, buildings: [{ ...kiln, kind: 'lab' as const, recipe: null }] }, { ...start, buildings: [{ ...kiln, kind: 'lab' as const, recipe: null }], research: ['kiln'] as const, studies: { kiln: { paid: w.discoveryDef('kiln').price, ms: 30_000 } } }, discovered, { ...discovered, buildings: [kiln] }, paid]
     .map((s) => goalOf(s).title)).toEqual(['Build a Research Lab', 'Discover Kiln Firing', 'Discovering Kiln Firing', 'Build a Kiln', 'Discover Mite Husbandry & Extraction', 'Discover Mite Husbandry & Extraction']);
   const mites: w.State = { ...discovered, discoveries: ['kiln', 'mites'] };
-  expect(goalOf({ ...mites, buildings: [kiln] })).toMatchObject({ title: 'Build a Bio-Harvester', build: 'harvester' });
-  expect(goalOf({ ...mites, buildings: [{ ...kiln, stock: { brick: 20 } }], badges: ['clay', 'four', 'store'], rocky: { ...start.rocky, pack: { sealant: 10 } } }).title).toBe('Discover Fluid Trenching & Breeding');
+  // After the mites the player chooses, and the steps go on below.
+  expect(goalOf({ ...mites, buildings: [kiln] })).toMatchObject({ title: 'Choose what to research next', ways: [{ id: 'fluids' }, { id: 'capping' }] });
+  expect(stepOf({ ...mites, buildings: [kiln] })).toMatchObject({ title: 'Build a Bio-Harvester', build: 'harvester', of: 'mites' });
+  expect(goalPanel({ ...mites, buildings: [kiln] })).toMatch(/Life: .*Heat: .*Next version/s);
+  expect(stepPanel({ ...mites, buildings: [kiln] })).toMatch(/Build a Bio-Harvester.*Automate Clay/s);
+  expect(goalOf({ ...mites, buildings: [kiln], research: ['fluids'] }).title).toBe('Discover Fluid Trenching & Breeding');
   const fluids: w.State = { ...mites, discoveries: ['kiln', 'mites', 'fluids'] };
-  expect(goalOf({ ...fluids, buildings: [kiln] })).toMatchObject({ build: 'wheel' });
-  expect(goalOf({ ...fluids, buildings: [kiln, { ...kiln, id: 2, kind: 'wheel', recipe: 'scoop', hex: w.LAND.find((h) => w.recipesAt(1, 'wheel', h).length > 0)! }] })).toMatchObject({ build: 'vat' });
+  expect(stepOf({ ...fluids, buildings: [kiln] })).toMatchObject({ build: 'wheel' });
+  expect(stepOf({ ...fluids, buildings: [kiln, { ...kiln, id: 2, kind: 'wheel', recipe: 'scoop', hex: w.LAND.find((h) => w.recipesAt(1, 'wheel', h).length > 0)! }] })).toMatchObject({ build: 'vat' });
 });
 
 test('the pack shows stacks', () => {
@@ -141,10 +145,11 @@ describe('the menu of a right click', () => {
     expect(menu).toContain('0 / 2');
   });
 
-  test('offers what is left to research', () => {
-    const menu = at({ ...start, discoveries: ['kiln'], buildings: [{ ...kiln, kind: 'lab', recipe: null }] }, kiln.hex);
-    expect(menu).toContain('Mite Husbandry');
-    expect(menu).not.toContain('Kiln Firing');
+  test('the Lab is brought what the chosen discovery lacks', () => {
+    const lab = { ...start, discoveries: ['kiln'] as const, buildings: [{ ...kiln, kind: 'lab' as const, recipe: null }] };
+    expect(at(lab, kiln.hex)).not.toContain('Bring goods');
+    expect(at({ ...lab, research: ['mites'] }, kiln.hex)).toContain('Bring goods');
+    expect(at(lab, kiln.hex)).toContain('"type&#34;:&#34;tree'.replace('"', '&#34;'));
   });
 
   test('a left click walks on open ground only', () => {
@@ -207,8 +212,8 @@ test('the price of a track is shown for each part', () => {
 test('goals that count mites say where they go and how many work already', () => {
   const crewed: w.Building = { ...kiln, facing: 0, crew: { mites: 2, ...w.EMPTY_LARDER } };
   const state = { ...start, discoveries: ['kiln', 'mites', 'fluids'] as const, buildings: [crewed] };
-  expect(goalPanel(state)).toMatch(/12 mites on tracks or in machines <b>2 \/ 12</);
-  expect(goalPanel({ ...state, badges: ['twelve'] })).not.toContain('/ 12');
+  expect(stepPanel(state)).toMatch(/12 mites on tracks or in machines <b>2 \/ 12</);
+  expect(stepPanel({ ...state, badges: ['twelve'] })).not.toContain('/ 12');
 });
 
 describe('two Rockies', () => {
@@ -217,7 +222,7 @@ describe('two Rockies', () => {
   const awake: w.State = { ...asleep, shell: null, other: { rocky: { ...start.rocky, id: 2, hex: { q: 2, r: 0 } }, jobs: [] } };
 
   test('the goals lead to the second one and to work together', () => {
-    const titles = [asleep, { ...asleep, rocky: { ...start.rocky, pack: { solvent: 1 } } }, awake, { ...awake, badges: ['freed', 'pair'] as const }].map((s) => goalOf(s).title);
+    const titles = [asleep, { ...asleep, rocky: { ...start.rocky, pack: { solvent: 1 } } }, awake, { ...awake, badges: w.BADGES.map(({ id }) => id) }].map((s) => goalOf(s).title);
     expect(titles).toEqual(['Brew Revival Solvent', 'Free the second Rocky', 'Build with both Rockies', 'Save up for Rift Capping']);
   });
 
@@ -241,4 +246,15 @@ test('the panel of a tile gives way to the menu, and to what is placed or drawn'
   const chosen = find('grove');
   expect(tilePanel(start, { ...view, chosen })).toContain('Peat');
   for (const more of [{ menu: chosen }, { placing: 'lab' as const }, { route: { line: 1, ways: [], bent: null } }]) expect(tilePanel(start, { ...view, chosen, ...more })).toBe('');
+});
+
+test('the tree holds every discovery at a place of its own, after those that it needs', () => {
+  const places = w.DISCOVERIES.map(({ id }) => placeInTree(id));
+  expect(new Set(places.map(({ column, row }) => `${column}/${row}`)).size).toBe(w.DISCOVERIES.length);
+  for (const { id, needs } of w.DISCOVERIES) for (const n of needs) expect(placeInTree(n).column).toBeLessThan(placeInTree(id).column);
+  const state: w.State = { ...start, discoveries: ['kiln'], research: ['mites', 'fluids'] };
+  expect(treePanel(state, view)).toBe('');
+  const html = treePanel(state, { ...view, isTree: true });
+  expect(html).toMatch(/node found.*Kiln Firing.*node now.*Bring goods.*node planned.*Number 2 in the line.*node locked.*Carapace Revival.*node later.*Rift Capping/s);
+  expect(researchPanel(state, view)).toMatch(/Mite Husbandry &amp; Extraction.*Waits for goods/s);
 });

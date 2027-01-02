@@ -325,7 +325,8 @@ describe('tracks', () => {
     const shore = w.LAND.find((h) => w.recipesAt(state.seed, 'rig', h).some((r) => r.id === 'dig-clay'))!;
     const withEnds = (from: w.BuildingKind, to: w.BuildingKind): w.State => ({ ...state, buildings: [{ ...state.buildings[0]!, kind: from }, { ...state.buildings[1]!, kind: to }] });
     const order: w.Order = { type: 'track', from: a, to: b, hexes };
-    expect(refusal(withEnds('lab', 'kiln'), order)).toContain('one building with goods');
+    expect(w.isBackward(withEnds('lab', 'kiln'), a, b, 'track')).toBe(true);
+    expect(refusal(withEnds('wheel', 'kiln'), order)).toContain('one building with goods');
     expect(refusal(withEnds('grinder', 'kiln'), order)).toBe('The Grinder makes nothing that the Kiln takes');
     const kiln = withEnds('kiln', 'stockpile');
     const { way: fromKiln, ...kilnEnds } = w.lineThrough(kiln, 'track', [a, b]);
@@ -504,7 +505,7 @@ describe('underpasses', () => {
 
   test('a game from before there were any goes on', () => {
     const state = line({ stock: { clay: 20 } }, {});
-    const old = { ...state, version: 5, tracks: state.tracks.map(({ under, ...track }) => track) };
+    const old = { ...state, version: 5, research: null, tracks: state.tracks.map(({ under, ...track }) => track) };
     const loaded = w.load(JSON.stringify(old))!;
     expect(w.siteProblem({ ...loaded, shell: null }, loaded.shell!, 'lab')).toBeUndefined();
     expect(loaded).toEqual({ ...state, shell: loaded.shell, version: w.SAVE_VERSION });
@@ -570,7 +571,7 @@ describe('machines that need a worker', () => {
     expect(refusal(state, { type: 'work', building: 1, recipe: 'harness-tamed', count: 1 })).toContain('Fluid Trenching');
     expect(refusal(state, { type: 'work', building: 1, recipe: 'brick', count: 1 })).toBe('Rocky cannot work here');
     // Before version 7, work had no recipe of its own.
-    const old = { ...planned, version: 6, jobs: planned.jobs.slice(0, 1).map((j) => ({ ...j, recipe: undefined })) };
+    const old = { ...planned, version: 6, research: null, jobs: planned.jobs.slice(0, 1).map((j) => ({ ...j, recipe: undefined })) };
     expect(w.load(JSON.stringify(old))!.jobs).toMatchObject([{ recipe: 'sew' }]);
   });
 
@@ -810,7 +811,7 @@ describe('a Rig or a Harvester needs a worker', () => {
 
   test('those of older games get a mite', () => {
     const { crew, ...old } = rig(shore, {});
-    expect(w.load(JSON.stringify({ ...land({}, old), version: 7 }))!.buildings[0]!.crew).toEqual({ mites: 1, ...w.EMPTY_LARDER });
+    expect(w.load(JSON.stringify({ ...land({}, old), version: 7, research: null }))!.buildings[0]!.crew).toEqual({ mites: 1, ...w.EMPTY_LARDER });
   });
 });
 
@@ -825,7 +826,7 @@ function play(seed: number) {
   const marks: Record<string, number> = {};
   let state = given(w.newGame(seed), gather('basalt', seed), { type: 'craft', recipe: 'block', count: 20 });
   const go = (...orders: w.Order[]) => (state = until(given(state, ...orders), idle));
-  go({ type: 'build', kind: 'lab', hex: bare(state) }, gather('peat', seed), { type: 'research', discovery: 'kiln' });
+  go({ type: 'build', kind: 'lab', hex: bare(state) }, gather('peat', seed), { type: 'research', discovery: 'kiln' }, { type: 'deliver' });
   state = until(state, (s) => s.discoveries.includes('kiln'));
   marks.discovered = state.tick * FIXED_STEP_MS;
   go(gather('basalt', seed), { type: 'craft', recipe: 'block', count: 10 }, { type: 'craft', recipe: 'cord', count: 5 });
@@ -868,7 +869,7 @@ function playMites(seed: number) {
       go({ type: 'work', building: of('kiln').id, count: Math.min(10, Math.floor(((w.owned(state).clay ?? 0) + (of('kiln').stock.clay ?? 0)) / 2)) });
     }
   };
-  go({ type: 'research', discovery: 'mites' });
+  go({ type: 'research', discovery: 'mites' }, { type: 'deliver' });
   go({ type: 'discard', good: 'basalt' });
   bricks(6);
   fetch('peat', 18);
@@ -969,7 +970,7 @@ describe('brine, paste and breeding', () => {
   test('discoveries come in order', () => {
     const lab = { ...built('lab', { brick: 20, sealant: 10 }), discoveries: ['kiln'] as const };
     expect(refusal(lab, { type: 'research', discovery: 'fluids' })).toBe('Needs the discovery Mite Husbandry & Extraction');
-    expect(given({ ...lab, discoveries: ['kiln', 'mites'] }, { type: 'research', discovery: 'fluids' }).jobs).toHaveLength(1);
+    expect(given({ ...lab, discoveries: ['kiln', 'mites'] }, { type: 'research', discovery: 'fluids' }, { type: 'deliver' }).jobs).toHaveLength(1);
   });
 });
 
@@ -1005,7 +1006,7 @@ function playFluids(seed: number) {
   const site = (kind: w.BuildingKind, near: Axial) => w.LAND.filter((h) => !w.siteProblem(state, h, kind)).sort((a, b) => distance(a, near) - distance(b, near));
   make('sealant', 22);
   make('brick', 20);
-  go({ type: 'research', discovery: 'fluids' });
+  go({ type: 'research', discovery: 'fluids' }, { type: 'deliver' });
   make('brick', 40);
   state = until(state, (s) => s.discoveries.includes('fluids'));
   const wheels = site('wheel', of('kiln').hex);
@@ -1075,7 +1076,7 @@ function playRevival(seed: number) {
   make('sealant', 4);
   paste(10);
   make('brick', 25);
-  go({ type: 'research', discovery: 'revival' });
+  go({ type: 'research', discovery: 'revival' }, { type: 'deliver' });
   const priced = state.tick;
   make('sealant', 4);
   clear('paste', 'sealant', 'brick', 'peat');
@@ -1187,7 +1188,7 @@ describe('two Rockies', () => {
     const state = run(given(two(), gather('basalt'), { type: 'switch' }, gather('peat')), 20_000);
     expect(run(w.load(JSON.stringify(state))!, 20_000)).toEqual(run(state, 20_000));
     const { shell, other, ...old } = w.newGame(1);
-    expect(w.load(JSON.stringify({ ...old, version: 8 }))).toEqual(w.newGame(1));
+    expect(w.load(JSON.stringify({ ...old, version: 8, research: null }))).toEqual(w.newGame(1));
   });
 });
 
@@ -1230,4 +1231,95 @@ test('a save goes on exactly as the game did', () => {
   const loaded = w.load(JSON.stringify(state))!;
   expect(run(loaded, 20_000)).toEqual(run(state, 20_000));
   expect([w.load('{'), w.load('{}'), w.load(JSON.stringify({ ...state, version: 4 }))]).toEqual([null, null, null]); // the land of older games was smaller
+});
+
+describe('research', () => {
+  const [a, b] = w.LAND.filter((h) => !w.siteProblem(w.newGame(1), h, 'lab')).filter((h, _, all) => all.some((o) => distance(o, h) === 1)) as [Axial, Axial];
+  const at = (id: number, kind: w.BuildingKind, hex: Axial, stock: w.Goods = {}): w.Building => ({ id, kind, hex, stock, recipe: null, workedMs: 0, heat: 0 });
+  const base = (pack: w.Goods, buildings = [at(1, 'lab', a)], more: Partial<w.State> = {}) => holding(pack, { nextId: 20, discoveries: ['kiln', 'mites'], buildings, ...more });
+  const fluids: w.Order = { type: 'research', discovery: 'fluids' };
+  const beside = neighbors(a).find((h) => !w.siteProblem(w.newGame(1), h, 'lab'))!;
+
+  test('can be chosen without a Lab, and begins by itself once all goods are in', () => {
+    const chosen = given(base({}, []), fluids);
+    expect(chosen.research).toEqual(['fluids']);
+    expect(refusal(chosen, { type: 'deliver' })).toBe('Needs a Research Lab');
+    const part = until(given(base({ brick: 20 }), fluids, { type: 'deliver' }), idle);
+    expect([part.studies, part.rocky.pack, w.isResearching(part)]).toEqual([{ fluids: { paid: { brick: 20 }, ms: 0 } }, {}, false]);
+    expect(refusal(part, { type: 'deliver' })).toBe('Needs 10 Resin Sealant more');
+    const all = until(given({ ...part, rocky: { ...part.rocky, pack: { sealant: 12 } } }, { type: 'deliver' }), idle);
+    expect([all.rocky.pack, w.isResearching(all)]).toEqual([{ sealant: 2 }, true]);
+    expect(until(all, (s) => s.discoveries.includes('fluids'))).toMatchObject({ research: [], studies: {} });
+  });
+
+  test('keeps what came in when the player changes to another one, and goes on with the next in the line', () => {
+    const state = base({}, [at(1, 'lab', a)], { discoveries: ['kiln'], research: ['mites'], studies: { mites: { paid: { brick: 5 }, ms: 0 } } });
+    expect(refusal(state, { type: 'line-up', discovery: 'mites' })).toBe('It is in the line already');
+    expect(refusal(state, { type: 'line-up', discovery: 'revival' })).toBe('Needs the discovery Fluid Trenching & Breeding');
+    const lined = given(state, { type: 'line-up', discovery: 'fluids' }, { type: 'line-up', discovery: 'revival' });
+    expect(lined.research).toEqual(['mites', 'fluids', 'revival']);
+    expect(refusal(lined, fluids)).toBe('Needs the discovery Mite Husbandry & Extraction');
+    expect(given(lined, { type: 'drop', discovery: 'fluids' }).research).toEqual(['mites']);
+    expect(given(lined, { type: 'drop', discovery: 'mites' })).toMatchObject({ research: [], studies: { mites: { paid: { brick: 5 } } } });
+    const full = { ...lined, studies: { mites: { paid: w.discoveryDef('mites').price, ms: 59_900 } } };
+    expect(run(full, 100)).toMatchObject({ discoveries: ['kiln', 'mites'], research: ['fluids', 'revival'] });
+  });
+
+  test('is twice as fast with two Labs, and stands still without one', () => {
+    const paid = (...buildings: w.Building[]) => base({}, buildings, { research: ['fluids'], studies: { fluids: { paid: w.discoveryDef('fluids').price, ms: 0 } } });
+    const spent = (state: w.State) => w.studyOf(run(state, 1000), 'fluids').ms;
+    expect([spent(paid(at(1, 'lab', a), at(2, 'lab', b))), spent(paid(at(1, 'lab', a))), spent(paid())]).toEqual([2000, 1000, 0]);
+  });
+
+  test('takes what it lacks out of a Stockpile that touches a Lab', () => {
+    const state = run(base({}, [at(1, 'lab', a), at(2, 'stockpile', beside, { brick: 50 })], { research: ['fluids'] }), 100);
+    expect([w.studyOf(state, 'fluids').paid, state.buildings[1]!.stock]).toEqual([{ brick: 20 }, { brick: 30 }]);
+    expect(run({ ...state, research: [] }, 1000).buildings[1]!.stock).toEqual({ brick: 30 });
+  });
+
+  test('takes goods from tracks of several Labs, and never leaves a mite waiting with the last load', () => {
+    const spots = w.LAND.filter((h) => !w.siteProblem(w.newGame(1), h, 'lab'));
+    const ends = spots.flatMap((lab) => spots.filter((p) => distance(p, lab) === 4).map((pile) => ({ lab, pile, way: w.trackWay(w.newGame(1), [pile, lab]) }))).find(({ way }) => way && way.under.length === 0)!;
+    const track = (id: number): w.Track => ({ id, ...ends.way!, from: { building: 2, waitMs: 0, served: 0 }, to: { building: 1, waitMs: 0, served: 0 }, out: [], back: [], food: 0, paste: 20, fedMs: 0, isOnPaste: false });
+    const buildings = [at(1, 'lab', ends.lab), at(2, 'stockpile', ends.pile, { brick: 200 })];
+    const loaded = until(base({}, buildings, { research: ['fluids'], tracks: [w.putMites(track(3), 1)] }), (s) => !!s.tracks[0]!.out[0]?.good);
+    // Only one brick is missing by the time the load arrives.
+    const late = run({ ...loaded, studies: { fluids: { paid: { brick: 19 }, ms: 0 } } }, 20_000);
+    expect([w.studyOf(late, 'fluids').paid, late.buildings[0]!.stock, late.tracks[0]!.out.some((m) => m.good)]).toEqual([{ brick: 20 }, { brick: loaded.tracks[0]!.out[0]!.load - 1 }, false]);
+    const done = run(base({}, buildings, { research: ['fluids'], tracks: [w.putMites(track(3), 3)] }), 120_000);
+    expect([w.studyOf(done, 'fluids').paid, done.buildings.map((x) => x.stock)]).toEqual([{ brick: 20 }, [{}, { brick: 180 }]]);
+  });
+
+  test('Rocky keeps what is no longer needed when it arrives', () => {
+    const state = given(base({ brick: 20, sealant: 10 }), fluids, { type: 'deliver' });
+    expect(until({ ...state, studies: { fluids: { paid: { brick: 15, sealant: 10 }, ms: 0 } } }, idle).rocky.pack).toEqual({ brick: 15, sealant: 10 });
+    expect(until({ ...state, discoveries: ['kiln', 'mites', 'fluids'], research: [] }, idle).rocky.pack).toEqual({ brick: 20, sealant: 10 });
+  });
+
+  test('each of the two ways can be paid for without the other', () => {
+    const needed = (id: w.DiscoveryId): readonly w.DiscoveryId[] => w.discoveryDef(id).needs.flatMap((n) => [n, ...needed(n)]);
+    /** What can be made once some things are discovered. */
+    const makeable = (found: readonly w.DiscoveryId[]) => {
+      const goods = new Set<w.GoodId>(Object.values(w.FINDS).flatMap((f) => [...f.gives, ...(f.shoreGives ? [f.shoreGives] : [])]));
+      const can = (r: w.Recipe) => (r.madeIn === 'hand' || !w.buildingDef(r.madeIn).after || found.includes(w.buildingDef(r.madeIn).after!)) && (!r.after || found.includes(r.after)) && w.usesOf(r).every((g) => goods.has(g));
+      for (let i = 0; i < 20; i++) for (const r of w.RECIPES.filter(can)) for (const [g] of w.goodsIn(r.gives)) goods.add(g);
+      return goods;
+    };
+    for (const { id, price, branch } of w.DISCOVERIES) {
+      const before = needed(id);
+      expect(w.goodsIn(price).map(([g]) => g).filter((g) => !makeable(before).has(g)), id).toEqual([]);
+      if (branch) expect(before.every((n) => !w.discoveryDef(n).branch || w.discoveryDef(n).branch === branch), id).toBe(true);
+      expect(before.some((n) => w.discoveryDef(n).isOptional), id).toBe(false);
+    }
+    expect(new Set(needed('routing'))).toEqual(new Set(['kiln', 'mites', 'fluids', 'revival', 'capping', 'glass']));
+  });
+
+  test('a game from before goes on', () => {
+    const { studies: _, ...now } = base({ brick: 20, sealant: 10 });
+    const running = w.load(JSON.stringify({ ...now, version: 9, research: { id: 'fluids', leftMs: 20_000 } }))!;
+    expect(running).toMatchObject({ version: w.SAVE_VERSION, research: ['fluids'] });
+    expect(run(running, 20_000).discoveries).toContain('fluids');
+    const ordered = w.load(JSON.stringify({ ...now, version: 9, research: null, jobs: [{ id: 5, done: 0, type: 'research', discovery: 'fluids' }] }))!;
+    expect(w.isResearching(until(ordered, idle))).toBe(true);
+  });
 });
