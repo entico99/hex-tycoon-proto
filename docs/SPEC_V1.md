@@ -1196,3 +1196,4 @@ Marcin, 2027-01-02, wants to know whether the game can have good graphics withou
 - Light falls from the top left, so a picture is never turned on the map. A building of two tiles has one for each of its six directions (`turned`), and its glow too.
 - Trial set: ground, brine, basalt, quartz, groves, burrows, clay, Stockpile, Kiln, and six goods as they lie in a Stockpile. All else keeps its drawing.
 - L changes between this look and the drawn one. Rules and saves know nothing of it.
+- Marcin, after the first try: the quality is adequate and the ground is fine, but a building has to look like what it is made from, and like a building, chunky and solid, never like loose bricks. So the Stockpile and the Kiln are large fitted blocks of basalt, as in their price, and only the fire box and the chimneys of the Kiln are fired clay.

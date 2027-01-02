@@ -36,7 +36,7 @@ STONE=lambda:mat('stone',(.085,.092,.098),(.22,.225,.22),8,.85,.5,vary=.22)
 IRON=lambda:mat('iron',(.05,.045,.042),(.17,.13,.10),12,.5,.3,metal=.85)
 WOOD=lambda:mat('wood',(.10,.055,.026),(.27,.165,.08),11,.85,.6,vary=.25)
 PALE=lambda:mat('pale',(.50,.40,.27),(.72,.60,.42),9,.8,.3)
-BASALT=lambda:mat('basalt',(.030,.036,.045),(.115,.13,.15),9,.65,.4,vary=.25)
+BASALT=lambda:mat('basalt',(.018,.020,.024),(.078,.083,.092),9,.7,.5,vary=.28)
 QUARTZ=lambda:mat('quartz',(.45,.64,.74),(.88,.96,1),4,.1,.1,trans=.3)
 PEAT=lambda:mat('peat',(.018,.011,.006),(.075,.043,.02),9,1,.9,vary=.3)
 CLAY=lambda:mat('clay',(.33,.13,.06),(.55,.25,.13),7,.75,.5,vary=.12)
@@ -109,75 +109,105 @@ def even(P,step):
         d=P[i+1]-P[i]; L=d.length
         while at<done+L and L>0: p=P[i]+d*((at-done)/L); yield p.x,p.y,math.atan2(d.y,d.x),s; at+=s
         done+=L
+def hewn(name,c1,c2,vary):
+    """Basalt with pits and tool marks."""
+    if name in M: return M[name]
+    m=mat(name,c1,c2,6,.82,.55,vary=vary); n=m.node_tree.nodes; l=m.node_tree.links; t=next(x for x in n if x.type=='TEX_NOISE'); b=next(x for x in n if x.type=='BSDF_PRINCIPLED'); old=next(x for x in n if x.type=='BUMP')
+    t.inputs['Roughness'].default_value=.68
+    v=n.new('ShaderNodeTexVoronoi'); v.inputs['Scale'].default_value=13; l.new(t.inputs['Vector'].links[0].from_socket,v.inputs['Vector'])
+    bu=n.new('ShaderNodeBump'); bu.inputs['Strength'].default_value=.55; bu.inputs['Distance'].default_value=.035; l.new(v.outputs['Distance'],bu.inputs['Height']); l.new(old.outputs[0],bu.inputs['Normal']); l.new(bu.outputs[0],b.inputs['Normal']); return m
+HEWN=lambda:hewn('hewn',(.019,.021,.024),(.088,.092,.098),.30)
+FIRED=lambda:mat('fired',(.20,.062,.030),(.40,.145,.070),5,.88,.6,vary=.10)
+def smooth(o,w,seg=3):
+    b=o.modifiers.new('b','BEVEL'); b.width=w; b.segments=seg; b.limit_method='ANGLE'; b.angle_limit=.6; return o
+def block(pts,z0,z1,m,gap=.007,w=.028):
+    """One hewn block over the outline `pts`, a little smaller than its place, with worn edges."""
+    c=[sum(p[i] for p in pts)/len(pts) for i in(0,1)]; out=[]
+    for i,(x,y) in enumerate(pts):
+        if i and math.hypot(x-pts[i-1][0],y-pts[i-1][1])<1e-4: continue
+        d=math.hypot(x-c[0],y-c[1]); k=max(0,1-gap*1.35/d); out.append((c[0]+(x-c[0])*k,c[1]+(y-c[1])*k))
+    area=sum(out[i-1][0]*p[1]-p[0]*out[i-1][1] for i,p in enumerate(out))
+    return smooth(prism(out if area>0 else out[::-1],z0,z1,m,0),w)
+def ring(cuts,inner,outer,z0,z1,m,jitter=.018,**k):
+    """A wall of fitted blocks. `inner` and `outer` give a point for each place on the way round, `cuts` are where one block ends."""
+    for p,q in zip(cuts,cuts[1:]+[cuts[0]+1]):
+        n=max(2,round((q-p)*120)); at=[p+(q-p)*i/n for i in range(n+1)]
+        block([inner(t%1) for t in at]+[outer(t%1) for t in at[::-1]],z0,z1+random.uniform(-jitter,jitter),m,**k)
+def round_way(r,h=.62):
+    """Places on a round of two straights and two bends, and the way out from each."""
+    L=4*h+2*math.pi*r
+    def at(t):
+        d=t*L
+        if d<2*h: return (-h+d,-r),(0,-1)
+        d-=2*h
+        if d<math.pi*r: a=-math.pi/2+d/r; return (h+r*math.cos(a),r*math.sin(a)),(math.cos(a),math.sin(a))
+        d-=math.pi*r
+        if d<2*h: return (h-d,r),(0,1)
+        d-=2*h; a=math.pi/2+d/r; return (-h+r*math.cos(a),r*math.sin(a)),(math.cos(a),math.sin(a))
+    return at
+def hits(p,d,P):
+    """Where the way out from a place meets an outline."""
+    best=9
+    for i in range(len(P)):
+        (x1,y1),(x2,y2)=P[i-1],P[i]; ex,ey=x2-x1,y2-y1; det=d[0]*-ey+d[1]*ex
+        if abs(det)<1e-9: continue
+        u=((x1-p[0])*-ey+(y1-p[1])*ex)/det; v=(d[0]*(y1-p[1])-d[1]*(x1-p[0]))/det
+        if u>0 and -1e-6<=v<=1+1e-6: best=min(best,u)
+    return p[0]+d[0]*best,p[1]+d[1]*best
+def arch(x,wide,r0,r1,z,m):
+    n=14; prof=[(r1*math.cos(t),r1*1.0*math.sin(t)) for t in [math.pi*i/n for i in range(n+1)]]+[(r0*math.cos(t),r0*math.sin(t)) for t in [math.pi*(1-i/n) for i in range(n+1)]]
+    k=len(prof); me=bpy.data.meshes.new('ar'); me.from_pydata([(x+s*wide/2,y,z+h) for s in(-1,1) for y,h in prof],[],[(i,(i+1)%k,k+(i+1)%k,k+i) for i in range(k)]+[(i,i+1,k-2-i,k-1-i) for i in range(n)]+[(k+k-1-i,k+k-2-i,k+i+1,k+i) for i in range(n)])
+    me.materials.append(m); o=bpy.data.objects.new('ar',me); S.collection.objects.link(o); smooth(o,.016)
+def chevron(x,z,m,s=1):
+    a,b,t=.085*s,.115*s,.052*s
+    block([(x+a,0),(x-a+t*0,b),(x-a-t,b),(x+a-t*1.5,0),(x-a-t,-b),(x-a,-b)],z-.05,z,m,gap=0,w=.008)
 def kiln(lit):
-    reset(7); br=BRICK(); j=lambda a:random.uniform(-a,a)
-    big=[(x*1.035,y*1.05) for x,y in HULL]; prism(big[::-1],-.02,.10,STONE(),.03)
-    prism([(x*.97,y*.95) for x,y in HULL][::-1],.05,.16,DARK(),0)
-    top=.40
-    for c in range(4):
-        z=.13+c*.075
-        P=[(x*.972,y*.955) for x,y in HULL]
-        for x,y,a,L in along(P,.17): box(x+j(.004),y+j(.004),z+.005,round(L-.014,2),.085,.066,br,a+j(.02))
-    # paving of the top, with mortar under it, and the trench left open
-    for row in range(-10,11):
-        for col in range(-11,12):
-            x=(col+.5*(row%2))*.152; y=row*.078
-            if all(inside(x+dx,y+dy,[(u*.95,v*.93) for u,v in HULL]) for dx in(-.06,.06) for dy in(-.03,.03)) and stad(x,y)>.56:
-                box(x,y,top-.045+j(.008),.142,.069,.075,br,j(.03),tilt=(j(.03),j(.03)))
-    me=[(u*.95,v*.93) for u,v in HULL]
-    vs=[];fs=[]   # mortar as one mesh
-    for i in range(-40,41):
-        for k in range(-20,21):
-            x=i*.038;y=k*.038
-            if inside(x,y,me) and stad(x,y)>.50:
-                n=len(vs); h=.0195; vs+=[(x-h,y-h,top-.05),(x+h,y-h,top-.05),(x+h,y+h,top-.05),(x-h,y+h,top-.05)]; fs.append((n,n+1,n+2,n+3))
-    mo=bpy.data.meshes.new('mo'); mo.from_pydata(vs,[],fs); mo.materials.append(DARK()); S.collection.objects.link(bpy.data.objects.new('mo',mo))
-    for x,y,a,L in even(stadium(.515),.078): box(x,y,top-.03+j(.006),.068,.10,.12,br,a+j(.03))
-    for c in range(3):
-        for x,y,a,L in even(stadium(.475),.15): box(x,y,.18+c*.062,.14,.05,.056,br,a+j(.02))
-    prism(stadium(.50),.10,.155,mat('ash',(.075,.066,.058),(.20,.175,.15),9,1,.8),0)
-    # the hearth in the middle: a kerb, coals and arches
-    for c in range(3):
-        for x,y,a,L in even(stadium(.165,.56),.095): box(x+j(.004),y+j(.004),.19+c*.062,.086,.062,.056,br,a+j(.03))
-    coal=glowing('coal',(.012,.010,.010),(.05,.04,.035),2.0 if lit else 0)
-    prism(stadium(.14,.56),.14,.24,coal,0)
-    lumps=[rock(0,0,.2,.03,coal,.9,2).data for _ in range(5)]
-    for _ in range(170):
-        x=random.uniform(-.68,.68); y=random.uniform(-.13,.13)
-        if stad(x,y,.56)<.125:
-            o=bpy.data.objects.new('l',random.choice(lumps)); S.collection.objects.link(o); o.location=(x,y,.26+j(.02)); o.rotation_euler=(j(3),j(3),j(3)); o.scale=[random.uniform(.75,1.35)]*3
-    for i in range(6):
-        x=-.5+i*.2
-        for k in range(7):
-            t=math.pi*(k+.5)/7; box(x,.155*math.cos(t),.33+.13*math.sin(t),.062,.062,.045,br,0,tilt=(t-math.pi/2,0))
+    reset(7); j=lambda a:random.uniform(-a,a); m=HEWN(); fired=FIRED(); way=round_way(.435)
+    foot=[(x*1.02,y*1.07) for x,y in HULL]; wall=[(x*.95,y*.96) for x,y in HULL]
+    smooth(prism(foot[::-1],-.02,.17,m,0),.035)
+    smooth(prism([(x*.90,y*.86) for x,y in HULL][::-1],.1,.20,DARK(),0),.01)
+    # where blocks end: not at the corners of the building, so that each corner is one big block
+    cuts=[0,.09,.18,.275,.335,.40,.5,.59,.68,.775,.835,.90]
+    inner=lambda t:way(t)[0]
+    ring(cuts,inner,lambda t:hits(*way(t),wall),.12,.46,m,w=.035)
+    # a low step outside carries the wall
+    ring([c+.045 for c in cuts],lambda t:hits(*way(t),[(x*.93,y*.93) for x,y in HULL]),lambda t:hits(*way(t),[(x*1.0,y*1.05) for x,y in HULL]),.10,.27,m,w=.028)
+    prism(stadium(.455),.10,.205,mat('ash',(.07,.058,.047),(.18,.145,.112),7,1,.7),0)
+    # the fire box: one fired clay body with thick arches over the coals
+    rim=round_way(.170,.56)
+    ring([0,.16,.32,.5,.66,.82],lambda t:(lambda p,d:(p[0]-d[0]*.075,p[1]-d[1]*.075))(*rim(t)),lambda t:rim(t)[0],.16,.40,fired,jitter=.004,gap=.004,w=.022)
+    coal=glowing('coal',(.012,.010,.010),(.05,.04,.035),2.0 if lit else 0); prism(stadium(.13,.56),.14,.25,coal,0)
+    lumps=[rock(0,0,.2,.045,coal,.9,2).data for _ in range(5)]
+    for _ in range(95):
+        x=random.uniform(-.68,.68); y=random.uniform(-.11,.11)
+        if stad(x,y,.56)<.105:
+            o=bpy.data.objects.new('l',random.choice(lumps)); S.collection.objects.link(o); o.location=(x,y,.27+j(.02)); o.rotation_euler=(j(3),j(3),j(3)); o.scale=[random.uniform(.75,1.3)]*3
+    for x in(-.42,-.14,.14,.42): arch(x,.115,.09,.178,.34,fired)
     if lit:
         for i in range(5):
-            li=bpy.data.lights.new('f','POINT'); li.energy=5.5; li.color=(1,.33,.06); li.shadow_soft_size=.07; lo=bpy.data.objects.new('f',li); lo.location=(-.5+i*.25,0,.52); S.collection.objects.link(lo)
-    # chimney pots, iron straps and the arrows
-    for y in(-.575,.575):
-        cyl(.90,y,top-.02,.125,.07,STONE(),12); cyl(.90,y,top+.03,.10,.30,CLAY(),20,.082); cyl(.90,y,top+.31,.098,.05,CLAY(),20); cyl(.90,y,top+.335,.062,.03,DARK(),20)
-    for x in(-.36,.36):
-        for s in(-1,1):
-            box(x,s*.535,top-.015,.055,.11,.05,IRON()); box(x,s*.552,.24,.055,.03,.34,IRON())
-            cyl(x,s*.53,top+.005,.016,.02,IRON(),8)
-    for x in(-1.27,1.22):
-        for s in(-1,1): box(x,s*.075,top+.015,.20,.055,.06,PALE(),-s*.86)
+            li=bpy.data.lights.new('f','POINT'); li.energy=5.5; li.color=(1,.33,.06); li.shadow_soft_size=.07; lo=bpy.data.objects.new('f',li); lo.location=(-.56+i*.28,0,.56); S.collection.objects.link(lo)
+    # two stout chimneys at the end where goods come out
+    for y in(-.53,.53):
+        smooth(cyl(.90,y,.40,.165,.13,m,8),.02); cyl(.90,y,.50,.125,.16,fired,20,.11); cyl(.90,y,.655,.075,.01,DARK() if not lit else glowing('throat',(.02,.01,.01),(.05,.03,.02),1.2),20)
+    for x in(-1.22,1.24): chevron(x,.495,PALE())
     shoot('kiln-lit' if lit else 'kiln',LONG,SIX)
 def hexa(r,t0=0): return [(r*math.cos(i*math.pi/3+t0),r*math.sin(i*math.pi/3+t0)) for i in range(6)]
+def on_hex(r):
+    def at(t): a=t*2*math.pi; k=r*math.cos(math.pi/6)/math.cos(a%(math.pi/3)-math.pi/6); return k*math.cos(a),k*math.sin(a)
+    return at
 def stockpile():
-    reset(3); j=lambda a:random.uniform(-a,a); st=STONE()
-    prism(hexa(.90),-.02,.06,st,.025)
-    prism(hexa(.74),.05,.075,DARK(),0)
-    for i in range(-6,7):
-        y=i*.108; w=(.70-abs(y)/math.sqrt(3))*2
-        if abs(y)<.62:
-            cut=j(.3)*w*.5
-            for a,b in((-w/2,cut),(cut,w/2)): box((a+b)/2,y,.085+j(.004),round(b-a-.012,2),.098,.04,WOOD(),j(.006),.12)
-            for x in(-w/2+.09,w/2-.09): cyl(x,y,.10,.010,.012,IRON(),8)
-    for c in range(3):
-        for x,y,a,L in along(hexa(.765),.765/(3 if c%2==0 else 2)): box(x+j(.005),y+j(.005),.115+c*.095,round(L-.016,2),.135,.088,st,a+j(.012),.11)
-    for x,y in hexa(.79):
-        a=math.atan2(y,x); cyl(x,y,.04,.085,.40,IRON(),6).rotation_euler[2]=a; cyl(x,y,.43,.062,.03,PALE(),6).rotation_euler[2]=a
+    reset(3); m=HEWN(); floor=hewn('floor',(.016,.017,.019),(.060,.063,.067),.2)
+    smooth(prism(hexa(.90),-.02,.07,m,0),.03)
+    prism(hexa(.70),.03,.075,DARK(),0)
+    # the floor: one slab in the middle and six round it
+    block(hexa(.30),.05,.10,floor,w=.014)
+    ring([i/6 for i in range(6)],on_hex(.30),on_hex(.72),.05,.10,floor,jitter=.005,w=.014)
+    # the wall: a big block on every corner, and one between
+    c=.033; cuts=sorted(x%1 for i in range(6) for x in(i/6-c,i/6+c))
+    tall=lambda i:.30 if i%2 else .235
+    for i,(p,q) in enumerate(zip(cuts,cuts[1:]+[cuts[0]+1])):
+        corner=abs(((p+q)/2*6+.5)%1-.5)<.1; r0,r1=(.618,.885) if corner else (.635,.86); n=12; at=[p+(q-p)*k/n for k in range(n+1)]
+        block([on_hex(r0)(t%1) for t in (at[:1]+at[-1:] if corner else at)]+[on_hex(r1)(t%1) for t in at[::-1]],.04,(.31 if corner else .245)+random.uniform(-.008,.008),m,w=.034)
     shoot('stockpile',ONE)
 def pile(good):
     reset(11); j=lambda a:random.uniform(-a,a); z0=.105
@@ -189,7 +219,7 @@ def pile(good):
         for k in range(60):
             t=random.random()*6.3; d=.42*math.sqrt(random.random()); crystal(d*math.cos(t),d*math.sin(t),z0+.04+.2*(1-d/.45)*random.random(),random.uniform(.03,.055),random.uniform(.14,.26),QUARTZ(),(j(1.5),j(1.5)))
     if good in('block','brick','peat'):
-        m={'block':lambda:mat('cut',(.10,.115,.13),(.24,.26,.28),8,.8,.35,vary=.18),'brick':BRICK,'peat':PEAT}[good]()
+        m={'block':lambda:hewn('cut',(.030,.033,.037),(.115,.12,.128),.22),'brick':BRICK,'peat':PEAT}[good]()
         sx,sy,sz={'block':(.19,.19,.15),'brick':(.21,.10,.08),'peat':(.24,.13,.08)}[good]
         for lay,lim in enumerate((.50,.40,.24) if good=='block' else (.50,.47,.40,.30)):
             turn=lay%2 and good!='block'
@@ -201,7 +231,7 @@ def pile(good):
     shoot('pile-'+good,ONE,z=.105)
 def find(kind,v):
     reset(20+v*7+len(kind)); j=lambda a:random.uniform(-a,a)
-    ring=lambda lo,hi:(lambda t,d:(d*math.cos(t),d*math.sin(t)))(random.random()*6.3,random.uniform(lo,hi))
+    around=lambda lo,hi:(lambda t,d:(d*math.cos(t),d*math.sin(t)))(random.random()*6.3,random.uniform(lo,hi))
     if kind=='basalt':
         a=.155; m=BASALT()
         for i in range(-5,6):
@@ -209,13 +239,13 @@ def find(kind,v):
                 x=a*1.74*(i+k/2)+j(.01); y=a*1.51*k; d=math.hypot(x+.06*(1-2*v),y)+.12*noise.noise(Vector((x*3,y*3,v*9)))
                 if d<.70 and random.random()>.05+.4*(d>.52):
                     h=max(.07,.62*(1-d/.78)*random.uniform(.7,1.15)+.08); o=cyl(x,y,-.03,a*.97,h,m,6,a*.93); o.rotation_euler=(j(.035),j(.035),math.pi/6)
-        for _ in range(16): x,y=ring(.6,.84); rock(x,y,.02,random.uniform(.025,.06),m)
+        for _ in range(16): x,y=around(.6,.84); rock(x,y,.02,random.uniform(.025,.06),m)
     if kind=='quartz':
         for c in range(5):
-            x0,y0=(0,0) if c==0 else ring(.3,.56)
+            x0,y0=(0,0) if c==0 else around(.3,.56)
             for k in range(8 if c==0 else 5):
                 u=random.random()*6.3; l=random.uniform(.2,.95); crystal(x0,y0,-.03,random.uniform(.045,.09)*(1.2 if c==0 else .85),random.uniform(.25,.62)*(1.1 if c==0 else .75),QUARTZ(),(l*math.cos(u),l*math.sin(u)))
-        for _ in range(12): x,y=ring(.3,.78); rock(x,y,.01,random.uniform(.02,.05),mat('salt',(.36,.33,.30),(.66,.64,.60),8,.9,.5))
+        for _ in range(12): x,y=around(.3,.78); rock(x,y,.01,random.uniform(.02,.05),mat('salt',(.36,.33,.30),(.66,.64,.60),8,.9,.5))
     if kind=='grove':
         patch(.80,PEAT())
         for k in range(3):
@@ -225,17 +255,17 @@ def find(kind,v):
                 u=c*.9+j(.3); L=random.uniform(.16,.30); box(x+(r+L*.38)*math.cos(u),y+(r+L*.38)*math.sin(u),.06,L,.05,.05,WOOD(),u,.3,(0,.3))
             rock(x+r*.85,y-r*.55,.22,r*.42,RESIN(),1).data.polygons.foreach_set('use_smooth',[True]*1280 if False else [True]*len(bpy.context.object.data.polygons))
         for k in range(70):
-            x,y=ring(.2,.76); box(x,y,.07,.012,.012,.17,mat('grass',(.13,.12,.035),(.30,.27,.08),6,.9,.1,vary=.3),0,.05,(j(.7),j(.7)))
+            x,y=around(.2,.76); box(x,y,.07,.012,.012,.17,mat('grass',(.13,.12,.035),(.30,.27,.08),6,.9,.1,vary=.3),0,.05,(j(.7),j(.7)))
     if kind=='burrow':
         earth=mat('earth',(.10,.065,.042),(.26,.175,.115),8,1,.8)
         for cx,cy,r in((.08,.08,.44),(-.44,-.40,.22)):
             for k in range(int(70*r/.44)):
                 t=random.random()*6.3; d=r*random.uniform(.55,1.25); rock(cx+d*math.cos(t),cy+d*math.sin(t),.06+.20*(1-abs(d/r-.8)),random.uniform(.06,.11),earth,.8)
             cyl(cx,cy,.02,r*.52,.10,mat('hole',(.002,.002,.002),(.006,.005,.004),5,1,0),20)
-        for k in range(16): x,y=ring(.5,.8); rock(x,y,.01,random.uniform(.02,.045),earth)
+        for k in range(16): x,y=around(.5,.8); rock(x,y,.01,random.uniform(.02,.045),earth)
     if kind=='clay':
         for k in range(40):
-            x,y=ring(.05,.72); rock(x,y,.01,random.uniform(.035,.11),CLAY(),.55)
+            x,y=around(.05,.72); rock(x,y,.01,random.uniform(.035,.11),CLAY(),.55)
     shoot(f'find-{kind}-{v}' if kind!='clay' else 'find-clay',ONE)
 for job in sys.argv[2:]:
     a=job.split(':'); ONLY=[int(x) for x in a[1]] if a[0].startswith('kiln') and len(a)>1 else ()
