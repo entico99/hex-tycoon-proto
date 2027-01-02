@@ -5,6 +5,7 @@ import { distance, equals, FIXED_STEP_MS, wasteland as w, type Axial } from '@he
 import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
 import { placePopup, roomAt, type Box, type Side } from './popup.ts';
+import type { Timed } from './perf.ts';
 import { SOLID_ART, WASTE_ART } from './waste-art.ts';
 import { buildPanel, closesPanel, BELOW, buildProblem, costPanel, dragTo, gamePanel, goalPanel, gripOf, ground, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, researchPanel, rockyPanel, stepPanel, tilePanel, TOOL_KEYS, toolsOf, treePanel, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
 
@@ -515,11 +516,21 @@ function refresh() {
 }
 refresh();
 
+/** Only for development: `npm run dev`, or `?perf` in the address of a build. F3 hides it. */
+let addTime: ((what: Timed, ms: number) => void) | undefined;
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('perf')) {
+  void import('./perf.ts').then(({ showTimings }) => (addTime = showTimings(document.body)));
+}
+
 startLoop(FIXED_STEP_MS, (steps) => {
   const before = state.notice;
+  const began = performance.now();
   for (let i = 0; i < steps; i++) state = w.tick(state, FIXED_STEP_MS);
+  const ticked = performance.now();
+  addTime?.('sim', (ticked - began) / steps);
   if (state.notice && state.notice !== before) say(state.notice.text);
   refresh();
+  addTime?.('panel', performance.now() - ticked);
 });
 setInterval(save, SAVE_MS);
 addEventListener('pagehide', save);

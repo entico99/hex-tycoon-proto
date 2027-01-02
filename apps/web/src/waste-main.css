@@ -638,3 +638,22 @@ body {
   border: 1px solid #47697c;
   border-radius: 6px;
 }
+
+/* Frame times, for development only. Above the button for a new game. */
+.perf {
+  position: fixed;
+  bottom: 64px;
+  left: 8px;
+  z-index: 5;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(20 24 26 / 0.94);
+  color: #e6ebe4;
+  font: 12px/1.4 ui-monospace, Consolas, monospace;
+  pointer-events: none;
+}
+
+.perf[hidden] {
+  display: none;
+}
