@@ -116,6 +116,8 @@ export function progressOf({ rocky, jobs, buildings }: wasteland.State): number 
     return (job.done + (machine.recipe === job.recipe ? machine.workedMs / wasteland.recipeDef(job.recipe)!.ms : 0)) / job.count;
   }
   if (!job || rocky.workMs === 0 && job.done === 0) return null;
+  // Making by hand has no end that is known, so each piece counts by itself (D91).
+  if (job.type === 'craft') return Math.min(1, rocky.workMs / wasteland.jobMs(job));
   return Math.min(1, (job.done + Math.min(1, rocky.workMs / wasteland.jobMs(job))) / ('count' in job ? job.count : 'hexes' in job ? job.hexes.length : 1));
 }
 

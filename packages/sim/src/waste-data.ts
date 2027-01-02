@@ -64,10 +64,10 @@ export interface Recipe {
 }
 
 export const RECIPES: readonly Recipe[] = [
-  { id: 'block', madeIn: 'hand', needs: { basalt: 1 }, gives: { block: 1 }, ms: 2000 },
-  { id: 'cord', madeIn: 'hand', needs: { peat: 2 }, gives: { cord: 1 }, ms: 2000 },
-  { id: 'silk-cord', madeIn: 'hand', needs: { silk: 2 }, gives: { cord: 1 }, ms: 2000 },
-  { id: 'grit', madeIn: 'hand', needs: { quartz: 1 }, gives: { grit: 1 }, ms: 3000 },
+  { id: 'block', madeIn: 'hand', needs: { basalt: 1 }, gives: { block: 1 }, ms: 1600 },
+  { id: 'cord', madeIn: 'hand', needs: { peat: 2 }, gives: { cord: 1 }, ms: 1600 },
+  { id: 'silk-cord', madeIn: 'hand', needs: { silk: 2 }, gives: { cord: 1 }, ms: 1600 },
+  { id: 'grit', madeIn: 'hand', needs: { quartz: 1 }, gives: { grit: 1 }, ms: 2400 },
   { id: 'grind', madeIn: 'grinder', needs: { quartz: 1 }, gives: { grit: 2 }, ms: 3000 },
   { id: 'cut-block', madeIn: 'grinder', needs: { basalt: 1 }, gives: { block: 2 }, ms: 3000 },
   { id: 'brick', madeIn: 'kiln', needs: { clay: 2, peat: 1 }, gives: { brick: 2 }, ms: 6000, burns: true },

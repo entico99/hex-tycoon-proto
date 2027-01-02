@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { progressOf } from '@hex/render';
 import { distance, TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
@@ -238,6 +239,9 @@ test('a recipe is let go when the goods run out, on a cancel and on a walk (D91)
   expect([chosen(begun), chosen(run(begun, 3000))]).toEqual([1, 1]);
   const ends = { out: run(begun, 7000), cancelled: given(run(begun, 3000), { type: 'cancel', job: begun.jobs[0]!.id }), walked: given(run(begun, 3000), { type: 'walk', hex: { q: 0, r: 1 } }) };
   expect(Object.values(ends).map(chosen)).toEqual([0, 0, 0]);
+  // The bar begins again with every piece.
+  const second = run(begun, 2400);
+  expect([second.jobs[0]!.done, progressOf(run(begun, 800)), progressOf(run(begun, 1600)), progressOf(second)]).toEqual([1, 0.5, 0, 0.5]);
   // It does not begin again by itself.
   expect(Object.values(ends).map((s) => run(s, 10_000).rocky.pack)).toEqual([{ cord: 3 }, { peat: 4, cord: 1 }, { peat: 4, cord: 1 }]);
 });

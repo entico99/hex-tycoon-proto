@@ -1030,6 +1030,7 @@ Marcin, 2027-01-02 (12:11 and 12:13). It replaces the buttons for 1, 5 and 10.
 - The player gathers first, then clicks a recipe. Rocky makes as many as the goods in the pack are enough for, and the recipe is let go by itself when they are used up or the pack is full.
 - It is one ordinary order. What there is to work with counts when Rocky begins with it, so gathering can be ordered before it. A second click on the recipe, or the × of the order, ends it. What was made stays.
 - A walk that the player orders ends it too, and the recipe is let go (Marcin, 14:07). Recipes that wait in the line of that Rocky go with it, other orders stay, and the piece that was not finished costs nothing (Claude).
+- Making by hand is 20% faster than before (Marcin, 14:13): 1.6 seconds for a Basalt Block or a Fiber Cord, 2.4 for Crushed Grit. The bar fills anew for every piece. The scripted times in D75 and D76 are from before.
 - Without goods in the pack, and none on the way, the recipe is grey and says why. Rocky never takes goods out of buildings for it (Claude).
 
 ### D92. The wasteland: tracks that fork
