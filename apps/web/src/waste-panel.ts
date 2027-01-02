@@ -25,13 +25,17 @@ export interface View {
   readonly route: { readonly line: number; readonly ways: readonly w.Way[]; readonly bent: w.Way | null } | null;
   /** What the player copied of a machine, to paste into others of its kind (D79). */
   readonly copied: { readonly kind: w.BuildingKind; readonly recipe: string } | null;
+  /** Whether tools only plan, and what was picked of the plan (D95). */
+  readonly isPlan: boolean;
+  readonly marked: readonly number[];
   readonly isRestarting: boolean;
   /** Whether the tree of discoveries is open (D85). */
   readonly isTree: boolean;
 }
 
 /** What a button does: an order to Rocky, or something on the page only. */
-export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'close' | 'ask-restart' | 'restart' | 'tree' }
+export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } | { readonly type: 'place'; readonly kind: Tool } | { readonly type: 'choose'; readonly hex: Axial } | { readonly type: 'close' | 'ask-restart' | 'restart' | 'tree' | 'plan-mode' }
+  | { readonly type: 'mark'; readonly ghosts: readonly number[] }
   /** Turns what is being placed, by sixths of a full turn to the right. */
   | { readonly type: 'turn-ghost'; readonly by: number }
   | { readonly type: 'copy' | 'paste'; readonly building: number }
@@ -41,6 +45,9 @@ export type Act = w.Order | { readonly type: 'pick'; readonly good: w.GoodId } |
   /** Goes on from the loose end on a tile, or ends the line that is drawn on bare ground. */
   | { readonly type: 'continue'; readonly hex: Axial }
   | { readonly type: 'finish' };
+
+/** What tools work on: the base as it is, or as it would be with the whole plan built. */
+export const ground = (state: w.State, { isPlan }: View): w.State => (isPlan ? w.plannedWorld(state) : state);
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const icon = (good: w.GoodId) => `<img class="icon" src="${GOOD_ICONS[good]}" alt="" />`;
@@ -305,6 +312,10 @@ export function jobText(state: w.State, job: w.Job): string {
     case 'deliver': return `Bring goods for ${w.discoveryDef(job.discovery).label}`;
     case 'stow': return `Put ${w.goodDef(job.good).label} into the ${at(job.building)}`;
     case 'take': return `Take ${w.goodDef(job.good).label} from the ${at(job.building)}`;
+    case 'realize': {
+      const left = state.plan.filter((g) => job.ghosts.includes(g.id)).length;
+      return `Build the plan, ${left} ${left === 1 ? 'part' : 'parts'} left`;
+    }
     case 'collect': return 'Pick up what lies on the ground';
     case 'remove': return `Take down the ${at(job.building)}`;
     case 'track': return job.hexes.length === 0 ? 'Join the track to a building' : `Lay ${job.isBranch ? 'a branch' : 'track'}, ${job.done} of ${job.hexes.length}`;
@@ -662,6 +673,10 @@ export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
   };
   const good = (id: w.GoodId, verb: string) => `${icon(id)}<span>${verb} ${w.goodDef(id).label}</span>`;
   const plain = (label: string) => `<span>${label}</span>`;
+  const ghost = w.ghostAt(state, hex);
+  if (ghost) {
+    return `<h2>Planned: ${nameOfGhost(ghost)}</h2>${item({ type: 'realize', ghosts: [ghost.id] }, plain('Build it'), chips(w.planPrice(state, [ghost.id])))}${item({ type: 'unplan', ghosts: [ghost.id] }, plain('Delete the plan'))}${w.isInReach(state, hex) ? item({ type: 'walk', hex }, plain('Walk here')) : ''}`;
+  }
   const building = w.buildingAt(state, hex);
   const track = building ? undefined : w.trackAt(state, hex);
   const whole = track && w.wholeTrack(state, track);
@@ -836,12 +851,33 @@ export function dragTo(path: readonly Axial[], goal: Axial): readonly Axial[] {
 export const pinsOf = (points: readonly Axial[]): readonly Axial[] =>
   points.filter((hex, i) => i > 0 && !(points[i + 1] && distance(points[i - 1]!, hex) === 1 && distance(hex, points[i + 1]!) === 1));
 
-export function buildPanel(state: w.State, view: View): string {
+const nameOfGhost = (ghost: w.Ghost): string => (ghost.type === 'build' ? w.buildingDef(ghost.kind).label : w.LINES[ghost.type].label);
+
+/** The switch of the plan, and what was picked of it: what it costs, against the pack of the Rocky that would build it (D95). */
+function planPart(state: w.State, { isPlan, marked, placing }: View): string {
+  const toggle = button({ type: 'plan-mode' }, `<span class="grow">Plan<small>${isPlan ? 'On: nothing is paid or built' : 'Draw first, build later'}</small></span><kbd>P</kbd>`, { isOn: isPlan, css: 'plan' });
+  const all = state.plan.map((g) => g.id);
+  const picked = state.plan.filter((g) => marked.includes(g.id));
+  const pickAll = all.length > picked.length ? button({ type: 'mark', ghosts: all }, 'Pick all') : '';
+  if (picked.length === 0) {
+    const hint = !isPlan ? '' : `<p class="quiet">${all.length === 0 ? 'Choose what to plan below.' : 'Click what you planned, or drag a box around it, to build or delete it.'}</p>`;
+    return `${toggle}${hint}${isPlan && !placing && pickAll ? `<div class="row">${pickAll}</div>` : ''}`;
+  }
+  const tiles = picked.reduce((sum, g) => sum + (g.type === 'build' ? 0 : w.tilesOfGhost(g).length), 0);
+  const names = [...new Set(picked.filter((g) => g.type === 'build').map(nameOfGhost))].map((name) => `${picked.filter((g) => nameOfGhost(g) === name).length} × ${name}`);
+  const order: w.Order = { type: 'realize', ghosts: picked.map((g) => g.id) };
+  return `${toggle}<section class="picked"><p><b>${[...names, ...(tiles > 0 ? [`${tiles} ${tiles === 1 ? 'tile' : 'tiles'} of lines`] : [])].join(', ')}</b></p>
+<div class="row">${chips(w.planPrice(state, order.ghosts), state.rocky.pack)}</div><p class="quiet">Rocky${state.other ? ` ${state.rocky.id}` : ''} builds as much as the goods in the pack are enough for. The rest stays planned.</p>
+<div class="row">${ask(state, order, 'Build')}${button({ type: 'unplan', ghosts: order.ghosts }, 'Delete')}${pickAll}</div>${reasons(state, [order])}</section>`;
+}
+
+export function buildPanel(real: w.State, view: View): string {
   const { placing } = view;
+  const state = ground(real, view);
   const goal = goalOf(state).build ?? stepOf(state)?.build;
   const turns = placing && !isLine(placing) && w.buildingDef(placing).isLong;
   const title = turns ? `<div class="row"><b>${w.buildingDef(placing).label}: goods go in at the mouse and come out at the other end.</b>${button({ type: 'turn-ghost', by: -1 }, '↺')}${button({ type: 'turn-ghost', by: 1 }, '↻ R')}</div>` : linePanel(state, view) || '<h1>Build</h1>';
-  return `${title}<div class="tools">${toolsOf(state).map((tool, i) => {
+  return `${title}${planPart(real, view)}<div class="tools">${toolsOf(state).map((tool, i) => {
     const { label, cost, about } = isLine(tool) ? { ...w.LINES[tool], cost: w.lineCost(tool, 1) } : w.buildingDef(tool);
     const src = isLine(tool) ? LINE_ICONS[tool] : WASTE_ART.buildings[tool].src;
     return button({ type: 'place', kind: tool }, `<img src="${src}" alt="" /><span class="grow">${label}<small>${isLine(tool) ? partsOf(tool).map(([goods, what]) => `${chips(goods)} ${what}`).join(', ') : chips(cost)}</small></span><kbd>${TOOL_KEYS[i] ?? ''}</kbd>`, { refusal: buildProblem(state, tool), isOn: tool === placing, title: about, ...(tool === goal ? { css: 'next' } : {}) });
@@ -874,6 +910,6 @@ export function wayTo(state: w.State, line: w.LineKind, drawn: readonly Axial[],
   const order: w.Order = grip ? { type: 'reroute', line: grip.line, ...ends, ...way, ...(isTurned ? { isTurned } : {}) } : { type: line, ...ends, ...way };
   // On bare ground it may still go on, so nothing is wrong yet.
   const outcome = w.isLineEnd(state, last, line) ? w.order(state, order) : undefined;
-  return { ...ends, ...way, isWhole: true, order, ...(outcome && !outcome.ok ? { problem: outcome.reason } : {}) };
+  return { ...ends, ...way, isWhole: true, order, ...(outcome && !outcome.ok && !outcome.isPlanned ? { problem: outcome.reason } : {}) };
 }
 export const BELOW = `It is underground here. Go on straight to where it comes up, after ${w.TUNNEL_TILES} tiles at most`;

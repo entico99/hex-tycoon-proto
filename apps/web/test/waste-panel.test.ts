@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { distance, TILE, wasteland as w } from '@hex/sim';
 import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
-import { buildPanel, costPanel, dragTo, goalOf, goalPanel, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, placeInTree, researchPanel, rockyPanel, slotsOf, stepOf, stepPanel, tilePanel, toolsOf, treePanel, turnOf, waitText, type View } from '../src/waste-panel.ts';
+import { buildPanel, costPanel, dragTo, goalOf, goalPanel, gripOf, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, placeInTree, researchPanel, rockyPanel, slotsOf, stepOf, stepPanel, tilePanel, toolsOf, treePanel, turnOf, waitText, type View } from '../src/waste-panel.ts';
 
-const view: View = { chosen: null, picked: null, placing: null, points: [], grip: null, facing: 0, menu: null, route: null, copied: null, isRestarting: false, isTree: false };
+const view: View = { chosen: null, picked: null, placing: null, points: [], grip: null, isPlan: false, marked: [], facing: 0, menu: null, route: null, copied: null, isRestarting: false, isTree: false };
 const start = w.newGame(1);
 const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind && w.isOnLand(f.hex))!.hex;
 const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
@@ -311,5 +311,40 @@ describe('the Heat branch and the optional discoveries', () => {
     const track = { id: 5, hexes: [c], under: [], from: { building: 1, waitMs: 0, served: 0 }, to: { building: 1, waitMs: 0, served: 0 }, out: [], back: [{ ...mite, pannier: true }, mite], ...w.EMPTY_LARDER } as unknown as w.Track;
     expect(tilePanel({ ...heat, tracks: [track] }, { ...view, chosen: c })).toContain('1 of 2 with a pannier');
     expect(tilePanel({ ...heat, discoveries: ['kiln', 'mites'], tracks: [{ ...track, back: [] }] }, { ...view, chosen: c })).not.toContain('pannier');
+  });
+});
+
+describe('loose ends, heaps and plans', () => {
+  const end = (building: number) => ({ building, waitMs: 0, served: 0 });
+  const loose: w.Track = { id: 3, under: [], hexes: [{ q: 0, r: -2 }, { q: 0, r: -1 }], from: end(0), to: end(1), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
+  const chosen = loose.hexes[0]!;
+
+  test('a loose end is said quietly and can be continued', () => {
+    const state = { ...start, buildings: [kiln], tracks: [loose] };
+    const html = tilePanel(state, { ...view, chosen });
+    expect(html).toMatch(/It ends at the <b>Kiln<\/b>\. The other end is not connected.*Continue</s);
+    expect(html).not.toContain('Mites wait');
+    expect(menuPanel(state, { ...view, menu: chosen })).toContain('Continue');
+    expect(gripOf(state, { line: 3, atStart: true })).toMatchObject({ placing: 'track', points: [...loose.hexes].reverse() });
+  });
+
+  test('what lies on the ground can be picked up, and taking down says what is lost', () => {
+    const state = { ...start, buildings: [kiln], heaps: [{ hex: chosen, goods: { clay: 7 } }] };
+    expect(tilePanel(state, { ...view, chosen })).toMatch(/On the ground.*7.*Pick up/s);
+    expect(menuPanel(state, { ...view, menu: chosen })).toContain('Pick up');
+    expect(isOpenGround(state, chosen)).toBe(false);
+    expect(tilePanel(state, { ...view, chosen: kiln.hex })).toContain('The building is lost. What is inside drops on the ground');
+    const busy = w.order(state, { type: 'remove', building: kiln.id });
+    expect(busy.ok && tilePanel(busy.state, { ...view, chosen: kiln.hex })).toMatch(/Take down.*class="reason"/s);
+  });
+
+  test('a plan is free to draw, and what was picked shows its price against the pack', () => {
+    const plan = w.order(start, { type: 'plan', order: { type: 'build', kind: 'lab', hex: chosen } });
+    if (!plan.ok) throw new Error(plan.reason);
+    const { state } = plan;
+    expect(buildPanel(start, { ...view, isPlan: true })).not.toContain('Needs 10 Basalt Block more');
+    const html = buildPanel({ ...state, rocky: { ...state.rocky, pack: { block: 4 } } }, { ...view, isPlan: true, marked: state.plan.map((g) => g.id) });
+    expect(html).toMatch(/1 × Research Lab.*4 \/ 10.*Delete.*Needs 6 Basalt Block more in the pack/s);
+    expect(menuPanel(state, { ...view, menu: chosen })).toMatch(/Planned: Research Lab.*Build it.*Delete the plan/s);
   });
 });

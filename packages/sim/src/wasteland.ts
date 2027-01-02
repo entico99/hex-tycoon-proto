@@ -64,8 +64,18 @@ export interface Heap {
   readonly goods: Goods;
 }
 
+/** Something that is only planned (D95). It costs nothing, blocks nobody and carries no signal. */
+export type Ghost = { readonly id: number } & (
+  | { readonly type: 'build'; readonly kind: BuildingKind; readonly hex: Axial; readonly facing?: number }
+  /** With `on` it goes on from the loose end that lies there, and its tiles are in the order from it. */
+  | LineGhost
+);
+type LineGhost = { readonly type: LineKind; readonly on?: Axial } & Ends & Way;
+
 export type Job = {
   readonly id: number;
+  /** What was planned of it. It is a plan again if the job is given up. */
+  readonly ghost?: Ghost;
   /** How many of its things are made or gathered. */
   readonly done: number;
 } & (
@@ -85,6 +95,8 @@ export type Job = {
   /** From the pack into a Stockpile, and from any building into the pack. */
   | { readonly type: 'stow' | 'take'; readonly building: number; readonly good: GoodId }
   | { readonly type: 'remove' | 'deepen'; readonly building: number }
+  /** Builds what is planned, one part after the other, as far as the goods in the pack go (D95). */
+  | { readonly type: 'realize'; readonly ghosts: readonly number[] }
   /** From a heap into the pack, as much as fits. */
   | { readonly type: 'collect'; readonly hex: Axial }
   /** `from` and `to` are where the two buildings stand, which may still have to be built. `done` counts the tiles. A branch begins at a tile of a track instead (D92). */
@@ -130,6 +142,7 @@ export interface State {
   readonly tracks: readonly Track[];
   readonly aqueducts: readonly Aqueduct[];
   readonly heaps: readonly Heap[];
+  readonly plan: readonly Ghost[];
   /** Small goals that were reached. */
   readonly badges: readonly BadgeId[];
   readonly discoveries: readonly DiscoveryId[];
@@ -141,11 +154,14 @@ export interface State {
   readonly notice: { readonly tick: number; readonly text: string } | null;
 }
 
+/** An order that puts something on the land. */
+export type Placing = Extract<Order, { readonly type: 'build' | LineKind | 'reroute' }>;
+/** With `replaces` something real goes over what is planned there. */
 export type Order =
   | { readonly type: 'walk'; readonly hex: Axial }
   | { readonly type: 'gather'; readonly hex: Axial; readonly good: GoodId }
   | { readonly type: 'craft'; readonly recipe: string }
-  | { readonly type: 'build'; readonly kind: BuildingKind; readonly hex: Axial; readonly facing?: number }
+  | { readonly type: 'build'; readonly kind: BuildingKind; readonly hex: Axial; readonly facing?: number; readonly replaces?: true }
   /** Without a recipe it is the one that the machine has now. */
   | { readonly type: 'work'; readonly building: number; readonly recipe?: string; readonly count: number }
   /** Mites into the crew of a machine and back, and food for them. */
@@ -169,14 +185,17 @@ export type Order =
   | { readonly type: 'lift' | 'reverse'; readonly track: number }
   | { readonly type: 'drain'; readonly aqueduct: number }
   /** From the building where mites load, or brine comes from, to the other one. A track can begin at a tile of another one too. */
-  | ({ readonly type: LineKind; readonly hexes: readonly Axial[]; readonly under?: readonly Axial[] } & Ends)
+  | ({ readonly type: LineKind; readonly hexes: readonly Axial[]; readonly under?: readonly Axial[]; readonly replaces?: true } & Ends)
   /** Between the same ends if none are given. */
-  | ({ readonly type: 'reroute'; readonly line: number; readonly isTurned?: true } & Partial<Ends> & Way)
+  | ({ readonly type: 'reroute'; readonly line: number; readonly isTurned?: true; readonly replaces?: true } & Partial<Ends> & Way)
+  /** Plans a building, a line, or how a line goes on from a loose end. The same rules hold, but nothing is paid. */
+  | { readonly type: 'plan'; readonly order: Placing }
+  | { readonly type: 'unplan' | 'realize'; readonly ghosts: readonly number[] }
   | { readonly type: 'cancel'; readonly job: number }
   | { readonly type: 'collect'; readonly hex: Axial }
   | { readonly type: 'discard'; readonly good: GoodId };
 
-export type Outcome = { readonly ok: true; readonly state: State } | { readonly ok: false; readonly reason: string };
+export type Outcome = { readonly ok: true; readonly state: State } | { readonly ok: false; readonly reason: string; /** Only a plan is in the way. */ readonly isPlanned?: true };
 
 const newRocky = (id: Rocky['id'], hex: Axial): Rocky => ({ id, hex, next: null, stepMs: 0, workMs: 0, pack: {} });
 
@@ -193,7 +212,7 @@ export const allJobs = ({ jobs, other }: State): readonly Job[] => (other ? [...
 export const newGame = (seed: number): State => ({
   version: SAVE_VERSION, seed, tick: 0, nextId: 1,
   rocky: newRocky(1, { q: 0, r: 0 }), other: null, shell: shellPlace(seed),
-  jobs: [], buildings: [], tracks: [], aqueducts: [], heaps: [], badges: [], discoveries: [], research: [], studies: {}, notice: null,
+  jobs: [], buildings: [], tracks: [], aqueducts: [], heaps: [], plan: [], badges: [], discoveries: [], research: [], studies: {}, notice: null,
 });
 
 /** The tiles of a building, or of one that is still to be built. Goods go in at the first and come out at the last. */
@@ -751,6 +770,18 @@ function endsProblem(state: State, line: LineKind, { from, to, ...ends }: Ends):
 
 /** Does what the player asks, or says why not. The UI asks the same function what is allowed. */
 export function order(state: State, asked: Order): Outcome {
+  const result = orderNow(state, asked);
+  if (!result.ok || state.plan.length === 0 || !isPlacing(asked)) return result;
+  // Nothing real goes over a plan by accident. What was planned just like this is simply built.
+  const tiles = asked.type === 'build' ? tilesOf(asked) : newTiles(asked.type === 'reroute' ? lineOf(state, asked.line)! : { hexes: [], under: [] }, { hexes: asked.hexes, under: asked.under ?? [] }).filter((h) => !has(asked.under ?? [], h));
+  const over = state.plan.filter((g) => tilesOfGhost(g).some((h) => has(tiles, h)));
+  const isSame = (g: Ghost) => g.type === 'build' && asked.type === 'build' && g.kind === asked.kind && equals(g.hex, asked.hex) && (g.facing ?? 0) === (asked.facing ?? 0);
+  if (!asked.replaces && !over.every(isSame)) return { ok: false, reason: 'You have planned something else here', isPlanned: true };
+  return over.length === 0 ? result : yes({ ...result.state, plan: state.plan.filter((g) => !over.includes(g)) });
+}
+const isPlacing = (asked: Order): asked is Placing => asked.type === 'build' || asked.type === 'reroute' || asked.type in LINES;
+
+function orderNow(state: State, asked: Order): Outcome {
   const land = landOf(state.seed);
   const isLeaving = (id: number) => allJobs(state).some((j) => j.type === 'remove' && j.building === id);
   switch (asked.type) {
@@ -1040,8 +1071,22 @@ export function order(state: State, asked: Order): Outcome {
       const problem = payable(state, pays);
       return problem ? no(problem) : addJob(state, { type: 'reroute', line: id, hexes, under, ...next, goods: pays, ...(isTurned ? { isTurned } : {}) });
     }
-    case 'cancel':
-      return yes(withJobs(state, state.jobs.filter((j) => j.id !== asked.job)));
+    case 'plan': return planned(state, asked.order);
+    case 'unplan': return yes({ ...state, plan: state.plan.filter((g) => !asked.ghosts.includes(g.id)) });
+    case 'realize': {
+      const ghosts = state.plan.filter((g) => asked.ghosts.includes(g.id)).map((g) => g.id);
+      if (ghosts.length === 0) return no('Nothing is planned here');
+      // With orders before it Rocky may have more in the pack by then.
+      const first = state.jobs.length === 0 ? nextPart(state, ghosts) : undefined;
+      return first && !first.ok ? first : addJob(state, { type: 'realize', ghosts });
+    }
+    case 'cancel': {
+      const at = state.jobs.findIndex((j) => j.id === asked.job);
+      const job = state.jobs[at];
+      if (!job?.ghost) return yes(withJobs(state, state.jobs.filter((j) => j !== job)));
+      // It is a plan again, and Rocky leaves the rest of it too.
+      return yes(withJobs(unrealized(state, job.ghost), state.jobs.filter((j, i) => i !== at && !(i === at + 1 && j.type === 'realize'))));
+    }
     case 'collect': {
       if (!heapAt(state, asked.hex)) return no('Nothing lies here');
       if (allJobs(state).some((j) => j.type === 'collect' && equals(j.hex, asked.hex))) return no('Rocky has this order already');
@@ -1068,7 +1113,12 @@ const withJobs = (state: State, jobs: readonly Job[]): State =>
 
 const tell = (state: State, text: string): State => ({ ...state, notice: { tick: state.tick, text } });
 const finish = (state: State): State => withJobs(state, state.jobs.slice(1));
-const fail = (state: State, text: string): State => tell(finish(state), state.other ? `Rocky ${state.rocky.id}: ${text}` : text);
+function fail(state: State, text: string): State {
+  const [job, next] = state.jobs;
+  // Part of a plan is planned again, and Rocky does not try the same once more.
+  const rest = job?.ghost ? unrealized(next?.type === 'realize' ? withJobs(state, [job, ...state.jobs.slice(2)]) : state, job.ghost) : state;
+  return tell(finish(rest), state.other ? `Rocky ${state.rocky.id}: ${text}` : text);
+}
 const withPack = (state: State, pack: Goods): State => ({ ...state, rocky: { ...state.rocky, pack } });
 
 const withStock = (state: State, id: number, good: GoodId, count: number): State => {
@@ -1442,6 +1492,7 @@ function complete(state: State, job: Job): State {
       const next = joined(state, line.id, job, ends as [number, number], job.isTurned);
       return next ? finish(withPack(next, plus(pack, job.goods, -1))) : fail(state, 'Its mites still carry something, so Rocky left the line as it was');
     }
+    case 'realize': return state;
     case 'drain': {
       return finish({ ...state, aqueducts: state.aqueducts.filter((a) => a.id !== job.aqueduct) });
     }
@@ -1466,6 +1517,11 @@ function runRocky(state: State, dt: number): State {
   if (job.type === 'craft' && craftable(rocky.pack, job.recipe) === 0) {
     const missing = goodsIn(lacks(rocky.pack, recipeDef(job.recipe)!.needs))[0];
     return job.done > 0 ? finish(state) : fail(state, missing ? `There is not enough ${goodDef(missing[0]).label} in the pack, so Rocky left that out` : 'Rocky’s pack is full');
+  }
+  if (job.type === 'realize') {
+    if (!state.plan.some((g) => job.ghosts.includes(g.id))) return finish(state);
+    const part = nextPart(state, job.ghosts);
+    return part.ok ? part.state : fail(state, `${part.reason}. The rest stays planned`);
   }
   const site = siteOf(state, job);
   if (!site && state.other?.jobs.some((j) => j.type === 'build' && j.kind === 'lab')) return state;
@@ -1806,6 +1862,211 @@ function runFluids(before: State): State {
   return state;
 }
 
+const isLineGhost = (ghost: Ghost): ghost is { readonly id: number } & LineGhost => ghost.type !== 'build';
+/** The tiles that a ghost lies on. */
+export const tilesOfGhost = (ghost: Ghost): readonly Axial[] => (isLineGhost(ghost) ? ghost.hexes.filter((h) => !has(ghost.under, h)) : tilesOf(ghost));
+/** What is planned on a tile. */
+export const ghostAt = (state: State, hex: Axial): Ghost | undefined => state.plan.find((g) => has(tilesOfGhost(g), hex));
+/** A plan again, as it was before Rocky began with it. */
+const unrealized = (state: State, ghost: Ghost): State =>
+  ({ ...state, plan: state.plan.some((g) => g.id === ghost.id) ? state.plan.map((g) => (g.id === ghost.id ? ghost : g)) : [...state.plan, ghost] });
+
+/** More than anything costs: a plan is free. */
+const PLENTY: Goods = Object.fromEntries(GOODS.map(({ id }) => [id, 1_000_000]));
+const AT_ONCE = 1_000_000;
+const worlds: { readonly of: readonly unknown[]; readonly world: State }[] = [];
+/**
+ * The base as it would be with all orders and plans done (D95). Plans are checked against it, so they join each other by the same rules as what is real.
+ * Signal reaches as far as one can see there. Ids of ghosts are those of what stands for them.
+ */
+export function plannedWorld(state: State): State {
+  const of = [state.buildings, state.tracks, state.aqueducts, state.heaps, state.plan, state.jobs, state.other?.jobs, state.discoveries, state.nextId];
+  const known = worlds.find((w) => w.of.every((part, i) => part === of[i]));
+  if (known) return known.world;
+  const { seen, far } = signalOf(state);
+  const signal: Signal = { seen, clear: seen.length, far, steps: new Map(seen.map((h) => [hexKey(h), 0])) };
+  const inSight = (next: State): State => {
+    signalIn.set(next, signal);
+    return next;
+  };
+  const build = (world: State, job: Job): State => inSight(complete({ ...world, nextId: job.id, jobs: [job] }, job));
+  let world = inSight({ ...state, rocky: { ...state.rocky, pack: PLENTY }, jobs: [], other: null, plan: [] });
+  for (const job of allJobs(state)) if (job.type === 'build' || isLineJob(job) || (job.type === 'reroute' && lineOf(world, job.line))) world = build(world, { ...job, done: AT_ONCE });
+  for (const ghost of state.plan) {
+    const made = { id: ghost.id, done: AT_ONCE };
+    if (!isLineGhost(ghost)) world = build(world, { ...ghost, ...made });
+    else {
+      const on = goneOn(world, ghost, ghost.hexes.length);
+      if (on) world = build(world, { ...on, goods: {}, ...made });
+      else {
+        const { ends, isBranch } = endsNow(world, ghost);
+        if (ends) world = build(world, { type: ghost.type, hexes: ghost.hexes, under: ghost.under, ...ends, ...(isBranch ? { isBranch } : {}), ...made });
+      }
+    }
+  }
+  world = inSight({ ...world, jobs: [], nextId: state.nextId, notice: state.notice });
+  worlds.unshift({ of, world });
+  worlds.length = Math.min(worlds.length, 3);
+  return world;
+}
+
+/** Where a planned line ends with what stands there now. What is missing makes a loose end. No ends if nothing would be left of it. */
+function endsNow(state: State, { type, from, to, hexes, on, ...rest }: LineGhost): { readonly ends: Ends | undefined; readonly isBranch: boolean } {
+  const isOpen = !!on || isLooseAt(rest, 'from');
+  const isBranch = type === 'track' && !isOpen && !planAt(state, from) && trackAt(state, from) !== undefined;
+  const [isLooseHere, isLooseThere] = [!isBranch && (isOpen || !planAt(state, from)), isLooseAt(rest, 'to') || !planAt(state, to)];
+  const [first, last] = [hexes[0], hexes.at(-1)];
+  if (!first || !last) return { ends: isLooseHere || isLooseThere ? undefined : { from, to }, isBranch };
+  const start = isLooseHere ? beyond(first, hexes[1] ?? (isLooseThere ? undefined : to), 3) : from;
+  return { ends: { from: start, to: isLooseThere ? beyond(last, hexes.at(-2) ?? start) : to, ...looseOf(isLooseHere, isLooseThere) }, isBranch };
+}
+/** The first tiles of a planned line, laid on from the loose end where it begins. Undefined if that is not there. */
+function goneOn(state: State, { on, type, hexes, to, ...rest }: LineGhost, count: number): (Extract<Order, { readonly type: 'reroute' }> & Ends) | undefined {
+  const grip = on && looseEndAt(state, on);
+  const line = grip && lineOf(state, grip.line)!;
+  if (!line || ('out' in line ? 'track' : line.kind ?? 'aqueduct') !== type) return undefined;
+  const own = grip.atStart ? [...line.hexes].reverse() : line.hexes;
+  const goal = count === hexes.length && !isLooseAt(rest, 'to') && planAt(state, to) ? [to] : [];
+  const { way, isBelow, ...ends } = lineThrough(state, type, [...own, ...hexes.slice(0, count), ...goal], grip);
+  return way && !isBelow ? { type: 'reroute', line: line.id, ...way, ...ends } : undefined;
+}
+
+/** Plans what an order would put on the land, if the same order would do with all goods at hand. */
+function planned(state: State, asked: Placing): Outcome {
+  const world = plannedWorld(state);
+  const result = orderNow(world, asked);
+  if (!result.ok) return result;
+  const job = result.state.jobs.at(-1)!;
+  const add = (...ghosts: readonly (Ghost extends infer G ? (G extends Ghost ? Omit<G, 'id'> : never) : never)[]): State =>
+    ({ ...state, nextId: state.nextId + ghosts.length, plan: [...state.plan, ...ghosts.map((g, i) => ({ ...g, id: state.nextId + i }) as Ghost)] });
+  if (job.type === 'build') return yes(add({ type: 'build', kind: job.kind, hex: job.hex, ...(job.facing === undefined ? {} : { facing: job.facing }) }));
+  if (!lays(job)) return no('This cannot be planned');
+  const { hexes, under, from, to, loose } = job;
+  if (job.type !== 'reroute') return yes(add({ type: job.type, hexes, under, from, to, ...(loose ? { loose } : {}) }));
+  const ghost = state.plan.filter(isLineGhost).find((g) => g.id === job.line);
+  if (ghost) {
+    const { on: _, loose: __, ...rest } = ghost;
+    return yes({ ...state, plan: state.plan.map((g) => (g === ghost ? { ...rest, hexes, under, from, to, ...(loose ? { loose } : {}) } : g)) });
+  }
+  // Of a line that is real only what is new becomes a plan.
+  const line = lineOf(state, job.line) ?? allJobs(state).filter(isLineJob).find((j) => j.id === job.line);
+  if (!line || !line.hexes.every((h) => has(hexes, h) && has(under, h) === has(line.under, h))) return no('This part is built already. Leave the plan to change it');
+  const places = line.hexes.map((h) => hexes.findIndex((n) => equals(n, h)));
+  const [first, last] = [Math.min(...places), Math.max(...places)];
+  const type: LineKind = world.tracks.some((t) => t.id === job.line) ? 'track' : aqueductOf(world, job.line)!.kind ?? 'aqueduct';
+  const on = (tiles: readonly Axial[], start: Axial, goal: Axial, isLoose: boolean) =>
+    tiles.length === 0 ? [] : [{ type, on: start, from: start, to: goal, hexes: tiles, under: under.filter((h) => has(tiles, h)), ...looseOf(false, isLoose) }];
+  const others = state.plan.filter((g) => !isLineGhost(g) || !g.on || !has(line.hexes, g.on));
+  const next = add(...on(hexes.slice(last + 1), hexes[last]!, to, isLooseAt(job, 'to')), ...on(hexes.slice(0, first).reverse(), hexes[first]!, from, isLooseAt(job, 'from')));
+  return yes({ ...next, plan: next.plan.filter((g) => others.includes(g) || !state.plan.includes(g)) });
+}
+
+/** What a part of a planned line costs, by its tiles. */
+const priceOfPart = ({ type, under, on }: LineGhost, hexes: readonly Axial[], isBranch: boolean): Goods => {
+  const way = { hexes, under: under.filter((h) => has(hexes, h)) };
+  return on ? lineCost(type, hexes.length - way.under.length, tunnelsOf(way), 0) : priceOf(type, way, isBranch);
+};
+/** What all of some plans cost together. */
+export function planPrice(state: State, ids: readonly number[]): Goods {
+  const world = plannedWorld(state);
+  return state.plan.filter((g) => ids.includes(g.id)).reduce<Goods>((sum, g) =>
+    plus(sum, isLineGhost(g) ? priceOfPart(g, g.hexes, g.type === 'track' && !g.on && !isLooseAt(g, 'from') && !buildingAt(world, g.from) && trackAt(world, g.from) !== undefined) : buildingDef(g.kind).cost), {});
+}
+
+/** The order for the next part of some plans: of the nearest one that the goods in the pack are enough for. Rocky never fetches any for it (Marcin, D95). */
+function nextPart(state: State, ids: readonly number[]): Outcome {
+  const { hex } = state.rocky;
+  const far = (g: Ghost) => (isLineGhost(g) ? Math.min(...[g.hexes[0] ?? g.from, g.hexes.at(-1) ?? g.to].map((h) => distance(h, hex))) : distance(g.hex, hex));
+  let reason: string | undefined;
+  for (const ghost of state.plan.filter((g) => ids.includes(g.id)).sort((a, b) => far(a) - far(b) || a.id - b.id)) {
+    const part = isLineGhost(ghost) ? linePart(state, ghost) : partOf(state, ghost, ghost, buildingDef(ghost.kind).cost);
+    if (part.ok) return part;
+    reason ??= part.reason;
+  }
+  return no(reason ?? 'Nothing is planned here');
+}
+/** A real order for a part of a plan, in front of all others. `rest` stays planned. */
+function partOf(state: State, ghost: Ghost, asked: Placing, price: Goods, rest?: Ghost): Outcome {
+  const missing = lacks(state.rocky.pack, price);
+  if (goodsIn(missing).length > 0) return no(`Needs ${inWords(missing)} more in the pack`);
+  const made = orderNow({ ...state, jobs: state.jobs.slice(0, MAX_JOBS - 1) }, asked);
+  if (!made.ok) return made;
+  return yes(withJobs({ ...state, nextId: made.state.nextId, plan: state.plan.flatMap((g) => (g !== ghost ? [g] : rest ? [rest] : [])) }, [{ ...made.state.jobs.at(-1)!, ghost }, ...state.jobs]));
+}
+/** As much of a planned line as the goods in the pack are enough for, from its nearer end. */
+function linePart(state: State, ghost: { readonly id: number } & LineGhost): Outcome {
+  const { type, hexes, under, on } = ghost;
+  const isOn = on !== undefined && looseEndAt(state, on) !== undefined;
+  const { ends, isBranch } = endsNow(state, ghost);
+  const root = on && !isOn ? on : !on && !isLooseAt(ghost, 'from') && !planAt(state, ghost.from) && !isBranch ? ghost.from : undefined;
+  if (root && (allJobs(state).some((j) => lays(j) && has(j.hexes, root)) || state.plan.some((g) => g !== ghost && isLineGhost(g) && has(g.hexes, root)))) return no('The track where it begins comes first');
+  const cut = (from: number, to: number): Way => {
+    const tiles = hexes.slice(from, to);
+    return { hexes: tiles, under: under.filter((h) => has(tiles, h)) };
+  };
+  const count = hexes.length;
+  if (count === 0) return ends ? partOf(state, ghost, { type, hexes, under, ...ends }, priceOfPart(ghost, hexes, isBranch)) : no('The building where it ends comes first');
+  const { on: _, ...plain } = ghost;
+  const priced = isOn ? ghost : plain;
+  let reason: string | undefined;
+  const fromStart = (n: number): Outcome => {
+    const way = cut(0, n);
+    const price = priceOfPart(priced, way.hexes, isBranch);
+    if (goodsIn(lacks(state.rocky.pack, price)).length > 0) return no(`Needs ${inWords(lacks(state.rocky.pack, price))} more in the pack`);
+    const last = way.hexes.at(-1)!;
+    const rest: Ghost | undefined = n === count ? undefined : { ...ghost, ...cut(n, count), ...looseOf(false, isLooseAt(ghost, 'to')), on: last, from: last };
+    if (rest && !isLooseAt(ghost, 'to')) delete (rest as { loose?: unknown }).loose;
+    const asked: Placing | undefined = isOn ? goneOn(state, ghost, n)
+      : ends && { type, ...way, ...(n === count ? ends : { from: ends.from, to: beyond(last, way.hexes.at(-2) ?? ends.from), ...looseOf(isLooseAt(ends, 'from'), true) }) };
+    return asked ? partOf(state, ghost, asked, price, rest) : no('There is no way for it any more');
+  };
+  const fromEnd = (n: number): Outcome => {
+    const way = cut(count - n, count);
+    const first = way.hexes[0]!;
+    const back = cut(0, count - n);
+    const rest: Ghost = { id: ghost.id, type, on: first, from: first, to: ghost.from, hexes: [...back.hexes].reverse(), under: back.under, ...looseOf(false, isLooseAt(ghost, 'from') || on !== undefined) };
+    return partOf(state, ghost, { type, ...way, from: beyond(first, way.hexes[1] ?? ends!.to, 3), to: ends!.to, ...looseOf(true, isLooseAt(ends!, 'to')) }, priceOfPart(priced, way.hexes, false), rest);
+  };
+  const sides: readonly ((n: number) => Outcome)[] = isOn || isBranch ? [fromStart] : distance(hexes.at(-1)!, state.rocky.hex) < distance(hexes[0]!, state.rocky.hex) ? [fromEnd, fromStart] : [fromStart, fromEnd];
+  for (const side of sides) {
+    const isFirst = side === fromStart;
+    const at = (i: number) => hexes[isFirst ? i : count - 1 - i]!;
+    // Only as far as there is signal. What is laid carries it on.
+    let most = 0;
+    while (most < count && hasSignal(state, at(most))) most++;
+    if (most === 0) reason ??= 'There is no signal there yet. Build closer to it first';
+    for (let n = most; n > 0; n--) {
+      // It comes up again before it ends.
+      if (has(under, at(n - 1)) || (!isFirst && n === count)) continue;
+      const part = side(n);
+      if (part.ok) return part;
+      reason = part.reason;
+    }
+  }
+  return no(reason ?? 'Nothing of it can be built now');
+}
+
+/** How planned lines lie, for drawing: with the ends that they would have, and in the direction in which goods would go. */
+export function plannedLines(state: State): readonly ({ readonly id: number; readonly type: LineKind; readonly isOn: boolean } & Ends & Way)[] {
+  const world = plannedWorld(state);
+  return state.plan.filter(isLineGhost).flatMap((ghost) => {
+    const { id, type, hexes, under, on } = ghost;
+    const last = hexes.at(-1);
+    if (!last) return [];
+    const line = [...world.tracks, ...world.aqueducts].find((l) => hexes.every((h) => has(l.hexes, h)));
+    if (!line) return [{ id, type, isOn: !!on, hexes, under, from: ghost.from, to: ghost.to, ...(ghost.loose ? { loose: ghost.loose } : {}) }];
+    const isForward = equals(line.hexes.at(-1)!, last);
+    const [start, stop] = endsOf(world, line);
+    const [first, final] = buildingsOf(line).map((b) => b === NOWHERE) as [boolean, boolean];
+    const isFork = 'trunk' in line && !on;
+    const outer = isForward ? stop : start;
+    const inner = on ?? (isFork ? ghost.from : isForward ? start : stop);
+    const [isLooseInner, isLooseOuter] = [!on && !isFork && (isForward ? first : final), isForward ? final : first];
+    return [isForward ? { id, type, isOn: !!on, hexes, under, from: inner, to: outer, ...looseOf(isLooseInner, isLooseOuter) }
+      : { id, type, isOn: !!on, hexes: [...hexes].reverse(), under, from: outer, to: inner, ...looseOf(isLooseOuter, isLooseInner) }];
+  });
+}
+
 const withBadge = (state: State, id: BadgeId): State =>
   state.badges.includes(id) ? state : tell({ ...state, badges: [...state.badges, id] }, `Goal reached: ${BADGES.find((b) => b.id === id)!.label}`);
 
@@ -1849,7 +2110,7 @@ export function load(json: string): State | null {
     // Version 12 knew no heaps, and its orders for lines did not say where those end.
     const isOld = saved.version === 12;
     const keep = (jobs: readonly Job[]) => jobs.filter((j) => j.type !== 'reroute');
-    const state: State = isOld ? { ...saved, version: SAVE_VERSION, heaps: [], jobs: keep(saved.jobs), other: saved.other && { ...saved.other, jobs: keep(saved.other.jobs) } } : saved;
+    const state: State = isOld ? { ...saved, version: SAVE_VERSION, heaps: [], plan: [], jobs: keep(saved.jobs), other: saved.other && { ...saved.other, jobs: keep(saved.other.jobs) } } : saved;
     const isGood = state.version === SAVE_VERSION && Number.isSafeInteger(state.seed) && Array.isArray(state.jobs) && Array.isArray(state.buildings)
       && [state.rocky, ...(state.other ? [state.other.rocky] : [])].every(({ hex, pack }) => canWalk(landOf(state.seed), hex) && Object.keys(pack).every((id) => GOODS.some((g) => g.id === id)));
     return isGood ? state : null;

@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 to D90 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 to D95 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -820,7 +820,7 @@ Discovery 2 of the locked table: 15 Ceramic Bricks and 10 Fiber Cord unlock the 
 Marcin, after seeing the hoppers of D73: a hopper takes a whole tile, which is too much, and loading should happen at the wall. Then, on both ends wanting to load: a track should be explicitly directional. Points marked (Claude) are Claude's readings.
 
 - **A track goes from the wall of one building to the wall of another.** Each has a hopper in the wall where a track ends, and every track has its own. So a building can have as many tracks as it has free walls, and each of them serves one mite per second.
-- **Price**: 1 Basalt Block for each tile, and 4 Ceramic Bricks for the two hoppers, which is what two Track Hoppers cost before (Claude). All of it comes back when the track is taken up.
+- **Price**: 1 Basalt Block for each tile, and 4 Ceramic Bricks for the two hoppers, which is what two Track Hoppers cost before (Claude). All of it is lost when the track is taken up (D94).
 - **Direction**: mites load at the building that was clicked first, and unload at the one clicked last. Arrows on the track show it.
 - **It turns by itself** if goods can only go the other way, for example from a Kiln to a clay Rig. A pair between which nothing could ever be carried is refused. What counts is all that a machine could make or use on its tile, not what it is set to just now.
 - **Reverse** turns a track at once where both ways carry something. Mites turn on the spot, and what they carried goes back to where it came from (Claude).
@@ -901,7 +901,7 @@ Marcin asked on 2027-01-01 (22:58) that each segment of a track has its own cost
 - **The prices stay** (Claude): a tile of track takes 1 Basalt Block, both ends together 4 bricks, an underpass 6, and a tile of aqueduct 1 brick. The build bar now names each part, and the running total stands at the mouse, with what is missing in red.
 - **Drawing by hand**: a click on open ground pins the route there. Holding the button and dragging lays it tile by tile, without looking for a way: going back takes tiles away, a sharp corner is cut, and what is in the way is passed underground. Backspace takes back the last point (Claude).
 - **Change route** (Claude), in the panel and the menu of a finished line: drag any tile elsewhere, as often as needed, and agree with Enter. The rest of the line stays where that makes sense.
-- Only the difference in price is paid or comes back. Rocky lays the new tiles, and the line runs on its old way until all of them are there. Mites, food and direction stay, and mites keep their share of the way (Claude).
+- Only new tiles are paid, and the price of tiles that are given up is lost (D94). Rocky lays the new tiles, and the line runs on its old way until all of them are there. Mites, food and direction stay, and mites keep their share of the way (Claude).
 
 ### D81. The wasteland, fourth step: the second Rocky
 
@@ -994,9 +994,9 @@ Discoveries 5 and 6, the Heat branch of D86. What they are is in the locked plan
 
 ### D88. The wasteland: the two optional discoveries
 
-- **Deep Stockpile** (15 bricks): Rocky makes a finished Stockpile deeper for 5 bricks in 10 s, and it holds 400 instead of 200. Its goods stay in it, and the bricks come back when it is taken down.
+- **Deep Stockpile** (15 bricks): Rocky makes a finished Stockpile deeper for 5 bricks in 10 s, and it holds 400 instead of 200. Its goods stay in it, and the bricks are lost with it when it is taken down (D94).
 - **Ceramic Pannier** (25 bricks, 10 cord): the Loom sews one from 2 bricks and 2 cord in 6 s. Rocky brings them to a track, one for each mite, and such a mite carries 5 instead of 2. Mites without one go on as before, on the same track.
-- Panniers come back with mites that are called back, and when the track is taken up. They do nothing for a crew (Claude).
+- Panniers come back with mites that are called back, and lie on the ground with the mites when the track is taken up (D94). They do nothing for a crew (Claude).
 
 ### D89. The wasteland: more space at the start
 
@@ -1022,6 +1022,54 @@ Marcin, 2027-01-02 (08:46 to 08:59), wants to expand freely, without beacons in 
 - Discovery 7, now Acoustic Routing, keeps the Chime Splitter and the first stage of the Spire.
 - Games from D89 on go on.
 - Deep Stockpile, planned: 15 Ceramic Bricks. Rocky deepens a Stockpile for 5 bricks, and it holds 400. Ceramic Pannier, planned: 25 Ceramic Bricks and 10 Fiber Cord. The Loom makes one from 2 of each in 6 seconds, and a mite with it carries 5 (Claude).
+
+### D91. The wasteland: making by hand, by the recipe
+
+Marcin, 2027-01-02 (12:11 and 12:13). It replaces the buttons for 1, 5 and 10.
+
+- The player gathers first, then clicks a recipe. Rocky makes as many as the goods in the pack are enough for, and the recipe is let go by itself when they are used up or the pack is full.
+- It is one ordinary order. What there is to work with counts when Rocky begins with it, so gathering can be ordered before it. A second click on the recipe, or the × of the order, ends it. What was made stays.
+- Without goods in the pack, and none on the way, the recipe is grey and says why. Rocky never takes goods out of buildings for it (Claude).
+
+### D92. The wasteland: tracks that fork
+
+Marcin, 2027-01-02 (12:11): one extractor should supply several places. From discovery 2 on.
+
+- **A track can begin at a tile of another track.** One fork lies on a tile, and a branch can fork again. It costs a Basalt Block for each tile and 2 bricks for the hopper at its end (Claude).
+- All mites live on the track where the branches begin and share their food. They take goods in turns to the ends that have room, and none waits for an end that is full while another one takes something (Claude).
+- Taking up one branch leaves the others running. A track with branches cannot be turned round, and tracks do not join into one yet (Claude). Choosing by hand which goods go which way comes with the Chime Splitter of discovery 7.
+
+### D93. The wasteland: open-ended lines
+
+Marcin, 2027-01-02 (12:19 to 12:21): no button to move a building, but lines that can be left open and continued, for planning layouts on a large scale.
+
+- **A track, an aqueduct or a conduit can begin and end on open ground.** While it is drawn, a double click or Enter ends it there. It is the normal state of something planned, so there is only a small ring at the end and a quiet line in the panel.
+- **A loose end goes on** when it is dragged, clicked with the same tool, or by Continue in the panel. Only new tiles are paid. Dragging back makes the line shorter.
+- **A building beside a loose end is joined to it**, and the ghost shows that before the click. The line takes the direction in which goods can go.
+- **A building can be taken down, turned or swapped while lines end at it.** Those keep their tiles, mites and food and get a loose end. Mites wait there. What they carry that the new building does not take goes back to where they load.
+
+### D94. The wasteland: nothing comes back
+
+Marcin, 2027-01-02 (12:27): no refund for buildings, what is inside drops on the ground, and the price of tracks is lost as well.
+
+- Taking down a building, or taking up a track, aqueduct or conduit, gives nothing of its price back. Giving up an order that is not done yet still costs nothing.
+- **What is inside lies in a heap** on a tile of the building: goods, materials, food and the mites of its crew. Mites of a track, their food and loads lie on its first tile. Brine and steam are lost (Claude).
+- A heap keeps for ever, and does not stop anybody from walking. Nothing can be built on its tile, and nothing is delivered there. Rocky picks up as much as fits, and the rest stays (Claude).
+- Another route for a line costs the new tiles. Tiles that are given up are lost (Claude).
+- The reason stands under grey buttons for turning, swapping and taking down.
+
+### D95. The wasteland: the plan
+
+Marcin, 2027-01-02 (12:22 and 12:23): draw first, and let Rocky build it.
+
+- **The Plan switch (P)**: while it is on, tools draw ghosts. They are free, saved, and can be drawn further or deleted at once. Any land that is seen will do, also beyond the signal. Only what is discovered can be planned.
+- Ghosts follow the same rules as what is real and join each other and real buildings and loose ends. They stop nobody from walking and carry no signal.
+- **Something real over a plan is refused once.** The same order again replaces the plan. What was planned just like it is simply built (Claude).
+- **Picking**: a click on a ghost, a box dragged around several, or all of them. The panel shows the price against the pack.
+- **Build**: Rocky takes the part that is nearest and can be paid out of the pack, one after the other, and never fetches goods. A line is laid tile by tile from its nearer end and stays open where the goods end. A building needs its whole price and is left out without it. What is not built stays planned. Two Rockies can each build a part.
+- An order for a part that is given up is a plan again.
+- A branch waits for the track that it leaves (Claude). Recipes cannot be planned yet.
+- Save version 13 adds heaps and the plan. Games from version 12 go on, without orders to change a route.
 
 ## Rules and numbers
 

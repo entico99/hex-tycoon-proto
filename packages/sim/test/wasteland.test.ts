@@ -597,6 +597,138 @@ describe('loose ends', () => {
   });
 });
 
+describe('a plan', () => {
+  /** Bare ground around a row, and where it begins. */
+  const { s: SEED, o } = SEEDS.flatMap((s) => [-6, -5, -4, -3, -2].flatMap((q) => [-2, -1, 0, 1, 2, 3, 4].map((r) => ({ s, o: { q, r } }))))
+    .find(({ s, o }) => [-1, 0, 1].every((r) => Array.from({ length: 11 }, (_, q) => ({ q: q - 1 + o.q, r: r + o.r })).every((h) => !w.landOf(s).findAt(h))))!;
+  const at = (q: number, r = 0): Axial => ({ q: q + o.q, r: r + o.r });
+  const row = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => at(from + i));
+  const pile = (id: number, hex: Axial, stock: w.Goods = {}): w.Building => ({ id, kind: 'stockpile', hex, stock, recipe: null, workedMs: 0, heat: 0 });
+  const land = (buildings: readonly w.Building[], pack: w.Goods = { block: 40, brick: 20 }): w.State =>
+    ({ ...w.newGame(SEED), nextId: 20, discoveries: ['kiln', 'mites'], buildings, rocky: { ...w.newGame(SEED).rocky, hex: at(0, 1), pack } });
+  const site = (q: number, kind: w.BuildingKind = 'stockpile'): w.Order => ({ type: 'plan', order: { type: 'build', kind, hex: at(q) } });
+  /** What the player draws in the plan, as the page does it. */
+  const draw = (state: w.State, points: readonly Axial[], grip?: w.Grip): w.Order => {
+    const { way, ...ends } = w.lineThrough(w.plannedWorld(state), 'track', points, grip);
+    return { type: 'plan', order: grip ? { type: 'reroute', line: grip.line, ...ends, ...way! } : { type: 'track', ...ends, ...way! } };
+  };
+  const planned = (state: w.State, ...orders: readonly (w.Order | ((s: w.State) => w.Order))[]) => orders.reduce<w.State>((s, o) => given(s, typeof o === 'function' ? o(s) : o), state);
+  const all = (state: w.State): w.Order => ({ type: 'realize', ghosts: state.plan.map((g) => g.id) });
+  const isOver = (state: w.State) => state.jobs.length === 0;
+
+  test('it is free, needs no goods, and blocks nobody', () => {
+    const state = planned(land([], {}), site(1), site(6), (s) => draw(s, [at(1), at(6)]));
+    expect([state.rocky.pack, state.jobs, state.buildings, state.tracks]).toEqual([{}, [], [], []]);
+    expect(state.plan.map((g) => g.type)).toEqual(['build', 'build', 'track']);
+    expect(w.plannedWorld(state).tracks[0]).toMatchObject({ hexes: row(2, 5), from: { building: 20 }, to: { building: 21 } });
+    expect(w.signalOf(state)).toEqual(w.signalOf(land([])));
+    expect(w.plannedLines(state)).toMatchObject([{ from: at(1), to: at(6), hexes: row(2, 5) }]);
+    expect(until(given(state, { type: 'walk', hex: at(3) }), isOver).rocky.hex).toEqual(at(3));
+    expect(w.load(JSON.stringify(state))).toEqual(state);
+  });
+
+  test('the same rules hold as for what is real', () => {
+    const state = planned(land([]), site(1));
+    expect(refusal(state, site(1))).toBe('This tile is taken');
+    expect(refusal(state, site(2, 'nursery'))).toContain('Needs the discovery');
+    expect(refusal(land([{ ...pile(1, at(3)) }]), site(3))).toBe('This tile is taken');
+    const grinder: w.Building = { ...pile(2, at(3)), kind: 'grinder' };
+    const lab: w.Building = { ...pile(3, at(6)), kind: 'lab' };
+    expect(refusal(land([grinder, lab]), { type: 'plan', order: { type: 'track', from: at(6), to: at(3), hexes: row(4, 5).reverse() } })).toBeUndefined();
+  });
+
+  test('plans go further than the signal, but are built only where there is some', () => {
+    const state = land([]);
+    const { seen, clear } = w.signalOf(state);
+    const hex = seen.slice(clear).find((h) => w.siteProblem(w.plannedWorld(state), h, 'stockpile') === undefined)!;
+    expect(refusal(state, { type: 'build', kind: 'stockpile', hex })).toContain('no signal');
+    const plan = planned(state, { type: 'plan', order: { type: 'build', kind: 'stockpile', hex } });
+    expect(refusal(plan, all(plan))).toContain('no signal');
+  });
+
+  test('something real goes over it only when asked to, and the same thing builds it', () => {
+    const state = planned(land([]), site(1), site(4));
+    const lab = { type: 'build', kind: 'lab', hex: at(1) } as const;
+    expect(w.order(state, lab)).toMatchObject({ ok: false, isPlanned: true });
+    expect(given(state, { ...lab, replaces: true }).plan).toHaveLength(1);
+    expect(given(state, { ...lab, kind: 'stockpile' })).toMatchObject({ plan: [{ hex: at(4) }], jobs: [{ type: 'build' }] });
+    expect(w.order(state, { type: 'track', from: at(2), to: at(6), hexes: row(3, 5), loose: 'both' })).toMatchObject({ isPlanned: true });
+    expect(given(state, { type: 'unplan', ghosts: [20] }).plan).toMatchObject([{ id: 21 }]);
+  });
+
+  test('Rocky builds all of it with what is in the pack, and it is the same as drawn', () => {
+    const plan = planned(land([]), site(1), site(6), (s) => draw(s, [at(1), at(6)]), (s) => draw(s, [at(4), at(5, 1)]));
+    expect(w.planPrice(plan, plan.plan.map((g) => g.id))).toEqual({ block: 16, brick: 6 });
+    const world = w.plannedWorld(plan);
+    const end = until(given(plan, all(plan)), isOver);
+    expect([end.plan, end.rocky.pack]).toEqual([[], { block: 24, brick: 14 }]);
+    expect(end.buildings.map((b) => b.hex)).toEqual(expect.arrayContaining([at(1), at(6)]));
+    const ways = (s: w.State) => s.tracks.map((t) => [t.hexes, s.buildings.find((b) => b.id === t.from.building)?.hex, s.buildings.find((b) => b.id === t.to.building)?.hex]);
+    expect(ways(end)).toEqual(ways(world));
+  });
+
+  test('it ends where the goods end, never fetches any, and goes on later', () => {
+    const plan = planned(land([pile(1, at(0), { block: 100 }), pile(2, at(9))], { block: 3, brick: 4 }), (s) => draw(s, [at(0), at(9)]));
+    const half = until(given(plan, all(plan)), isOver);
+    expect(half.tracks).toMatchObject([{ hexes: row(1, 3), from: { building: 1 }, to: { building: w.NOWHERE } }]);
+    expect(half.buildings[0]!.stock).toEqual({ block: 100 });
+    expect(half.plan).toMatchObject([{ id: 20, on: at(3), hexes: row(4, 8) }]);
+    expect(half.notice?.text).toBe('Needs 1 Basalt Block more in the pack. The rest stays planned');
+    expect(w.plannedLines(half)).toMatchObject([{ hexes: row(4, 8), to: at(9), isOn: true }]);
+    expect(w.plannedWorld(half).tracks).toMatchObject([{ hexes: row(1, 8), to: { building: 2 } }]);
+    expect(w.planPrice(half, [20])).toEqual({ block: 5 });
+    const more = { ...half, rocky: { ...half.rocky, pack: { block: 20 } } };
+    const end = until(given(more, all(more)), isOver);
+    expect([end.tracks[0]!.hexes, end.tracks[0]!.to.building, end.plan, end.rocky.pack]).toEqual([row(1, 8), 2, [], { block: 15 }]);
+  });
+
+  test('it begins at the nearer end, and the direction stays', () => {
+    const start = land([pile(1, at(0)), pile(2, at(9))], { block: 3, brick: 4 });
+    const plan = planned({ ...start, rocky: { ...start.rocky, hex: at(8, 1) } }, (s) => draw(s, [at(0), at(9)]));
+    const half = until(given(plan, all(plan)), isOver);
+    expect(half.tracks).toMatchObject([{ hexes: row(6, 8), from: { building: w.NOWHERE }, to: { building: 2 } }]);
+    const more = { ...half, rocky: { ...half.rocky, pack: { block: 20 } } };
+    expect(until(given(more, all(more)), isOver)).toMatchObject({ plan: [], tracks: [{ hexes: row(1, 8), from: { building: 1 }, to: { building: 2 } }] });
+  });
+
+  test('a building needs its whole price, and is left out without it', () => {
+    const plan = planned(land([], { block: 7 }), site(1, 'lab'), site(4));
+    const end = until(given(plan, all(plan)), isOver);
+    expect([end.buildings.map((b) => b.kind), end.plan]).toMatchObject([['stockpile'], [{ kind: 'lab' }]]);
+    expect(refusal(end, all(end))).toBe('Needs 8 Basalt Block more in the pack');
+  });
+
+  test('an order that is given up is a plan again', () => {
+    const plan = planned(land([pile(1, at(0)), pile(2, at(9))], { block: 3, brick: 4 }), (s) => draw(s, [at(0), at(9)]));
+    const busy = run(given(plan, all(plan)), 3000);
+    expect(busy.jobs.map((j) => j.type)).toEqual(['track', 'realize']);
+    const left = given(busy, { type: 'cancel', job: busy.jobs[0]!.id });
+    expect([left.jobs, left.plan, left.rocky.pack]).toEqual([[], plan.plan, plan.rocky.pack]);
+  });
+
+  test('a loose end can go on in the plan, and a planned line be drawn further or shorter', () => {
+    const real = until(given(land([pile(1, at(0))]), { type: 'track', from: at(0), to: at(3), hexes: row(1, 2), loose: 'to' }), isOver);
+    const id = real.tracks[0]!.id;
+    const grip = { line: id, atStart: false };
+    const plan = planned(real, (s) => draw(s, [...row(1, 2), at(5)], grip));
+    expect(plan.plan).toMatchObject([{ on: at(2), hexes: row(3, 5), loose: 'to' }]);
+    const further = planned(plan, (s) => draw(s, [...row(1, 5), at(7)], grip));
+    expect(further.plan).toMatchObject([{ on: at(2), hexes: row(3, 7) }]);
+    expect(planned(further, (s) => draw(s, row(1, 3), grip)).plan).toMatchObject([{ hexes: [at(3)] }]);
+    expect(until(given(further, all(further)), isOver)).toMatchObject({ plan: [], tracks: [{ id, hexes: row(1, 7), to: { building: w.NOWHERE } }] });
+    const alone = planned(land([]), (s) => draw(s, [at(1), at(4)]), site(5));
+    expect(w.plannedWorld(alone).tracks[0]!.to.building).not.toBe(w.NOWHERE);
+  });
+
+  test('two Rockies build a part each', () => {
+    const plan = planned(land([]), site(1), site(8));
+    const two: w.State = { ...plan, other: { rocky: { ...plan.rocky, id: 2, hex: at(8, 1) }, jobs: [] } };
+    const sent = given(two, { type: 'realize', ghosts: [20] }, { type: 'switch' }, { type: 'realize', ghosts: [21] });
+    const end = until(sent, (s) => s.jobs.length === 0 && s.other!.jobs.length === 0);
+    expect([end.buildings.length, end.plan, end.rocky.pack, end.other!.rocky.pack]).toEqual([2, [], { block: 35, brick: 20 }, { block: 35, brick: 20 }]);
+  });
+});
+
 describe('forks', () => {
   const at = (q: number, r = 0): Axial => ({ q, r });
   /** A seed with bare ground all around the track of `line`. */

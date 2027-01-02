@@ -60,6 +60,7 @@ const DOWN = Math.PI / 2;
 const ELBOW = HEX_SIZE * 0.5;
 
 const COLORS = {
+  plan: '#7fc4ec', planPicked: '#d6efff',
   fog: '#0c0e0f', fogLine: '#151a1c', land: '#2a2b28', landLight: '#2f302c', line: '#3a3b36', border: '#7d735c',
   brine: '#1f5256', brineDeep: '#1a464b', shore: '#79b3a5', good: '#8ccf9a', bad: '#e0654f', chosen: '#ffffff', ring: '#f0a040', picked: 'rgb(255 255 255 / 0.55)', ringBack: 'rgb(0 0 0 / 0.55)',
   stone: '#565b57', stoneEdge: '#1c1f1e', arrow: 'rgb(226 205 160 / 0.5)', dock: '#3f484c', dockRim: '#7c8990', dockHole: '#0f1213', trough: '#8a4a32', troughLight: '#b96d49', brineFlow: '#2f8087', ripple: 'rgb(190 240 232 / 0.75)', pipe: '#8a6a3c', pipeLight: '#c79a55', pipeShine: '#ecd09a', steam: 'rgb(255 255 255 / 0.55)', mark: 'rgb(12 14 15 / 0.88)',
@@ -91,6 +92,8 @@ export interface WasteMarks {
   /** `pins` are points that the player gave it, `joins` loose ends that a building would be joined to (D93). */
   readonly way: ({ readonly pins: readonly Axial[]; readonly line: wasteland.LineKind; readonly isGood: boolean } & wasteland.Ends & wasteland.Way) | null;
   readonly joins: readonly Axial[];
+  /** The tiles of plans that were picked (D95). */
+  readonly picked: readonly Axial[];
 }
 
 interface Hooks {
@@ -98,7 +101,7 @@ interface Hooks {
   onHover(hex: Axial | null, at: Point): void;
   onRightClick(hex: Axial, at: Point): void;
   /** A drag with the left button begins here. True takes it, so that it does not move the map. */
-  onGrab(hex: Axial): boolean;
+  onGrab(hex: Axial, at: Point): boolean;
   onDrag(hex: Axial, at: Point): void;
   onDrop(): void;
   /** The map moved or zoomed, or the window has another size. */
@@ -195,7 +198,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
   let view = { width: 1, height: 1 };
   let ratio = 1;
   let state: wasteland.State | undefined;
-  let marks: WasteMarks = { chosen: null, hover: null, ghost: null, way: null, joins: [] };
+  let marks: WasteMarks = { chosen: null, hover: null, ghost: null, way: null, joins: [], picked: [] };
   /** Of each Rocky, by its id. */
   const walkers = new Map<number, Walker>();
   let isStillStale = true;
@@ -234,7 +237,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     onTap: (point) => hooks.onTap(hexAt(point)),
     onHover: (point) => hooks.onHover(point && hexAt(point), point ?? { x: 0, y: 0 }),
     onRightClick: (point) => hooks.onRightClick(hexAt(point), point),
-    onGrab: (point) => hooks.onGrab(hexAt(point)),
+    onGrab: (point) => hooks.onGrab(hexAt(point), point),
     onDrag: (point) => hooks.onDrag(hexAt(point), point),
     onDrop: () => hooks.onDrop(),
   });
@@ -503,6 +506,33 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.restore();
   };
 
+  /** What is planned (D95): pale, with a blue line round it. */
+  const drawPlan = (ctx: CanvasRenderingContext2D, state: wasteland.State) => {
+    if (state.plan.length === 0) return;
+    for (const line of wasteland.plannedLines(state)) {
+      const drawn = lay(line, [line.from, line.to], line.loose);
+      ctx.globalAlpha = 0.55;
+      drawLine(ctx, line.type, drawn);
+      ctx.globalAlpha = 1;
+      drawWay(ctx, drawn, COLORS.plan);
+      drawTunnels(ctx, drawn, COLORS.plan);
+    }
+    ctx.beginPath();
+    for (const ghost of state.plan) {
+      if (ghost.type !== 'build') continue;
+      const { at, angle, size } = poseOf(ghost);
+      ctx.globalAlpha = 0.65;
+      picture(ctx, art.buildings[ghost.kind].src, at, size, angle);
+      ctx.globalAlpha = 1;
+      for (const hex of wasteland.tilesOf(ghost)) outline(ctx, hexToWorld(hex), 0.9);
+    }
+    ctx.setLineDash([6, 5]);
+    ctx.strokeStyle = COLORS.plan;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+
   function drawStill(state: wasteland.State) {
     const { ctx, canvas } = still;
     const land = wasteland.landOf(state.seed);
@@ -650,6 +680,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       drawTunnels(ctx, troughOf(state, aqueduct), COLORS.ripple);
     }
     for (const heap of state.heaps) drawHeap(ctx, heap);
+    drawPlan(ctx, state);
     isStillStale = false;
   }
 
@@ -775,6 +806,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       if (aqueduct) drawWay(ctx, troughOf(state, aqueduct), 'rgb(255 255 255 / 0.7)');
       for (const hex of building ? wasteland.tilesOf(building) : [marks.chosen]) mark(hex, COLORS.chosen, 2);
     }
+    for (const hex of marks.picked) mark(hex, COLORS.planPicked, 2.5, 0.9);
     if (marks.way) {
       const { line, hexes, loose, isGood } = marks.way;
       // At a loose end the tile after the last one means nothing.
@@ -942,7 +974,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         if (!walker) walkers.set(id, newWalker(hexToWorld(hex)));
         else if (was && !equals(was.hex, hex)) walkers.set(id, passes(walker, hexToWorld(hex)));
       }
-      if (old && (!old.shell !== !next.shell || old.heaps !== next.heaps)) isStillStale = true;
+      if (old && (!old.shell !== !next.shell || old.heaps !== next.heaps || old.plan !== next.plan)) isStillStale = true;
       const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}:${hexKey(b.hex)}:${b.facing ?? ''}:${b.crew?.mites ?? ''}${b.kind === 'stockpile' ? `${b.isDeep}${wasteland.goodsIn(b.stock)[0]?.[0]}` : wasteland.joinsOf(s, b).map((j) => `${j.way}${j.good}`)}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}-${t.to.building}`).join()} ${s.aqueducts.map((a) => `${a.id}-${a.from}-${a.to}`).join()}`;
       if (old && looks(old) !== looks(next)) isStillStale = true;
       // Another way for a line.
