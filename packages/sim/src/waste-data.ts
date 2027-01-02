@@ -31,7 +31,7 @@ export const isFluid = (id: GoodId): boolean => GOODS.some((g) => g.id === id &&
 export type FoodId = 'peat' | 'paste';
 export type Goods = Readonly<Partial<Record<GoodId, number>>>;
 
-export type DiscoveryId = 'kiln' | 'mites' | 'fluids' | 'revival' | 'capping';
+export type DiscoveryId = 'kiln' | 'mites' | 'fluids' | 'revival' | 'capping' | 'glass' | 'routing' | 'deep' | 'pannier';
 export type BuildingKind = 'lab' | 'stockpile' | 'kiln' | 'grinder' | 'rig' | 'harvester' | 'loom' | 'wheel' | 'vat' | 'nursery';
 export type FindKind = 'basalt' | 'quartz' | 'grove' | 'burrow' | 'rift' | 'brine';
 /** What lies under a building or beside it. `shore` is bare ground next to brine. */
@@ -121,18 +121,32 @@ export interface DiscoveryDef {
   readonly label: string;
   readonly price: Goods;
   readonly ms: number;
+  /** The discoveries that have to come first (D85). The tree of the page is drawn by these, never by the order of the list. */
+  readonly needs: readonly DiscoveryId[];
   /** What it unlocks, in words. */
   readonly unlocks: string;
-  /** Not in the game yet. It shows as the next goal. */
+  /** Which of the two ways through the first hour it lies on, and what that gives the player (Marcin, D86). */
+  readonly branch?: 'Life' | 'Heat';
+  readonly gives?: string;
+  /** No other discovery ever needs it. */
+  readonly isOptional?: true;
+  /** What its price takes of goods that are not in the game yet. */
+  readonly also?: string;
+  /** Not in the game yet. */
   readonly isLater?: true;
 }
 
 export const DISCOVERIES: readonly DiscoveryDef[] = [
-  { id: 'kiln', label: 'Kiln Firing', price: { block: 10, peat: 10 }, ms: 60_000, unlocks: 'Kiln, Grinder, Ceramic Brick and Resin Sealant' },
-  { id: 'mites', label: 'Mite Husbandry & Extraction', price: { brick: 15, cord: 10 }, ms: 60_000, unlocks: 'Thumper-Chisel Rig, Bio-Harvester, Harness Loom and Stone Track' },
-  { id: 'fluids', label: 'Fluid Trenching & Breeding', price: { brick: 20, sealant: 10 }, ms: 60_000, unlocks: 'Brine Scoop-Wheel, Brine Aqueduct, Fungal Vat, Mite Nursery and Nutrient Paste' },
-  { id: 'revival', label: 'Carapace Revival', price: { brick: 25, grit: 15, paste: 10 }, ms: 60_000, unlocks: 'Revival Solvent, which frees the second Rocky' },
-  { id: 'capping', label: 'Rift Capping', price: { brick: 30, sealant: 20, grit: 15 }, ms: 60_000, unlocks: 'Geo-Rift Cap and Steam Conduit', isLater: true },
+  { id: 'kiln', label: 'Kiln Firing', needs: [], price: { block: 10, peat: 10 }, ms: 60_000, unlocks: 'Kiln, Grinder, Ceramic Brick and Resin Sealant' },
+  { id: 'mites', label: 'Mite Husbandry & Extraction', needs: ['kiln'], price: { brick: 15, cord: 10 }, ms: 60_000, unlocks: 'Thumper-Chisel Rig, Bio-Harvester, Harness Loom and Stone Track' },
+  { id: 'fluids', label: 'Fluid Trenching & Breeding', needs: ['mites'], branch: 'Life', gives: 'Paste makes your mites twice as fast, and breeding makes more of them.', price: { brick: 20, sealant: 10 }, ms: 60_000, unlocks: 'Brine Scoop-Wheel, Brine Aqueduct, Fungal Vat, Mite Nursery and Nutrient Paste' },
+  { id: 'revival', label: 'Carapace Revival', needs: ['fluids'], branch: 'Life', gives: 'A second Rocky works beside the first.', price: { brick: 25, grit: 15, paste: 10 }, ms: 60_000, unlocks: 'Revival Solvent, which frees the second Rocky' },
+  // This way may never ask for paste, tamed mites or the second Rocky, and the other one never for steam or glass.
+  { id: 'capping', label: 'Rift Capping', needs: ['mites'], branch: 'Heat', gives: 'Steam from the rift drives machines instead of Peat.', price: { brick: 30, sealant: 20, grit: 15 }, ms: 60_000, unlocks: 'Geo-Rift Cap and Steam Conduit', isLater: true },
+  { id: 'glass', label: 'Crude Glassblowing', needs: ['capping'], branch: 'Heat', gives: 'Glass Ampoules carry liquids.', price: { grit: 25, brick: 20, sealant: 15 }, ms: 60_000, unlocks: 'Glass Furnace, Fluid Cistern and Glass Ampoule', isLater: true },
+  { id: 'routing', label: 'Acoustic Routing & Survey', needs: ['revival', 'glass'], price: { brick: 30, grit: 25 }, also: '35 Glass Ampoules', ms: 60_000, unlocks: 'Chime Splitter, Survey Cairn, a larger map and the first stage of the Spire', isLater: true },
+  { id: 'deep', label: 'Deep Stockpile', needs: ['kiln'], price: { brick: 15 }, ms: 60_000, unlocks: 'Stockpiles that hold 400 instead of 200', isOptional: true, isLater: true },
+  { id: 'pannier', label: 'Ceramic Pannier', needs: ['mites'], price: { brick: 25, cord: 10 }, ms: 60_000, unlocks: 'Mites that carry 5 instead of 2', isOptional: true, isLater: true },
 ];
 
 export interface FindDef {

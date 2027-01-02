@@ -6,7 +6,7 @@ import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
 import { placePopup, roomAt, type Box, type Side } from './popup.ts';
 import { WASTE_ART } from './waste-art.ts';
-import { buildPanel, buildProblem, costPanel, dragTo, gamePanel, goalPanel, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, rockyPanel, tilePanel, TOOL_KEYS, toolsOf, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
+import { buildPanel, buildProblem, costPanel, dragTo, gamePanel, goalPanel, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, researchPanel, rockyPanel, stepPanel, tilePanel, TOOL_KEYS, toolsOf, treePanel, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
 
 /** The new game in the wasteland (D72), at /wasteland.html, beside the old one until it can replace it. */
 
@@ -36,7 +36,7 @@ function save() {
   } catch { /* The game goes on without saves. */ }
 }
 
-const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, route: null, copied: null, isRestarting: false };
+const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, route: null, copied: null, isRestarting: false, isTree: false };
 let state = restore();
 let view = NO_VIEW;
 let hover: Axial | null = null;
@@ -261,6 +261,7 @@ function act(asked: Act) {
       if (view.route && run({ type: 'reroute', line: view.route.line, ...view.route.ways.at(-1)! })) view = { ...view, route: null };
       break;
     case 'leave': break;
+    case 'tree': view = { ...view, isTree: !view.isTree }; break;
     case 'close': view = { ...view, chosen: null }; break;
     case 'choose': view = { ...view, chosen: asked.hex }; break;
     case 'ask-restart': view = { ...view, isRestarting: true }; break;
@@ -323,6 +324,8 @@ addEventListener('keydown', (e) => {
   else if (kind) act({ type: 'place', kind });
   else if (e.code === 'KeyQ') {
     if (state.other && !e.repeat) act({ type: 'switch' });
+  } else if (e.code === 'KeyT') {
+    if (!e.repeat) act({ type: 'tree' });
   } else if (e.code === 'KeyR') {
     if (view.placing) act({ type: 'turn-ghost', by: e.shiftKey ? -1 : 1 });
     else turnBuilding(e.shiftKey);
@@ -332,7 +335,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     act({ type: 'agree' });
   } else if (e.code === 'Escape') {
-    view = view.route ? { ...view, route: null } : view.placing ? { ...view, placing: null, points: [] } : { ...NO_VIEW, copied: view.copied };
+    view = view.isTree ? { ...view, isTree: false } : view.route ? { ...view, route: null } : view.placing ? { ...view, placing: null, points: [] } : { ...NO_VIEW, copied: view.copied };
     refresh();
   }
 });
@@ -391,6 +394,9 @@ function refresh() {
   placeTile();
   show('build', buildPanel(state, view));
   show('game', gamePanel(view));
+  show('research', researchPanel(state, view));
+  show('step', stepPanel(state));
+  show('tree', treePanel(state, view));
   showMenu();
 }
 refresh();

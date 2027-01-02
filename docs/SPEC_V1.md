@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 to D86 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -940,6 +940,40 @@ Marcin, 2027-01-02 (00:10): as soon as the recipe is chosen and the materials ar
 - **Without a crew, Rocky stays after filling a machine and works it**, without another order (Claude): whole rounds of what is in it, as many as there is room for, and 10 at most, like a batch that is ordered. Then the next order goes on.
 - It shows in Orders and can be cancelled, and walking away interrupts it. If a work order for that machine waits already, only that one counts (Claude).
 - The button says Fill and work where that happens (Claude).
+
+### D85. The wasteland: one research for the whole base
+
+Marcin, 2027-01-02 (00:14 and 00:16), asked for a view of the research without choosing the Lab, and took the first of two proposals: one discovery is chosen for the whole base, not one for each Lab.
+
+- The view opens with T or its button, also without a Lab. Each discovery shows its price, what it unlocks and what it needs first.
+- Once the goods of the chosen discovery are in, it starts by itself. Its time is counted from then on.
+- Goods count as they arrive, in one total for all Labs. They come with Rocky, over tracks and out of Stockpiles that touch a Lab. Who changes to another discovery loses nothing.
+- Several can be lined up, also those that need an earlier one of the line. Taking one out takes out what needs it (Claude).
+- Every Lab adds its time, so two take half as long. Without a Lab it stands still.
+- **Rocky brings what there is**, also if it is not all of the price (Claude). What is no longer needed when it arrives stays in the pack.
+- A mite unloads all of its load at a Lab that needs some of it, or it would wait for ever. The rest lies ready there, for the next discovery or to be taken (Claude).
+- Labs have no crew. That is not decided.
+
+### D86. The wasteland: two branches in the first hour
+
+Marcin, 2027-01-02 (00:18), agreed to branches instead of a straight line. After Mite Husbandry the player chooses:
+
+| Discovery | Needs |
+|---|---|
+| 1 Kiln Firing | nothing |
+| 2 Mite Husbandry & Extraction | 1 |
+| Life: 3 Fluid Trenching & Breeding, 4 Carapace Revival | 2, then 3 |
+| Heat: 5 Rift Capping, 6 Crude Glassblowing | 2, then 5 |
+| 7 Acoustic Routing & Survey | 4 and 6 |
+| Optional: Deep Stockpile | 1 |
+| Optional: Ceramic Pannier | 2 |
+
+- Neither branch may need the other one. A test checks that for every price with today's recipes.
+- Nothing ever needs an optional discovery.
+- The goal follows the chosen discovery. With none chosen after 2 it asks the player to choose, with one line on what each branch gives.
+- Small goals belong to their discovery. What to try next of it stands at the side, under the research (Claude).
+- 5, 6, 7 and the optional ones show in the tree, but cannot be researched yet.
+- Deep Stockpile, planned: 15 Ceramic Bricks. Rocky deepens a Stockpile for 5 bricks, and it holds 400. Ceramic Pannier, planned: 25 Ceramic Bricks and 10 Fiber Cord. The Loom makes one from 2 of each in 6 seconds, and a mite with it carries 5 (Claude).
 
 ## Rules and numbers
 
