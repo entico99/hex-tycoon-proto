@@ -224,9 +224,9 @@ export const MACHINE_ROOM = 40;
 export const FUEL_ROUNDS = 10;
 export const FUEL_ROOM = 10;
 
-/** Stone Track, for each tile, and the two hoppers in the walls where it ends (D74). */
+/** Stone Track, for each tile, and each hopper in the walls where it ends (D74). */
 export const TILE_COST: Goods = { block: 1 };
-export const HOPPER_COST: Goods = { brick: 4 };
+export const HOPPER_COST: Goods = { brick: 2 };
 export const TRACK_MS = 2000;
 /** Brine Aqueduct and Steam Conduit, for each tile (D75, D87). */
 export const AQUEDUCT_COST: Goods = { brick: 1 };
@@ -296,9 +296,9 @@ export const TUNNEL_TILES = 3;
 export const TUNNEL_COST: Goods = { brick: 6 };
 /** So many tiles longer may a way be before a line goes underground instead. */
 export const TUNNEL_DETOUR = 4;
-/** The price of a line with so many tiles above the ground, and so many underpasses. */
-export const lineCost = (kind: LineKind, tiles: number, tunnels = 0): Goods =>
-  plus(kind === 'track' ? plus(HOPPER_COST, TILE_COST, tiles) : plus({}, AQUEDUCT_COST, tiles), TUNNEL_COST, tunnels);
+/** The price of a line with so many tiles above the ground, and so many underpasses. A branch of a track has only one hopper of its own (D92). */
+export const lineCost = (kind: LineKind, tiles: number, tunnels = 0, hoppers = 2): Goods =>
+  plus(kind === 'track' ? plus(plus({}, HOPPER_COST, hoppers), TILE_COST, tiles) : plus({}, AQUEDUCT_COST, tiles), TUNNEL_COST, tunnels);
 
 /** What `has` lacks of `needs`. */
 export const lacks = (has: Goods, needs: Goods): Goods =>

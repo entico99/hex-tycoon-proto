@@ -45,6 +45,15 @@ export interface Track extends Larder, Way {
   /** On the way to `to`, and back. The one in front comes first. */
   readonly out: readonly TrackMite[];
   readonly back: readonly TrackMite[];
+  /** Where it leaves another track (D92). `hexes` are its own tiles only then, and its mites walk all the way from `from`. */
+  readonly trunk?: Trunk;
+  /** The track that the last mite was sent along, in one with branches. */
+  readonly turn?: number;
+}
+export interface Trunk {
+  readonly track: number;
+  /** The tile of that track where it forks. */
+  readonly hex: Axial;
 }
 
 /** Brine runs through an aqueduct from one building to another (D75), and steam through a conduit (D87). Neither holds any itself. */
@@ -56,12 +65,12 @@ export interface Aqueduct extends Way {
   readonly to: number;
 }
 
-/** What the two ends of a track can do just now. */
+/** What the ends of a track and its branches can do just now. `by` is the place of a track in its team. */
 export interface Docks {
-  /** What the next mite is to carry, or null if it has to wait. */
-  load(most: number): { readonly good: GoodId; readonly count: number } | null;
+  /** What the next mite is to carry, and along which track, or null if it has to wait. */
+  load(most: number): { readonly good: GoodId; readonly count: number; readonly by: number } | null;
   /** Whether all of this can be put down. It is, if so. */
-  unload(good: GoodId, count: number): boolean;
+  unload(by: number, good: GoodId, count: number): boolean;
 }
 
 export const loadOf = ({ pannier }: TrackMite): number => carryOf(pannier ? 'pannier' : 'saddlebag');
@@ -69,12 +78,12 @@ export const mitesOn = ({ out, back }: Track): number => out.length + back.lengt
 export const percentOf = ({ fedMs, food, paste, isOnPaste }: Larder): number =>
   paste > 0 || (fedMs > 0 && isOnPaste) ? 100 : fedMs > 0 || food > 0 ? PEAT_PERCENT : HUNGRY_PERCENT;
 
-/** Items a minute if there is always enough to carry, and room for it. */
-export function flowOf(track: Track): number {
+/** Items a minute if there is always enough to carry, and room for it. `tiles` is how far its mites walk. */
+export function flowOf(track: Track, tiles = track.hexes.length): number {
   const count = mitesOn(track);
   if (count === 0) return 0;
   const load = [...track.out, ...track.back].reduce((sum, m) => sum + loadOf(m), 0);
-  return Math.min((load * 60 * percentOf(track)) / (100 * 2 * track.hexes.length), ((load / count) * 60_000) / HOPPER_MS);
+  return Math.min((load * 60 * percentOf(track)) / (100 * 2 * tiles), ((load / count) * 60_000) / HOPPER_MS);
 }
 
 /** How many mites on a track wear a pannier. */
@@ -124,8 +133,9 @@ export function isLine(from: Axial, hexes: readonly Axial[], to: Axial, under: r
 /**
  * The best line through these points that turns by 60 degrees at most, without the first and the last point.
  * It goes underground where `canDig` lets it, if the way around is much longer, or if a point lies under something.
+ * A line that leaves a track has a `heading`, the direction in which mites come to its first point. It may have no tile of its own.
  */
-export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boolean, canDig: (hex: Axial) => boolean = () => false): Way | undefined {
+export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boolean, canDig: (hex: Axial) => boolean = () => false, heading: number | null = null): Way | undefined {
   /** `depth` counts the tiles since it went underground, and is ABOVE or OUT, on the tile where it just came out. `goal` is the next point. */
   interface Step { readonly spent: number; readonly hex: Axial; readonly way: number | null; readonly depth: number; readonly goal: number; readonly before: Step | null }
   const [ABOVE, OUT] = [0, -1];
@@ -144,7 +154,7 @@ export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boole
   const after = points.map((_, i) => points.slice(i + 1).reduce((sum, p, k) => sum + distance(points[i + k]!, p), 0));
   const left = (hex: Axial, goal: number) => (goal > last ? 0 : distance(hex, points[goal]!) + after[goal]!);
   const open: Step[][] = [];
-  open[left(points[0]!, 1)] = [{ spent: 0, hex: points[0]!, way: null, depth: ABOVE, goal: 1, before: null }];
+  open[left(points[0]!, 1)] = [{ spent: 0, hex: points[0]!, way: heading, depth: ABOVE, goal: 1, before: null }];
   for (let cost = 0; cost < open.length; cost++) {
     for (const step of open[cost] ?? []) {
       if (step.goal > last) {
@@ -172,7 +182,7 @@ export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boole
         };
         if (isGoal && step.goal === last) {
           // Two buildings side by side need a way around, because a line has a tile at least.
-          if (step.before && step.depth <= 0) go(ABOVE, 1);
+          if ((step.before || heading !== null) && step.depth <= 0) go(ABOVE, 1);
           return;
         }
         if (free(hex, key)) go(step.depth > 0 ? OUT : ABOVE, 1);
@@ -207,33 +217,113 @@ export function eat({ food, paste, fedMs, isOnPaste }: Larder, count: number, dt
   return { larder: { food, paste, fedMs: Math.max(0, fedMs - count * dt), isOnPaste }, percent };
 }
 
-/** One step. `docks` takes goods and puts them down as the mites are served. */
-export function runTrack(track: Track, dt: number, docks: Docks): Track {
-  const end = track.hexes.length * TILE;
+/**
+ * One step of a track and all its branches, which share one start, one larder and their mites (D92). The track itself comes first.
+ * `ends` is how far each of them goes from the start, in millionths of a tile. `docks` takes goods and puts them down as the mites are served.
+ */
+export function runTeam(team: readonly Track[], ends: readonly number[], dt: number, docks: Docks): readonly Track[] {
+  const [root] = team as readonly [Track];
   // Those that wait eat nothing.
-  const count = [...track.out, ...track.back].filter((m) => m.at < end).length;
-  const { larder, percent } = eat(track, count, dt);
+  const count = team.reduce((sum, { out, back }, i) => sum + [...out, ...back].filter((m) => m.at < ends[i]!).length, 0);
+  const { larder, percent } = eat(root, count, dt);
   const step = (MITE_SPEED * percent * dt) / 100;
-  const walk = (mites: readonly TrackMite[]) => mites.map((m) => (m.at >= end ? m : { ...m, at: Math.min(end, m.at + step) }));
-  const [out, back] = [walk(track.out), walk(track.back)];
   const ready = (hopper: TrackEnd): TrackEnd => (hopper.waitMs > 0 ? { ...hopper, waitMs: Math.max(0, hopper.waitMs - dt) } : hopper);
-  let [from, to] = [ready(track.from), ready(track.to)];
-  // Both look at who waited before either has served.
-  const [unloading, loading] = [out[0], back[0]];
-  if (unloading && unloading.at >= end && to.waitMs === 0 && (!unloading.good || docks.unload(unloading.good, unloading.load))) {
-    to = { ...to, waitMs: HOPPER_MS, served: to.served + 1 };
-    out.shift();
-    back.push({ ...unloading, at: 0, good: null, load: 0 });
-  }
-  if (loading && loading.at >= end && from.waitMs === 0) {
-    const cargo = docks.load(loadOf(loading));
+  const all = team.map((track, i) => {
+    const end = ends[i]!;
+    const walk = (mites: readonly TrackMite[]) => mites.map((m) => (m.at >= end ? m : { ...m, at: Math.min(end, m.at + step) }));
+    return { track, out: walk(track.out), back: walk(track.back), from: ready(track.from), to: ready(track.to) };
+  });
+  // Who waited at the start before any end has served.
+  const loading = all.find(({ back }, i) => back[0] && back[0].at >= ends[i]!);
+  all.forEach((way, i) => {
+    const mite = way.out[0];
+    if (!mite || mite.at < ends[i]! || way.to.waitMs > 0 || (mite.good && !docks.unload(i, mite.good, mite.load))) return;
+    way.to = { ...way.to, waitMs: HOPPER_MS, served: way.to.served + 1 };
+    way.out.shift();
+    way.back.push({ ...mite, at: 0, good: null, load: 0 });
+  });
+  let { turn } = root;
+  const start = all[0]!;
+  if (loading && start.from.waitMs === 0) {
+    const mite = loading.back[0]!;
+    const cargo = docks.load(loadOf(mite));
     if (cargo) {
-      from = { ...from, waitMs: HOPPER_MS, served: from.served + 1 };
-      back.shift();
-      out.push({ ...loading, at: 0, good: cargo.good, load: cargo.count });
+      start.from = { ...start.from, waitMs: HOPPER_MS };
+      loading.from = { ...loading.from, served: loading.from.served + 1 };
+      loading.back.shift();
+      all[cargo.by]!.out.push({ ...mite, at: 0, good: cargo.good, load: cargo.count });
+      if (team.length > 1) turn = team[cargo.by]!.id;
     }
   }
-  return { ...track, from, to, out, back, ...larder };
+  return all.map(({ track, from, to, out, back }, i) => ({ ...track, from, to, out, back, ...(i === 0 ? { ...larder, ...(turn === undefined ? {} : { turn }) } : {}) }));
+}
+
+/** Ways that were put together before, by the own tiles of a branch. They stay the same objects from tick to tick. */
+const joined = new WeakMap<readonly Axial[], { readonly trunk: Way; readonly fork: string; readonly way: Way }>();
+/** The whole way of a track from where its mites load, over the tracks that it leaves. Undefined if the tile of a fork is gone, or lies underground. */
+export function fullWay(tracks: readonly Track[], track: Track): Way | undefined {
+  const { trunk, hexes, under } = track;
+  if (!trunk) return track;
+  const on = tracks.find((t) => t.id === trunk.track);
+  const before = on && fullWay(tracks, on);
+  if (!before || !has(on.hexes, trunk.hex) || has(on.under, trunk.hex)) return undefined;
+  const [known, fork] = [joined.get(hexes), hexKey(trunk.hex)];
+  if (known && known.trunk.hexes === before.hexes && known.fork === fork) return known.way;
+  const lead = before.hexes.slice(0, before.hexes.findIndex((h) => equals(h, trunk.hex)) + 1);
+  const way = { hexes: [...lead, ...hexes], under: [...before.under.filter((h) => has(lead, h)), ...under] };
+  joined.set(hexes, { trunk: before, fork, way });
+  return way;
+}
+
+/** The track where the mites of a track live: itself, or the one that it branches off in the end. */
+export function rootOf(tracks: readonly Track[], track: Track): Track {
+  const on = track.trunk && tracks.find((t) => t.id === track.trunk!.track);
+  return on ? rootOf(tracks, on) : track;
+}
+export const branchesOf = (tracks: readonly Track[], track: Track): readonly Track[] => tracks.filter((t) => t.trunk?.track === track.id);
+/** A track without a trunk and all that branch off it, near or far. */
+export const teamOf = (tracks: readonly Track[], root: Track): readonly Track[] => [root, ...tracks.filter((t) => t.trunk && rootOf(tracks, t) === root)];
+
+/** So many mites leave a team: the emptiest first, and of the others those that began last. */
+export function takeMites(team: readonly Track[], count: number): { readonly team: readonly Track[]; readonly taken: readonly TrackMite[] } {
+  const taken: TrackMite[] = [];
+  const cut = (mites: readonly TrackMite[]): readonly TrackMite[] => {
+    const kept = mites.slice(0, Math.max(0, mites.length - (count - taken.length)));
+    taken.push(...mites.slice(kept.length));
+    return kept;
+  };
+  const empty = team.map((t) => ({ ...t, back: cut(t.back) }));
+  return { team: empty.map((t) => ({ ...t, out: cut(t.out) })), taken };
+}
+
+/**
+ * Takes up one track. Its branches stay: the last one takes over the tiles that lead to it, and the mites if they lived here.
+ * `gone` are the tiles that are free then, and `loads` what its mites carried. Those walk back empty to the start of the others.
+ */
+export function liftTrack(tracks: readonly Track[], id: number): { readonly tracks: readonly Track[]; readonly gone: Way; readonly loads: readonly TrackMite[]; readonly mites: readonly TrackMite[]; readonly isLast: boolean } {
+  const track = tracks.find((t) => t.id === id)!;
+  const loads = track.out.filter((m) => m.good);
+  const rest = tracks.filter((t) => t !== track);
+  const place = (t: Track) => track.hexes.findIndex((h) => equals(h, t.trunk!.hex));
+  const last = branchesOf(tracks, track).reduce<Track | undefined>((best, t) => (best && place(best) >= place(t) ? best : t), undefined);
+  if (!last && !track.trunk) return { tracks: rest, gone: track, loads, mites: [...track.out, ...track.back], isLast: true };
+  const stub = last ? track.hexes.slice(0, place(last) + 1) : [];
+  const [kept, gone] = [(h: Axial) => has(stub, h), track.hexes.slice(stub.length)];
+  const { trunk: _, ...own } = last ?? track;
+  const heir: Track = last
+    ? { ...own, hexes: [...stub, ...last.hexes], under: [...track.under.filter(kept), ...last.under],
+      ...(track.trunk ? { trunk: track.trunk } : { from: { ...last.from, waitMs: track.from.waitMs }, food: track.food, paste: track.paste, fedMs: track.fedMs, isOnPaste: track.isOnPaste }) }
+    : tracks.find((t) => t.id === track.trunk!.track)!;
+  const [was, now] = [fullWay(tracks, track)!.hexes.length * TILE, fullWay(tracks, last ?? heir)!.hexes.length * TILE];
+  // No further than the tile where the two part.
+  const fork = was - gone.length * TILE;
+  const coming = [...track.out.map((m) => m.at), ...track.back.map((m) => was - m.at)].map((far) => now - Math.min(far, fork));
+  const empty = [...track.out, ...track.back].map((m, i): TrackMite => ({ ...m, at: coming[i]!, good: null, load: 0 }));
+  const back = [...heir.back, ...empty].sort((a, b) => b.at - a.at);
+  return {
+    tracks: rest.map((t) => (t.id === heir.id ? { ...heir, back } : last && t.trunk?.track === id ? { ...t, trunk: { ...t.trunk, track: last.id } } : t)),
+    gone: { hexes: gone, under: track.under.filter((h) => !kept(h)) }, loads, mites: [], isLast: false,
+  };
 }
 
 /** The same track the other way round. Mites turn on the spot and go on empty: what they carried is given back. */

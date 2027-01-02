@@ -4,9 +4,10 @@ import {
   MAX_JOBS, PACK_SLOTS, plus, recipeDef, RECIPES, REMOVE_MS, REVIVE_MS, SIGNAL, STOCKPILE_ROOM, usesOf,
   type BadgeId, type BuildingKind, type DiscoveryId, type FoodId, type GoodId, type Goods, type LineKind, type Recipe,
 } from './waste-data.ts';
+import { TILE } from './mites.ts';
 import { canWalk, gatherable, landOf, placesAt, shellPlace } from './waste-land.ts';
 import { makeSignal, pastSignal, stepTime, stepToward, type Signal } from './waste-signal.ts';
-import { eat, EMPTY_LARDER, findLine, isLine, tunnelsOf, mitesOn, panniersOn, percentOf, putMites, putPanniers, runTrack, turnTrack, type Aqueduct, type Larder, type Track, type TrackMite, type Way } from './waste-tracks.ts';
+import { branchesOf, eat, EMPTY_LARDER, findLine, flowOf, fullWay, isLine, liftTrack, mitesOn, panniersOn, percentOf, putMites, putPanniers, rootOf, runTeam, takeMites, teamOf, tunnelsOf, turnTrack, type Aqueduct, type Larder, type Track, type TrackMite, type Way } from './waste-tracks.ts';
 
 export * from './waste-data.ts';
 export * from './waste-land.ts';
@@ -54,7 +55,8 @@ export type Job = {
 } & (
   | { readonly type: 'walk'; readonly hex: Axial }
   | { readonly type: 'gather'; readonly hex: Axial; readonly good: GoodId; readonly count: number }
-  | { readonly type: 'craft'; readonly recipe: string; readonly count: number }
+  /** By hand, as many as the goods in the pack are enough for (D91). */
+  | { readonly type: 'craft'; readonly recipe: string }
   | { readonly type: 'build'; readonly kind: BuildingKind; readonly hex: Axial; readonly facing?: number }
   /** Rocky works a machine for `count` rounds, and first brings the goods that are missing for them. The machine changes to the recipe when Rocky begins. */
   | { readonly type: 'work'; readonly building: number; readonly recipe: string; readonly count: number; readonly goods: Goods; readonly beside?: Goods }
@@ -67,8 +69,8 @@ export type Job = {
   /** From the pack into a Stockpile, and from any building into the pack. */
   | { readonly type: 'stow' | 'take'; readonly building: number; readonly good: GoodId }
   | { readonly type: 'remove' | 'deepen'; readonly building: number }
-  /** `from` and `to` are where the two buildings stand, which may still have to be built. `done` counts the tiles. */
-  | ({ readonly type: LineKind; readonly from: Axial; readonly to: Axial } & Way)
+  /** `from` and `to` are where the two buildings stand, which may still have to be built. `done` counts the tiles. A branch begins at a tile of a track instead (D92). */
+  | ({ readonly type: LineKind; readonly from: Axial; readonly to: Axial; readonly isBranch?: true } & Way)
   | { readonly type: 'assign' | 'recall' | 'equip'; readonly track: number; readonly amount: number }
   | { readonly type: 'feed'; readonly track: number; readonly good: FoodId; readonly amount: number }
   | { readonly type: 'lift'; readonly track: number }
@@ -123,7 +125,7 @@ export interface State {
 export type Order =
   | { readonly type: 'walk'; readonly hex: Axial }
   | { readonly type: 'gather'; readonly hex: Axial; readonly good: GoodId }
-  | { readonly type: 'craft'; readonly recipe: string; readonly count: number }
+  | { readonly type: 'craft'; readonly recipe: string }
   | { readonly type: 'build'; readonly kind: BuildingKind; readonly hex: Axial; readonly facing?: number }
   /** Without a recipe it is the one that the machine has now. */
   | { readonly type: 'work'; readonly building: number; readonly recipe?: string; readonly count: number }
@@ -147,7 +149,7 @@ export type Order =
   /** Takes a track up, or turns its direction. Turning is instant. */
   | { readonly type: 'lift' | 'reverse'; readonly track: number }
   | { readonly type: 'drain'; readonly aqueduct: number }
-  /** From the building where mites load, or brine comes from, to the other one. */
+  /** From the building where mites load, or brine comes from, to the other one. A track can begin at a tile of another one too. */
   | { readonly type: LineKind; readonly from: Axial; readonly to: Axial; readonly hexes: readonly Axial[]; readonly under?: readonly Axial[] }
   | ({ readonly type: 'reroute'; readonly line: number } & Way)
   | { readonly type: 'cancel'; readonly job: number }
@@ -225,6 +227,31 @@ export const aqueductAt = (state: State, hex: Axial): Aqueduct | undefined => st
 /** All aqueducts that end at a building. */
 export const aqueductsOf = (state: State, building: number): readonly Aqueduct[] => state.aqueducts.filter((a) => a.from === building || a.to === building);
 
+/** A track and all that share its mites with it, the one where they live first. */
+export const teamAt = (state: State, track: Track): readonly Track[] => teamOf(state.tracks, rootOf(state.tracks, track));
+/** A track with all that share its mites, as if it were one: who walks on it, and what they eat. */
+export function wholeTrack(state: State, track: Track): Track {
+  const team = teamAt(state, track);
+  return team.length === 1 ? track : { ...team[0]!, out: team.flatMap((t) => t.out), back: team.flatMap((t) => t.back) };
+}
+/** Items a minute on a track and its branches, if each of them is used as much. */
+export function teamFlow(state: State, track: Track): number {
+  const team = teamAt(state, track);
+  return flowOf(wholeTrack(state, track), team.reduce((sum, t) => sum + fullWay(state.tracks, t)!.hexes.length, 0) / team.length);
+}
+/** Why no branch can begin at a tile of a track, or undefined if one can. */
+export function forkProblem(state: State, hex: Axial): string | undefined {
+  const track = trackAt(state, hex);
+  if (!track) return 'There is no track here';
+  if (branchesOf(state.tracks, track).some((t) => equals(t.trunk!.hex, hex)) || allJobs(state).some((j) => j.type === 'track' && equals(j.from, hex))) return 'This tile is a fork already';
+  return isBusy(state, [track]) ? 'Rocky still has work on this track' : undefined;
+}
+/** Whether tracks are being taken up, or get another way. */
+const isBusy = (state: State, tracks: readonly Track[]): boolean =>
+  allJobs(state).some((j) => tracks.some(({ id }) => (j.type === 'lift' && j.track === id) || (j.type === 'reroute' && j.line === id)));
+/** Whether a branch is ordered that begins on a track. */
+const isForking = (state: State, track: Track): boolean => allJobs(state).some((j) => j.type === 'track' && j.isBranch && has(track.hexes, j.from));
+
 const slotsFor = (pack: Goods): number => goodsIn(pack).reduce((sum, [id, n]) => sum + Math.ceil(n / goodDef(id).stack), 0);
 export const fitsPack = (pack: Goods): boolean => slotsFor(pack) <= PACK_SLOTS;
 
@@ -271,13 +298,23 @@ const spentIn = ({ recipe, isOnSteam }: Building): Goods => {
 
 const withoutFluids = (goods: Goods): Goods => Object.fromEntries(goodsIn(goods).filter(([id]) => !isFluid(id)));
 
-/** The price of a track or an aqueduct. What is underground takes only its two ends. */
-export const priceOf = (kind: LineKind, way: Way): Goods => lineCost(kind, way.hexes.length - way.under.length, tunnelsOf(way));
+/** The price of a track or an aqueduct. What is underground takes only its two ends. A branch has no hopper at its start. */
+export const priceOf = (kind: LineKind, way: Way, isBranch = false): Goods => lineCost(kind, way.hexes.length - way.under.length, tunnelsOf(way), isBranch ? 1 : 2);
+
+/** How many rounds of a recipe by hand a pack is enough for, and has room for all along. */
+export function craftable(pack: Goods, recipe: string): number {
+  const { needs, gives } = recipeDef(recipe)!;
+  let rounds = 0;
+  for (let left = pack; goodsIn(lacks(left, needs)).length === 0; rounds++) {
+    left = plus(plus(left, needs, -1), gives);
+    if (!fitsPack(left)) break;
+  }
+  return rounds;
+}
 
 /** What a job uses up. Rocky needs all of it in the pack before the work begins. */
 function needsOf(job: Job): Goods {
   switch (job.type) {
-    case 'craft': return plus({}, recipeDef(job.recipe)!.needs, job.count - job.done);
     case 'build': return buildingDef(job.kind).cost;
     case 'work':
     case 'reroute':
@@ -290,7 +327,7 @@ function needsOf(job: Job): Goods {
     case 'equip': return { pannier: job.amount };
     case 'track':
     case 'aqueduct':
-    case 'conduit': return priceOf(job.type, job);
+    case 'conduit': return priceOf(job.type, job, job.isBranch);
     case 'assign': return { worker: job.amount };
     case 'feed': return { [job.good]: job.amount };
     default: return {};
@@ -331,20 +368,30 @@ export const owned = (state: State): Goods => state.buildings.reduce((sum, b) =>
 
 /** All that Rocky has or will have once every open job is done. New orders are measured against this, so they can be planned ahead. */
 export function forecast(state: State): Goods {
-  const goods = afterJobs(state, owned(state));
+  const { goods } = afterJobs(state, owned(state));
   if (!state.other) return goods;
   // Each Rocky carries its own goods. What the other one will fetch from buildings for its orders is taken already.
-  const rest = afterJobs(switched(state), state.other.rocky.pack);
+  const rest = afterJobs(switched(state), state.other.rocky.pack).goods;
   return plus(goods, Object.fromEntries(goodsIn(rest).filter(([, n]) => n < 0)));
 }
 
-/** What is left of some goods once the orders of one Rocky are done. */
-function afterJobs(state: State, start: Goods): Goods {
+/** What is left of some goods once the orders of one Rocky are done, and what lies in the pack then, which is all that Rocky makes things of by hand. */
+function afterJobs(state: State, start: Goods): { readonly goods: Goods; readonly pack: Goods } {
   let goods = start;
+  let { pack } = state.rocky;
   for (const job of state.jobs) {
-    goods = plus(goods, needsOf(job), -1);
-    if (job.type === 'gather') goods = plus(goods, { [job.good]: job.count - job.done });
-    else if (job.type === 'craft') goods = plus(goods, recipeDef(job.recipe)!.gives, job.count - job.done);
+    const needs = needsOf(job);
+    goods = plus(goods, needs, -1);
+    pack = lacks(needs, pack);
+    if (job.type === 'gather') {
+      goods = plus(goods, { [job.good]: job.count - job.done });
+      pack = plus(pack, { [job.good]: Math.min(job.count - job.done, packRoom(pack, job.good)) });
+    } else if (job.type === 'craft') {
+      const { needs: uses, gives } = recipeDef(job.recipe)!;
+      const count = craftable(pack, job.recipe);
+      [goods, pack] = [goods, pack].map((all) => plus(plus(all, uses, -count), gives, count)) as [Goods, Goods];
+    } else if (job.type === 'stow') pack = plus(pack, { [job.good]: -(pack[job.good] ?? 0) });
+    else if (job.type === 'take') pack = plus(pack, { [job.good]: Math.min(readyIn(buildingOf(state, job.building)!)[job.good] ?? 0, packRoom(pack, job.good)) });
     else if (job.type === 'work') {
       const recipe = recipeDef(job.recipe)!;
       const machine = buildingOf(state, job.building)!;
@@ -361,7 +408,7 @@ function afterJobs(state: State, start: Goods): Goods {
     else if (job.type === 'recall') goods = plus(goods, { worker: job.amount });
     else if (job.type === 'remove') goods = plus(goods, costOf(buildingOf(state, job.building)!));
   }
-  return goods;
+  return { goods, pack };
 }
 
 const no = (reason: string): Outcome => ({ ok: false, reason });
@@ -415,7 +462,11 @@ const canDig = (state: State) => (hex: Axial): boolean =>
 
 /** The way of a track or an aqueduct from a building through some points, the last of which may be a building. Undefined if there is none. */
 export function trackWay(state: State, points: readonly Axial[]): Way | undefined {
-  const isFree = isFreeForTrack(state);
+  return wayThrough(points, isFreeForTrack(state), canDig(state));
+}
+
+/** With a `heading` the first point is the tile of a track that mites come to in this direction, where a branch leaves it. */
+function wayThrough(points: readonly Axial[], isFree: (hex: Axial) => boolean, isDug: (hex: Axial) => boolean, heading: number | null = null): Way | undefined {
   // Points that lie side by side were laid by hand, tile by tile. They stay as they are, and only the rest is looked for.
   const isNext = (i: number) => distance(points[i]!, points[i + 1]!) === 1;
   const all = points.length - 1;
@@ -424,29 +475,67 @@ export function trackWay(state: State, points: readonly Axial[]): Way | undefine
   if (lead === all && all > 1) {
     const hexes = points.slice(1, -1);
     const under = hexes.filter((h) => !isFree(h));
-    if (isLine(points[0]!, hexes, points[all]!, under) && under.every(canDig(state))) return { hexes, under };
+    if (isLine(points[0]!, hexes, points[all]!, under) && under.every(isDug)) return { hexes, under };
   }
   while (tail < all && isNext(all - tail - 1)) tail++;
-  if (tail > lead) {
-    const back = trackWay(state, [...points].reverse());
+  if (tail > lead && heading === null) {
+    const back = wayThrough([...points].reverse(), isFree, isDug);
     return back && { hexes: [...back.hexes].reverse(), under: back.under };
   }
   // The search goes on from two tiles above the ground, so that it keeps to the gentle turn there.
   let seam = lead - 1;
   while (seam > 0 && !(isFree(points[seam]!) && isFree(points[seam + 1]!))) seam--;
-  if (lead === all || seam <= 0) return findLine(points, isFree, canDig(state));
+  if (lead === all || seam <= 0) return findLine(points, isFree, isDug, heading);
   const kept = points.slice(1, seam + 1);
-  const rest = findLine(points.slice(seam), (h) => isFree(h) && !has(kept, h), (h) => canDig(state)(h) && !has(kept, h));
+  const rest = findLine(points.slice(seam), (h) => isFree(h) && !has(kept, h), (h) => isDug(h) && !has(kept, h));
   return rest && { hexes: [...kept, ...rest.hexes], under: [...kept.filter((h) => !isFree(h)), ...rest.under] };
 }
 
-/** The two tiles of the buildings that a line joins, and the state as if it did not lie there. */
-function without(state: State, id: number): { readonly ends: readonly [Axial, Axial]; readonly rest: State; readonly line: Track | Aqueduct; readonly kind: LineKind } | undefined {
-  const track = trackOf(state, id);
-  if (track) return { kind: 'track', line: track, ends: endsOf(state, track.from.building, track.to.building), rest: { ...state, tracks: state.tracks.filter((t) => t !== track) } };
-  const aqueduct = aqueductOf(state, id);
-  return aqueduct && { kind: aqueduct.kind ?? 'aqueduct', line: aqueduct, ends: endsOf(state, aqueduct.from, aqueduct.to), rest: { ...state, aqueducts: state.aqueducts.filter((a) => a !== aqueduct) } };
+/** The way from where mites load up to a tile of a track, that tile included, and the building where they begin. */
+function leadTo(state: State, track: Track, hex: Axial): Way & { readonly start: Axial } {
+  const { hexes, under } = fullWay(state.tracks, track)!;
+  const lead = hexes.slice(0, hexes.findIndex((h) => equals(h, hex)) + 1);
+  return { start: endsOf(state, track.from.building, track.to.building)[0], hexes: lead, under: under.filter((h) => has(lead, h)) };
 }
+/** Whether a line goes on from the tiles that lead to it, without a sharp turn. */
+const isLineFrom = (lead: Way & { readonly start: Axial }, { hexes, under }: Way, to: Axial): boolean =>
+  !(hexes[0] && lead.hexes.length > 0 && has(under, hexes[0])) && isLine(lead.start, [...lead.hexes, ...hexes], to, [...lead.under, ...under]);
+/** A way for a branch, from a tile of a track through other points to the last one. */
+function branchWay(state: State, track: Track, points: readonly Axial[]): Way | undefined {
+  const lead = leadTo(state, track, points[0]!);
+  const before = lead.hexes.at(-2) ?? lead.start;
+  const heading = DIRECTIONS.findIndex((d) => equals(add(before, d), points[0]!));
+  const way = wayThrough(points, isFreeForTrack(state), (h) => canDig(state)(h) && !has(lead.hexes, h), heading);
+  return way && isLineFrom(lead, way, points.at(-1)!) ? way : undefined;
+}
+/** Whether all branches of a track, and theirs, still lie well if it gets another way. */
+function keepsBranches(state: State, id: number, { hexes, under }: Way): boolean {
+  const tracks = state.tracks.map((t) => (t.id === id ? { ...t, hexes, under } : t));
+  const isWell = (track: Track): boolean => branchesOf(tracks, track).every((t) => {
+    const way = fullWay(tracks, t);
+    const [start, end] = endsOf(state, t.from.building, t.to.building);
+    return way && isLine(start, way.hexes, end, way.under) && isWell(t);
+  });
+  const track = tracks.find((t) => t.id === id);
+  return !track || isWell(track);
+}
+
+/** The two tiles that a line joins, those of its buildings or the fork where it begins, what leads there, and the state as if it did not lie there. */
+function without(state: State, id: number): { readonly ends: readonly [Axial, Axial]; readonly lead: Way & { readonly start: Axial }; readonly rest: State; readonly line: Track | Aqueduct; readonly kind: LineKind } | undefined {
+  const track = trackOf(state, id);
+  if (track) {
+    const [start, end] = endsOf(state, track.from.building, track.to.building);
+    const { trunk } = track;
+    return { kind: 'track', line: track, ends: [trunk?.hex ?? start, end], lead: trunk ? leadTo(state, trackOf(state, trunk.track)!, trunk.hex) : { start, hexes: [], under: [] },
+      rest: { ...state, tracks: state.tracks.filter((t) => t !== track) } };
+  }
+  const aqueduct = aqueductOf(state, id);
+  const ends = aqueduct && endsOf(state, aqueduct.from, aqueduct.to);
+  return aqueduct && { kind: aqueduct.kind ?? 'aqueduct', line: aqueduct, ends: ends!, lead: { start: ends![0], hexes: [], under: [] }, rest: { ...state, aqueducts: state.aqueducts.filter((a) => a !== aqueduct) } };
+}
+
+/** The two tiles between which the own tiles of a line lie: those of its buildings, or the fork where a branch begins. */
+export const endsOfLine = (state: State, id: number): readonly [Axial, Axial] => without(state, id)!.ends;
 
 /** What another way for a line costs, and what comes back. */
 export function rerouteCost(state: State, id: number, way: Way): { readonly pays: Goods; readonly back: Goods } {
@@ -457,26 +546,29 @@ export function rerouteCost(state: State, id: number, way: Way): { readonly pays
 
 /** A way for a line of which the tile at `index` is pulled to `goal`. As much as makes sense of the rest stays. Undefined if there is none. */
 export function bendWay(state: State, id: number, way: Way, index: number, goal: Axial): Way | undefined {
-  const { ends, rest } = without(state, id)!;
+  const { ends, rest, lead } = without(state, id)!;
   const [isFree, isDug] = [isFreeForTrack(rest), canDig(rest)];
-  const all = [ends[0], ...way.hexes, ends[1]];
+  const all = [lead.start, ...lead.hexes, ...way.hexes, ends[1]];
+  /** Where its own tiles begin. What comes before belongs to other tracks and stays. */
+  const own = all.length - way.hexes.length - 1;
   const last = all.length - 1;
-  const at = index + 1;
+  const at = index + own;
   const isAbove = (i: number) => i < 0 || i > last || !has(way.under, all[i]!);
   let best: { readonly way: Way; readonly cost: number } | undefined;
   for (let wide = 1, found = 0; found < 4 && wide <= last; wide++) {
     if (best) found++;
-    const [a, b] = [Math.max(0, at - wide), Math.min(last, at + wide)];
+    const [a, b] = [Math.max(own - 1, at - wide), Math.min(last, at + wide)];
     if (![a - 1, a, b, b + 1].every(isAbove)) continue;
     if (equals(goal, all[a]!) || equals(goal, all[b]!)) continue;
     const [head, tail] = [all.slice(0, a), all.slice(b + 1)];
     const kept = [...head, ...tail];
     // One more tile on each side keeps the turns there gentle.
-    const points = [...head.slice(-1), all[a]!, goal, all[b]!, ...tail.slice(0, 1)];
-    const middle = findLine(points, (h) => isFree(h) && !has(kept, h), (h) => isDug(h) && !has(kept, h));
+    const isFork = a === own - 1 && a > 0;
+    const points = [...(isFork ? [] : head.slice(-1)), all[a]!, goal, all[b]!, ...tail.slice(0, 1)];
+    const middle = findLine(points, (h) => isFree(h) && !has(kept, h), (h) => isDug(h) && !has(kept, h), isFork ? DIRECTIONS.findIndex((d) => equals(add(all[a - 1]!, d), all[a]!)) : null);
     if (!middle) continue;
-    const bent: Way = { hexes: [...head.slice(1), ...middle.hexes, ...tail.slice(0, -1)], under: [...way.under.filter((h) => has(kept, h)), ...middle.under] };
-    if (!isLine(ends[0], bent.hexes, ends[1], bent.under)) continue;
+    const bent: Way = { hexes: [...head.slice(own), ...middle.hexes, ...tail.slice(0, -1)], under: [...way.under.filter((h) => has(kept, h)), ...middle.under] };
+    if (!isLineFrom(lead, bent, ends[1]) || !keepsBranches(state, id, bent)) continue;
     const cost = 2 * bent.hexes.length + bent.hexes.filter((h) => !has(way.hexes, h)).length;
     if (!best || cost < best.cost) best = { way: bent, cost };
   }
@@ -520,6 +612,8 @@ export function isLineEnd(state: State, hex: Axial, line: LineKind): boolean {
   if (kind === 'stockpile' || kind === 'lab') return line === 'track';
   return !!kind && recipesAt(state.seed, kind, hex).some((r) => [...takesFor(r), ...goodsIn(r.gives).map(([id]) => id)].some((id) => lineFor(id) === line));
 }
+/** Whether a line can begin here: at a building, or for a track at a tile of another one, where it forks (D92). */
+export const isLineStart = (state: State, hex: Axial, line: LineKind): boolean => isLineEnd(state, hex, line) || (line === 'track' && trackAt(state, hex) !== undefined && !forkProblem(state, hex));
 /** Whether a line would carry something only the other way than it was drawn. It is laid that way then. */
 export const isBackward = (state: State, from: Axial, to: Axial, line: LineKind): boolean =>
   cargoBetween(state, from, to, line).length === 0 && cargoBetween(state, to, from, line).length > 0;
@@ -529,6 +623,11 @@ export const isBackward = (state: State, from: Axial, to: Axial, line: LineKind)
  * It is turned round if it would carry something only that way, and `way` is undefined if there is none.
  */
 export function lineThrough(state: State, line: LineKind, points: readonly Axial[]): { readonly from: Axial; readonly to: Axial; readonly way: Way | undefined } {
+  const trunk = line === 'track' ? trackAt(state, points[0]!) : undefined;
+  if (trunk) {
+    const to = inEnd(state, points.at(-1)!);
+    return { from: points[0]!, to, way: branchWay(state, trunk, [...points.slice(0, -1), to]) };
+  }
   const ordered = isBackward(state, points[0]!, points.at(-1)!, line) ? [...points].reverse() : points;
   const [from, to] = [outEnd(state, ordered[0]!), inEnd(state, ordered.at(-1)!)];
   return { from, to, way: trackWay(state, [from, ...ordered.slice(1, -1), to]) };
@@ -553,9 +652,10 @@ export function order(state: State, asked: Order): Outcome {
       return addJob(state, { ...asked, count: GATHER_COUNT });
     case 'craft': {
       const recipe = recipeDef(asked.recipe);
-      if (recipe?.madeIn !== 'hand' || !Number.isSafeInteger(asked.count) || asked.count < 1) return no('Rocky cannot make this by hand');
-      const problem = payable(state, plus({}, recipe.needs, asked.count));
-      return problem ? no(problem) : addJob(state, asked);
+      if (recipe?.madeIn !== 'hand') return no('Rocky cannot make this by hand');
+      const { pack } = afterJobs(state, {});
+      if (craftable(pack, recipe.id) === 0) return no(goodsIn(lacks(pack, recipe.needs)).length > 0 ? `Needs ${inWords(recipe.needs)} in the pack` : 'Rocky’s pack is full');
+      return addJob(state, { type: 'craft', recipe: recipe.id });
     }
     case 'build': {
       const { after, cost } = buildingDef(asked.kind);
@@ -723,6 +823,19 @@ export function order(state: State, asked: Order): Outcome {
     case 'aqueduct':
     case 'conduit': {
       const { type } = asked;
+      const trunk = type === 'track' ? trackAt(state, asked.from) : undefined;
+      if (trunk) {
+        const { from, hexes, under = [] } = asked;
+        const problem = forkProblem(state, from);
+        if (problem) return no(problem);
+        const to = inEnd(state, asked.to);
+        const start = buildingOf(state, trunk.from.building)!;
+        if (!isLineEnd(state, to, 'track')) return no(`A ${LINES.track.label} goes from ${LINES.track.from} to ${LINES.track.to}`);
+        if (cargoBetween(state, start.hex, to).length === 0) return no(equals(start.hex, to) ? 'This is where its mites load' : `The ${buildingDef(start.kind).label} makes nothing that the ${buildingDef(kindAt(state, to)!).label} takes`);
+        if (!isLineFrom(leadTo(state, trunk, from), { hexes, under }, to) || !under.every((h) => has(hexes, h)) || !hexes.every((h) => (has(under, h) ? canDig : isFreeForTrack)(state)(h))) return no('There is no way for a track here');
+        const short = payable(state, priceOf('track', { hexes, under }, true));
+        return short ? no(short) : addJob(state, { type: 'track', from, to, hexes, under, isBranch: true });
+      }
       const isTurned = isBackward(state, asked.from, asked.to, type);
       const [first, last] = isTurned ? [asked.to, asked.from] : [asked.from, asked.to];
       const [from, to] = [outEnd(state, first), inEnd(state, last)];
@@ -742,8 +855,11 @@ export function order(state: State, asked: Order): Outcome {
     case 'recall':
     case 'equip':
     case 'feed': {
-      const { type, track: id, amount } = asked;
-      const track = trackOf(state, id);
+      const { type, amount } = asked;
+      const on = trackOf(state, asked.track);
+      // Mites live on the track where all branches begin, and go wherever something is needed.
+      const track = on && wholeTrack(state, on);
+      const id = track?.id ?? asked.track;
       if (!track || !Number.isSafeInteger(amount) || amount < 1) return no('There is no such track');
       if (allJobs(state).some((j) => j.type === 'lift' && j.track === id)) return no('This track is being taken up');
       const ordered = allJobs(state).reduce((sum, j) => (j.type === type && j.track === id && (j.type !== 'feed' || asked.type !== 'feed' || j.good === asked.good) ? sum + j.amount : sum), 0);
@@ -761,6 +877,8 @@ export function order(state: State, asked: Order): Outcome {
       const track = trackOf(state, asked.track);
       if (!track) return no('There is no such track');
       if (allJobs(state).some((j) => j.type === 'reroute' && j.line === track.id)) return no('Rocky still has work on this track');
+      if (teamAt(state, track).length > 1) return no('A track with branches cannot be turned');
+      if (isForking(state, track)) return no('Rocky still has work on this track');
       const source = buildingOf(state, track.from.building)!;
       if (cargoBetween(state, buildingOf(state, track.to.building)!.hex, source.hex).length === 0) return no('Mites would find nothing to carry that way');
       if (!isLine(endsOf(state, track.to.building, source.id)[0], [...track.hexes].reverse(), source.hex, track.under)) return no('It ends where goods only go in, or only come out');
@@ -768,10 +886,13 @@ export function order(state: State, asked: Order): Outcome {
       const stock = turned.loads.reduce((sum, m) => plus(sum, { [m.good!]: m.load }), source.stock);
       return yes(withTrack(withBuilding(state, { ...source, stock }), turned.track));
     }
-    case 'lift':
-      if (!trackOf(state, asked.track)) return no('There is no such track');
-      if (allJobs(state).some((j) => ('track' in j && j.track === asked.track) || (j.type === 'reroute' && j.line === asked.track))) return no('Rocky still has work on this track');
-      return addJob(state, { type: 'lift', track: asked.track });
+    case 'lift': {
+      const track = trackOf(state, asked.track);
+      if (!track) return no('There is no such track');
+      const isMoving = allJobs(state).some((j) => j.type === 'reroute' && teamAt(state, track).some((t) => t.id === j.line));
+      if (isMoving || isForking(state, track) || allJobs(state).some((j) => 'track' in j && j.track === track.id)) return no('Rocky still has work on this track');
+      return addJob(state, { type: 'lift', track: track.id });
+    }
     case 'drain':
       if (!aqueductOf(state, asked.aqueduct)) return no('There is no such line');
       if (allJobs(state).some((j) => j.type === 'reroute' && j.line === asked.aqueduct)) return no('Rocky still has work on it');
@@ -781,9 +902,11 @@ export function order(state: State, asked: Order): Outcome {
       const { line: id, hexes, under } = asked;
       const found = without(state, id);
       if (!found) return no('There is no such line');
-      const { ends, rest, line, kind } = found;
-      if (allJobs(state).some((j) => (j.type === 'reroute' && j.line === id) || (j.type === 'lift' && j.track === id) || (j.type === 'drain' && j.aqueduct === id))) return no('Rocky still has work on it');
-      if (!isLine(ends[0], hexes, ends[1], under) || !under.every((h) => has(hexes, h)) || !hexes.every((h) => (has(under, h) ? canDig : isFreeForTrack)(rest)(h))) return no(`There is no way for ${LINES[kind].a} here`);
+      const { ends, lead, rest, line, kind } = found;
+      const track = trackOf(state, id);
+      if (allJobs(state).some((j) => (j.type === 'reroute' && j.line === id) || (j.type === 'drain' && j.aqueduct === id)) || (track && (isBusy(state, teamAt(state, track)) || isForking(state, track)))) return no('Rocky still has work on it');
+      if (!keepsBranches(state, id, { hexes, under })) return no('Its branches have to keep their forks');
+      if (!isLineFrom(lead, { hexes, under }, ends[1]) || !under.every((h) => has(hexes, h)) || !hexes.every((h) => (has(under, h) ? canDig : isFreeForTrack)(rest)(h))) return no(`There is no way for ${LINES[kind].a} here`);
       if (hexes.length === line.hexes.length && newTiles(line, asked).length === 0) return no('It lies like this already');
       const { pays, back } = rerouteCost(state, id, asked);
       const problem = payable(state, pays);
@@ -824,11 +947,13 @@ function standAt(state: State, hex: Axial): Axial {
 
 /** Where a job is done. Undefined if what it needs is not there. */
 const siteOf = (state: State, job: Job): Axial | undefined =>
+  // A branch may reach its building without a tile of its own.
   job.type === 'deliver' ? nearest(state, (b) => b.kind === 'lab')?.hex
     : job.type === 'revive' ? state.shell!
-    : isLineJob(job) ? job.hexes[job.done]
+    : isLineJob(job) ? job.hexes[job.done] ?? job.from
     : job.type === 'reroute' ? (newTiles(without(state, job.line)!.line, job)[job.done] ?? job.hexes[0])
     : job.type === 'drain' ? aqueductOf(state, job.aqueduct)!.hexes[0]
+    : job.type === 'lift' && trackOf(state, job.track)!.trunk ? trackOf(state, job.track)!.trunk!.hex
     : 'track' in job ? buildingOf(state, trackOf(state, job.track)!.from.building)!.hex
     : 'hex' in job ? standAt(state, job.hex) : 'building' in job ? standAt(state, buildingOf(state, job.building)!.hex) : state.rocky.hex;
 
@@ -925,6 +1050,10 @@ function startWork(state: State, id: number): State {
   return withJobs({ ...state, nextId: state.nextId + 1 }, [job, ...state.jobs]);
 }
 
+/** A pack with some mites in it, and all that they wear and carry. */
+const withMites = (pack: Goods, mites: readonly TrackMite[]): Goods =>
+  mites.reduce((sum, m) => (m.good ? plus(sum, { [m.good]: m.load }) : sum), plus(pack, { worker: mites.length, pannier: mites.filter((m) => m.pannier).length }));
+
 /** One piece of the work is done. */
 function complete(state: State, job: Job): State {
   const { pack } = state.rocky;
@@ -940,8 +1069,8 @@ function complete(state: State, job: Job): State {
     }
     case 'craft': {
       const { needs, gives } = recipeDef(job.recipe)!;
-      const made = plus(plus(pack, needs, -1), gives);
-      return fitsPack(made) ? again(withPack(state, made), job.count) : fail(state, 'Rocky’s pack is full');
+      const made = withPack(state, plus(plus(pack, needs, -1), gives));
+      return craftable(made.rocky.pack, job.recipe) > 0 ? again(made, Infinity) : finish(made);
     }
     case 'build': {
       const { cost } = buildingDef(job.kind);
@@ -999,14 +1128,15 @@ function complete(state: State, job: Job): State {
     case 'conduit':
     case 'track': {
       if (job.done + 1 < job.hexes.length) return again(state, job.hexes.length);
-      const [from, to] = [buildingAt(state, job.from), buildingAt(state, job.to)];
+      const trunk = job.isBranch && trackAt(state, job.from);
+      const [from, to] = [trunk ? buildingOf(state, trunk.from.building) : buildingAt(state, job.from), buildingAt(state, job.to)];
       // The other Rocky may still have to build it.
       if (state.other?.jobs.some((j) => j.type === 'build' && (covers(j, job.from) || covers(j, job.to)))) return state;
       if (!from || !to) return fail(state, `A building is missing, so Rocky left its ${job.type} out`);
       const paid = withPack({ ...state, nextId: state.nextId + 1 }, plus(pack, needsOf(job), -1));
       if (job.type !== 'track') return finish({ ...paid, aqueducts: [...state.aqueducts, { ...(job.type === 'conduit' ? { kind: 'conduit' } : {}), id: state.nextId, hexes: job.hexes, under: job.under, from: from.id, to: to.id }] });
       const end = ({ id }: Building) => ({ building: id, waitMs: 0, served: 0 });
-      const track: Track = { id: state.nextId, hexes: job.hexes, under: job.under, from: end(from), to: end(to), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
+      const track: Track = { id: state.nextId, hexes: job.hexes, under: job.under, from: end(from), to: end(to), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false, ...(trunk ? { trunk: { track: trunk.id, hex: job.from } } : {}) };
       return finish({ ...paid, tracks: [...state.tracks, track] });
     }
     case 'assign': return finish(withPack(withTrack(state, putMites(trackOf(state, job.track)!, job.amount)), plus(pack, needsOf(job), -1)));
@@ -1015,25 +1145,27 @@ function complete(state: State, job: Job): State {
       return finish(withPack(withTrack(state, served(track, job.good, job.amount)), plus(pack, needsOf(job), -1)));
     }
     case 'equip': {
-      const track = trackOf(state, job.track)!;
-      const dressed = putPanniers(track, job.amount);
+      let left = job.amount;
       // Some of its mites may have been taken off in the meantime.
-      return finish(withPack(withTrack(state, dressed), plus(pack, { pannier: panniersOn(dressed) - panniersOn(track) }, -1)));
+      const dressed = teamAt(state, trackOf(state, job.track)!).map((track) => {
+        const more = putPanniers(track, left);
+        left -= panniersOn(more) - panniersOn(track);
+        return more;
+      });
+      return finish(withPack(dressed.reduce(withTrack, state), plus(pack, { pannier: job.amount - left }, -1)));
     }
     case 'recall': {
-      const track = trackOf(state, job.track)!;
-      // The emptiest first, and of the others those that began last.
-      const back = track.back.slice(0, Math.max(0, track.back.length - job.amount));
-      const out = track.out.slice(0, Math.max(0, mitesOn(track) - job.amount - back.length));
-      const filled = track.out.slice(out.length).reduce((sum, m) => (m.good ? plus(sum, { [m.good]: m.load }) : sum), plus(pack, { worker: job.amount, pannier: panniersOn(track) - panniersOn({ ...track, out, back }) }));
-      return fitsPack(filled) ? finish(withPack(withTrack(state, { ...track, out, back }), filled)) : fail(state, 'Rocky’s pack is full');
+      const { team, taken } = takeMites(teamAt(state, trackOf(state, job.track)!), job.amount);
+      const filled = withMites(pack, taken);
+      return fitsPack(filled) ? finish(withPack(team.reduce(withTrack, state), filled)) : fail(state, 'Rocky’s pack is full');
     }
     case 'lift': {
       const track = trackOf(state, job.track)!;
-      const back = plus(plus(pack, priceOf('track', track)), { worker: mitesOn(track), pannier: panniersOn(track), peat: track.food, paste: track.paste });
-      const filled = track.out.reduce((sum, m) => (m.good ? plus(sum, { [m.good]: m.load }) : sum), back);
+      const { tracks, gone, loads, mites, isLast } = liftTrack(state.tracks, track.id);
+      const back = withMites(plus(pack, priceOf('track', gone, !isLast)), mites);
+      const filled = isLast ? plus(back, { peat: track.food, paste: track.paste }) : loads.reduce((sum, m) => plus(sum, { [m.good!]: m.load }), back);
       if (!fitsPack(filled)) return fail(state, 'Rocky’s pack has no room for what comes back, so the track stays');
-      return finish(withPack({ ...state, tracks: state.tracks.filter((t) => t !== track) }, filled));
+      return finish(withPack({ ...state, tracks }, filled));
     }
     case 'reroute': {
       const { line } = without(state, job.line)!;
@@ -1042,11 +1174,14 @@ function complete(state: State, job: Job): State {
       const filled = plus(plus(pack, job.goods, -1), job.back);
       if (!fitsPack(filled)) return fail(state, 'Rocky’s pack has no room for what comes back, so the old way stays');
       const { hexes, under } = job;
-      const track = trackOf(state, line.id);
-      // Mites keep their share of the way.
-      const moved = (mites: readonly TrackMite[]) => mites.map((m) => ({ ...m, at: Math.floor((m.at * hexes.length) / line.hexes.length) }));
-      return finish(withPack(track ? withTrack(state, { ...track, hexes, under, out: moved(track.out), back: moved(track.back) })
-        : { ...state, aqueducts: state.aqueducts.map((a) => (a.id === line.id ? { ...a, hexes, under } : a)) }, filled));
+      const moved = state.tracks.map((t) => (t.id === line.id ? { ...t, hexes, under } : t));
+      // Mites keep their share of the way, also those that walk on along its branches.
+      const tracks = moved.map((t, i) => {
+        const [was, now] = [state.tracks[i]!, t].map((of, n) => fullWay(n === 0 ? state.tracks : moved, of)!.hexes.length) as [number, number];
+        const shift = (mites: readonly TrackMite[]) => (was === now ? mites : mites.map((m) => ({ ...m, at: Math.floor((m.at * now) / was) })));
+        return { ...t, out: shift(t.out), back: shift(t.back) };
+      });
+      return finish(withPack({ ...state, tracks, aqueducts: state.aqueducts.map((a) => (a.id === line.id ? { ...a, hexes, under } : a)) }, filled));
     }
     case 'drain': {
       const aqueduct = aqueductOf(state, job.aqueduct)!;
@@ -1071,6 +1206,10 @@ function runRocky(state: State, dt: number): State {
     const goods = upTo(job.goods, unpaid(state, job.discovery));
     if (goodsIn(goods).length === 0) return finish(state);
     if (goodsIn(lacks(goods, job.goods)).length > 0) return { ...state, jobs: [{ ...job, goods }, ...state.jobs.slice(1)] };
+  }
+  if (job.type === 'craft' && craftable(rocky.pack, job.recipe) === 0) {
+    const missing = goodsIn(lacks(rocky.pack, recipeDef(job.recipe)!.needs))[0];
+    return job.done > 0 ? finish(state) : fail(state, missing ? `There is not enough ${goodDef(missing[0]).label} in the pack, so Rocky left that out` : 'Rocky’s pack is full');
   }
   const site = siteOf(state, job);
   if (!site && state.other?.jobs.some((j) => j.type === 'build' && j.kind === 'lab')) return state;
@@ -1331,19 +1470,26 @@ export function badgeCount(state: State, id: BadgeId): { readonly now: number; r
 /** Mites walk, load, unload and eat. */
 function runTracks(before: State, dt: number): State {
   let state = before;
-  for (const { id } of before.tracks) {
-    let track = trackOf(state, id)!;
-    // Mites eat what lies ready at either end, but never what a machine needs to go on. Paste comes first.
-    const ends = [track.from, track.to].map((end) => end.building);
-    for (const [good, held] of [['paste', track.paste], ['peat', track.food + track.paste]] as const) {
-      const source = mitesOn(track) > 0 && held === 0 && ends.map((b) => buildingOf(state, b)!).find((b) => readyIn(b)[good]);
+  for (const root of before.tracks) {
+    if (root.trunk) continue;
+    let team = teamOf(before.tracks, root);
+    const whole = wholeTrack(before, root);
+    // Mites eat what lies ready at any end, but never what a machine needs to go on. Paste comes first.
+    const ends = [root.from, ...team.map((t) => t.to)].map((end) => end.building);
+    let { food, paste } = root;
+    for (const good of ['paste', 'peat'] as const) {
+      const held = good === 'paste' ? paste : food + paste;
+      const source = mitesOn(whole) > 0 && held === 0 && ends.map((b) => buildingOf(state, b)!).find((b) => readyIn(b)[good]);
       if (!source) continue;
       state = withBuilding(state, { ...source, stock: plus(source.stock, { [good]: 1 }, -1) });
-      track = good === 'paste' ? { ...track, paste: 1 } : { ...track, food: 1 };
+      if (good === 'paste') paste = 1;
+      else food = 1;
     }
-    const ran = runTrack(track, dt, {
-      unload(good, count) {
-        const to = buildingOf(state, track.to.building)!;
+    team = [{ ...root, food, paste }, ...team.slice(1)];
+    const goal = (i: number) => buildingOf(state, team[i]!.to.building)!;
+    const ran = runTeam(team, team.map((t) => fullWay(before.tracks, t)!.hexes.length * TILE), dt, {
+      unload(i, good, count) {
+        const to = goal(i);
         // A Lab takes a whole load even if it needs less, or the mite would wait for ever. The rest lies ready in it.
         if (roomIn(state, to, good) < (to.kind === 'lab' ? 1 : count)) return false;
         state = withBuilding(state, put(to, good, count));
@@ -1351,13 +1497,20 @@ function runTracks(before: State, dt: number): State {
         return true;
       },
       load(most) {
-        const from = buildingOf(state, track.from.building)!;
-        const cargo = cargoFor(state, from, buildingOf(state, track.to.building)!, track, most);
-        if (cargo) state = withBuilding(state, { ...from, stock: plus(from.stock, { [cargo.good]: cargo.count }, -1) });
-        return cargo;
+        const from = buildingOf(state, root.from.building)!;
+        // The ends that need something take turns.
+        const last = team.findIndex((t) => t.id === root.turn);
+        for (let n = 1; n <= team.length; n++) {
+          const by = (last + n) % team.length;
+          const cargo = cargoFor(state, from, goal(by), team[by]!, most);
+          if (!cargo) continue;
+          state = withBuilding(state, { ...from, stock: plus(from.stock, { [cargo.good]: cargo.count }, -1) });
+          return { good: cargo.good, count: cargo.count, by };
+        }
+        return null;
       },
     });
-    state = withTrack(state, ran);
+    state = ran.reduce(withTrack, state);
   }
   const count = atWork(state);
   if (state.buildings.some((b) => b.kind === 'kiln' && b.crew?.mites === buildingDef('kiln').places)) state = withBadge(state, 'crew');

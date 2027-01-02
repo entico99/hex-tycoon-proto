@@ -70,9 +70,9 @@ export const shownAt = (mite: { readonly at: number; readonly load?: number }, p
  * Where the mite in this place was one step earlier. `gone` of those in front of it were served since.
  * One that was served itself starts at the hopper, where it had waited.
  */
-export function shownBefore(before: readonly { readonly at: number; readonly load?: number }[], place: number, gone: number, end: number, gap: number): number {
+export function shownBefore(before: readonly { readonly at: number; readonly load?: number }[], place: number, gone: number, end: number, gap: number, ahead = 0): number {
   const mite = before[place + gone];
-  return mite ? shownAt(mite, place + gone, end, gap) : 0;
+  return mite ? shownAt(mite, place + gone + ahead, end, gap) : 0;
 }
 
 /** A track as far as drawing its mites goes. */
@@ -82,28 +82,29 @@ export interface Walked<M extends { readonly at: number }> {
   readonly back: readonly M[];
   readonly from: { readonly served: number };
   readonly to: { readonly served: number };
+  /** So many others wait at the start in front of its own (D92). */
+  readonly ahead?: number;
 }
 
 /**
  * Where each mite of a track is, `share` of a step after `old`: its place in world units, where it heads,
- * the frame of its legs, and the mite itself.
+ * the frame of its legs, and the mite itself. Leave `old` out after the player added or took some: nobody knows then which is which.
  */
 export function eachMite<M extends { readonly at: number }>(
   track: Walked<M>, old: Walked<M> | undefined, path: Path, share: number, frames: number,
   draw: (x: number, y: number, cos: number, sin: number, frame: number, mite: M) => void,
 ): void {
   const end = track.hexes.length * TILE;
-  // After the player added or took some, nobody knows which is which.
-  const last = old && old.out.length + old.back.length === track.out.length + track.back.length ? old : undefined;
   const perUnit = path.length / end;
   const gap = Math.min(QUEUE_GAP / perUnit, end);
   for (const [mites, was, gone, isBack] of [
-    [track.out, last?.out, last ? track.to.served - last.to.served : 0, false],
-    [track.back, last?.back, last ? track.from.served - last.from.served : 0, true],
+    [track.out, old?.out, old ? track.to.served - old.to.served : 0, false],
+    [track.back, old?.back, old ? track.from.served - old.from.served : 0, true],
   ] as const) {
+    const [ahead, wasAhead] = isBack ? [track.ahead ?? 0, old?.ahead ?? 0] : [0, 0];
     for (let i = 0; i < mites.length; i++) {
-      const shown = shownAt(mites[i]!, i, end, gap);
-      const from = was ? shownBefore(was, i, gone, end, gap) : shown;
+      const shown = shownAt(mites[i]!, i + ahead, end, gap);
+      const from = was ? shownBefore(was, i, gone, end, gap, wasAhead) : shown;
       const way = (from + (shown - from) * share) * perUnit;
       const place = path.at(isBack ? path.length - way : way);
       const angle = isBack ? place.angle + Math.PI : place.angle;
@@ -315,7 +316,8 @@ export function createMiteMap(root: HTMLElement, art: MiteArt, ends: (track: Mit
     for (const track of scene.tracks) {
       const { path, box } = drawnOf(track);
       if (miteCount(track) === 0 || !sees(box, { scale, left, top })) continue;
-      eachMite(track, before.get(track.id), path, share, art.empty.frames, (worldX, worldY, cos, sin, frame, mite) => {
+      const old = before.get(track.id);
+      eachMite(track, old && miteCount(old) === miteCount(track) ? old : undefined, path, share, art.empty.frames, (worldX, worldY, cos, sin, frame, mite) => {
         const [x, y] = [left + worldX * scale, top + worldY * scale];
         if (x < -reach || y < -reach || x > canvas.width + reach || y > canvas.height + reach) return;
         places.set([x, y, cos, sin, frame, mite.load > 0 ? 1 : 0], count++ * MITE_FIELDS);

@@ -179,6 +179,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
   const moving = make();
   const places: number[] = [];
   let before: ReadonlyMap<number, wasteland.Track> = new Map();
+  /** The state one step earlier, for what tracks share with their branches. */
+  let beforeAll: wasteland.State | undefined;
   let steppedAt = 0;
   let hadMites = false;
   /** How far the crew of each machine has walked round in it. */
@@ -273,7 +275,10 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     laid.set(way.hexes, drawn);
     return drawn;
   };
-  const laidOf = (state: wasteland.State, track: wasteland.Track): Laid => lay(track, wasteland.endsOf(state, track.from.building, track.to.building));
+  /** A branch is laid out from the start of the track that it leaves, because its mites walk all of that way (D92). */
+  const laidOf = (state: wasteland.State, track: wasteland.Track): Laid => lay(wasteland.fullWay(state.tracks, track)!, wasteland.endsOf(state, track.from.building, track.to.building));
+  /** Where the own part of a track begins: for a branch on the tile where it forks. */
+  const ownFrom = (state: wasteland.State, track: wasteland.Track): number => (track.trunk ? wasteland.fullWay(state.tracks, track)!.hexes.length - track.hexes.length - 1 : 0);
   const troughOf = (state: wasteland.State, aqueduct: wasteland.Aqueduct): Laid => lay(aqueduct, wasteland.endsOf(state, aqueduct.from, aqueduct.to));
 
   const strokeAlong = (ctx: CanvasRenderingContext2D, { path }: Drawn, from: number, to: number, strokes: readonly (readonly [number, string])[]) => {
@@ -374,9 +379,10 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.stroke();
   };
   /** Chevrons along the way that full mites walk. */
-  const drawWay = (ctx: CanvasRenderingContext2D, { above }: Laid, color: string) => {
+  const drawWay = (ctx: CanvasRenderingContext2D, { above }: Laid, color: string, first = 0) => {
     ctx.beginPath();
-    for (const { drawn: { path } } of above) for (let at = HEX_SIZE * 0.5; at < path.length; at += HEX_SIZE) {
+    for (const { from, to, drawn: { path } } of above) for (let at = HEX_SIZE * 0.5; at < path.length; at += HEX_SIZE) {
+      if (from + (at / path.length) * (to - from) < first) continue;
       const { x, y, angle } = path.at(at);
       const [cos, sin] = [Math.cos(angle) * 5, Math.sin(angle) * 5];
       ctx.moveTo(x - cos + sin, y - sin - cos);
@@ -389,18 +395,38 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
   };
 
   /** How many mites stand in a queue in each underpass, and where they went in. */
-  const jamsOf = (state: wasteland.State): readonly (Point & { readonly count: number })[] => state.tracks.flatMap((track) => {
-    if (track.under.length === 0) return [];
+  const jamsOf = (state: wasteland.State): readonly (Point & { readonly count: number })[] => {
+    // Branches share the underpasses that lead to them.
+    const all = new Map<string, Point & { readonly count: number }>();
+    for (const jam of state.tracks.flatMap((track) => jamsOn(state, track))) {
+      const key = `${Math.round(jam.x)},${Math.round(jam.y)}`;
+      all.set(key, { ...jam, count: jam.count + (all.get(key)?.count ?? 0) });
+    }
+    return [...all.values()];
+  };
+  const jamsOn = (state: wasteland.State, track: wasteland.Track): readonly (Point & { readonly count: number })[] => {
+    const way = wasteland.fullWay(state.tracks, track)!;
+    if (way.under.length === 0) return [];
+    const ahead = aheadOf(state, track);
     const { whole, tunnels } = laidOf(state, track);
-    const end = track.hexes.length * TILE;
+    const end = way.hexes.length * TILE;
     const gap = Math.min((QUEUE_GAP * end) / whole.path.length, end);
-    const waiting = (mites: readonly wasteland.TrackMite[], from: number, to: number) => mites.filter((m, i) => {
-      const at = Math.max(0, end - i * gap);
+    const waiting = (mites: readonly wasteland.TrackMite[], from: number, to: number, before = 0) => mites.filter((m, i) => {
+      const at = Math.max(0, end - (i + before) * gap);
       return m.at >= at && at >= from * TILE && at < to * TILE;
     }).length;
-    const all = track.hexes.length;
-    return tunnels.flatMap(({ from, to, mouths }) => [{ ...mouths[0], count: waiting(track.out, from, to) }, { ...mouths[1], count: waiting(track.back, all - to, all - from) }]).filter((jam) => jam.count > 0);
-  });
+    const all = way.hexes.length;
+    return tunnels.flatMap(({ from, to, mouths }) => [{ ...mouths[0], count: waiting(track.out, from, to) }, { ...mouths[1], count: waiting(track.back, all - to, all - from, ahead) }]).filter((jam) => jam.count > 0);
+  };
+  /** Mites that wait at the start in front of those of this track: those of the tracks that come before it. */
+  const aheadOf = (state: wasteland.State, track: wasteland.Track): number => {
+    if (!track.trunk) return 0;
+    const team = wasteland.teamAt(state, track);
+    return team.slice(0, team.findIndex((t) => t.id === track.id)).reduce((sum, t) => {
+      const end = wasteland.fullWay(state.tracks, t)!.hexes.length * TILE;
+      return sum + t.back.filter((m) => m.at >= end).length;
+    }, 0);
+  };
 
   /** The hoppers in the walls at both ends of a track. They stand on the tiles of the buildings. */
   const drawDocks = (ctx: CanvasRenderingContext2D, { whole: { path } }: Laid) => {
@@ -549,8 +575,9 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     ctx.globalAlpha = 1;
     for (const aqueduct of state.aqueducts) drawLine(ctx, aqueduct.kind ?? 'aqueduct', troughOf(state, aqueduct));
     for (const track of state.tracks) {
-      drawLine(ctx, 'track', laidOf(state, track));
-      drawWay(ctx, laidOf(state, track), COLORS.arrow);
+      const first = ownFrom(state, track);
+      drawLine(ctx, 'track', laidOf(state, track), first);
+      drawWay(ctx, laidOf(state, track), COLORS.arrow, first);
     }
     for (const building of state.buildings) {
       const { kind, stock, crew } = building;
@@ -662,6 +689,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       const share = i === 0 ? progressOf(state) : i === state.jobs.length ? progressOf(wasteland.switched(state)) : null;
       if (job.type === 'track' || job.type === 'aqueduct' || job.type === 'conduit') {
         // Laid tiles are whole, the others still to come.
+        // A branch may reach its building without a tile of its own.
+        if (job.hexes.length === 0) return;
         const drawn = lay(job, [job.from, job.to]);
         drawLine(ctx, job.type, drawn, 0, job.done);
         drawTunnels(ctx, drawn, COLORS.below);
@@ -675,7 +704,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         const track = state.tracks.find((t) => t.id === job.line);
         const aqueduct = state.aqueducts.find((a) => a.id === job.line);
         const line = track ? 'track' : aqueduct!.kind ?? 'aqueduct';
-        const drawn = lay(job, track ? wasteland.endsOf(state, track.from.building, track.to.building) : wasteland.endsOf(state, aqueduct!.from, aqueduct!.to));
+        const drawn = lay(job, wasteland.endsOfLine(state, job.line));
         ctx.globalAlpha = 0.45;
         drawLine(ctx, line, drawn);
         ctx.globalAlpha = 1;
@@ -698,7 +727,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     if (marks.chosen) {
       const on = wasteland.trackAt(state, marks.chosen);
       const building = wasteland.buildingAt(state, marks.chosen);
-      for (const track of on ? [on] : building ? wasteland.tracksOf(state, building.id) : []) {
+      for (const track of on ? wasteland.teamAt(state, on) : building ? wasteland.tracksOf(state, building.id) : []) {
         drawWay(ctx, laidOf(state, track), 'rgb(255 255 255 / 0.7)');
         drawTunnels(ctx, laidOf(state, track), COLORS.chosen);
       }
@@ -784,13 +813,17 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     for (const track of state.tracks) {
       if (wasteland.mitesOn(track) === 0) continue;
       // A track that was just turned has nothing to walk on from.
-      const old = before.get(track.id);
+      const was = before.get(track.id);
+      const way = wasteland.fullWay(state.tracks, track)!;
+      // Mites change between a track and its branches, so all of them are counted together.
+      const old = was && beforeAll && wasteland.mitesOn(wasteland.wholeTrack(beforeAll, was)) === wasteland.mitesOn(wasteland.wholeTrack(state, track))
+        && wasteland.fullWay(beforeAll.tracks, was)?.hexes === way.hexes ? { ...was, hexes: way.hexes, ahead: aheadOf(beforeAll, was) } : undefined;
       const isBelow = (x: number, y: number) => {
         const hex = worldToHex({ x, y });
-        return track.under.some((h) => equals(h, hex));
+        return way.under.some((h) => equals(h, hex));
       };
-      eachMite(track, old?.hexes === track.hexes ? old : undefined, laidOf(state, track).whole.path, share, art.mite.frames, (x, y, cos, sin, step, mite) => {
-        if (track.under.length > 0 && (isBelow(x + cos * HIDE, y + sin * HIDE) || isBelow(x - cos * HIDE, y - sin * HIDE))) return;
+      eachMite({ ...track, hexes: way.hexes, ahead: aheadOf(state, track) }, old, laidOf(state, track).whole.path, share, art.mite.frames, (x, y, cos, sin, step, mite) => {
+        if (way.under.length > 0 && (isBelow(x + cos * HIDE, y + sin * HIDE) || isBelow(x - cos * HIDE, y - sin * HIDE))) return;
         places.push(left + x * scale, top + y * scale, cos, sin, step, rows.get(mite.good)!);
       });
     }
@@ -851,6 +884,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       state = next;
       if (old && old.tick !== next.tick) {
         before = new Map(old.tracks.map((t) => [t.id, t]));
+        beforeAll = old;
         steppedAt = performance.now();
       }
       if (old?.rocky !== next.rocky || old.jobs !== next.jobs || old.other !== next.other || old.buildings.length !== next.buildings.length) isMovingStale = true;

@@ -61,7 +61,7 @@ describe('panels', () => {
   test('what is refused says why', () => {
     expect(buildPanel(start, view)).toContain('title="Needs 10 Basalt Block more"');
     expect(buildPanel(start, view)).toContain('title="Needs the discovery Kiln Firing"');
-    expect(rockyPanel(start, view)).toContain('title="Needs 5 Basalt more"');
+    expect(rockyPanel(start, view)).toContain('title="Needs 1 Basalt in the pack"');
     expect(tilePanel({ ...start, buildings: [kiln] }, { ...view, chosen: kiln.hex })).toContain('Stopped: it needs Clay and Peat');
   });
 
@@ -106,7 +106,7 @@ describe('panels', () => {
 
   test('jobs are named', () => {
     const state = { ...start, buildings: [kiln] };
-    expect(jobText(state, { id: 9, done: 3, type: 'craft', recipe: 'cord', count: 5 })).toBe('Make Fiber Cord, 3 of 5');
+    expect(jobText(state, { id: 9, done: 3, type: 'craft', recipe: 'cord' })).toBe('Make Fiber Cord, 3 made');
     expect(jobText(state, { id: 9, done: 0, type: 'fill', building: 1, goods: { clay: 2, peat: 1 } })).toBe('Bring 2 Clay and 1 Peat to the Kiln');
   });
 });

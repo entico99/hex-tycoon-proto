@@ -83,7 +83,7 @@ const map = createWasteMap(part('field'), WASTE_ART, {
     const { placing, points } = view;
     if (!placing || !isLine(placing)) return false;
     // A new line is dragged out of a building, and one that was begun goes on at its last point.
-    if (points.length === 0 ? !w.isLineEnd(state, hex, placing) : !isSame(points.at(-1)!, hex)) return false;
+    if (points.length === 0 ? !w.isLineStart(state, hex, placing) : !isSame(points.at(-1)!, hex)) return false;
     dragged = points.length === 0 ? [hex] : points;
     return true;
   },
@@ -217,8 +217,9 @@ function placeLine(line: w.LineKind, hex: Axial) {
   const { points } = view;
   const isEnd = w.isLineEnd(state, hex, line);
   if (points.length === 0) {
-    if (isEnd) view = { ...view, points: [hex] };
-    else say(line === 'track' ? 'A track begins at a building. Click the one where mites load' : `A ${w.LINES[line].label} begins at ${w.LINES[line].from}`);
+    if (w.isLineStart(state, hex, line)) view = { ...view, points: [hex] };
+    else if (line === 'track' && w.trackAt(state, hex)) say(w.forkProblem(state, hex)!);
+    else say(line === 'track' ? 'A track begins at a building, or at a tile of another track' : `A ${w.LINES[line].label} begins at ${w.LINES[line].from}`);
     return refresh();
   }
   if (points.length > 1 && equals(points.at(-1)!, hex)) return;
@@ -367,7 +368,7 @@ function routeMark({ line, ways, bent }: NonNullable<View['route']>) {
   const track = state.tracks.find((t) => t.id === line);
   const aqueduct = state.aqueducts.find((a) => a.id === line);
   if (!track && !aqueduct) return null;
-  const [from, to] = track ? w.endsOf(state, track.from.building, track.to.building) : w.endsOf(state, aqueduct!.from, aqueduct!.to);
+  const [from, to] = w.endsOfLine(state, line);
   return { line: track ? 'track' as const : aqueduct!.kind ?? 'aqueduct' as const, pins: [], from, to, ...way, isGood: (ways.length === 1 && !bent) || w.order(state, { type: 'reroute', line, ...way }).ok };
 }
 

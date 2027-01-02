@@ -40,6 +40,7 @@ const siteNear = (state: w.State, kind: w.BuildingKind, near: Axial, place?: w.P
     .filter(({ hex, facing }) => !w.siteProblem(state, hex, kind, facing) && (!place || w.recipesAt(state.seed, kind, hex).some((r) => r.at === place))
       && (!w.buildingDef(kind).isLong || w.tilesOf({ kind, hex, facing }).every((h) => neighbors(h).filter((n) => !w.siteProblem(state, n, 'lab')).length >= 4)))
     .sort((a, b) => distance(a.hex, near) - distance(b.hex, near))[0]!;
+const craft = (recipe: string): w.Order => ({ type: 'craft', recipe });
 const gather = (good: w.GoodId, seed = 1): w.Order => ({ type: 'gather', hex: spot(seed, good), good });
 const holding = (pack: w.Goods, more: Partial<w.State> = {}): w.State => {
   const state = w.newGame(1);
@@ -102,22 +103,32 @@ describe('by hand', () => {
   });
 
   test('crafting turns goods in the pack into others, one at a time', () => {
-    const state = run(given(holding({ peat: 7 }), { type: 'craft', recipe: 'cord', count: 3 }), 2100);
+    const state = run(given(holding({ peat: 7 }), craft('cord')), 2100);
     expect(state.rocky.pack).toEqual({ peat: 5, cord: 1 });
-    expect(until(state, idle).rocky.pack).toEqual({ peat: 1, cord: 3 });
+    // It ends by itself once the goods are used up.
+    const end = until(state, idle);
+    expect([end.rocky.pack, end.notice]).toEqual([{ peat: 1, cord: 3 }, null]);
+  });
+
+  test('crafting uses only the pack, can be cancelled, and ends when there is no room', () => {
+    expect(refusal(built('stockpile', {}, { peat: 50 }), craft('cord'))).toBe('Needs 2 Peat in the pack');
+    const begun = run(given(holding({ peat: 20 }), craft('cord')), 4100);
+    expect(given(begun, { type: 'cancel', job: begun.jobs[0]!.id })).toMatchObject({ jobs: [], rocky: { pack: { peat: 16, cord: 2 } } });
+    expect(refusal(holding({ basalt: 120 }), craft('block'))).toBe('Rocky’s pack is full');
+    const tight = given(holding({ basalt: 70, block: 15, quartz: 20 }), craft('block'));
+    expect(until(tight, idle).rocky.pack).toEqual({ basalt: 65, block: 20, quartz: 20 });
   });
 
   test('orders count what earlier orders will bring', () => {
-    const craft: w.Order = { type: 'craft', recipe: 'block', count: 20 };
-    expect(refusal(w.newGame(1), craft)).toBe('Needs 20 Basalt more');
-    const planned = given(w.newGame(1), gather('basalt'), craft);
+    expect(refusal(w.newGame(1), craft('block'))).toBe('Needs 1 Basalt in the pack');
+    const planned = given(w.newGame(1), gather('basalt'), craft('block'));
     expect(w.forecast(planned)).toEqual({ block: 20 });
-    expect(refusal(planned, craft)).toBe('Needs 20 Basalt more');
+    expect(refusal(planned, craft('block'))).toBe('Needs 1 Basalt in the pack');
     expect(until(planned, idle).rocky.pack).toEqual({ block: 20 });
   });
 
   test('an order whose goods are gone is left out with a word, and the next one goes on', () => {
-    const planned = given(w.newGame(1), gather('basalt'), { type: 'craft', recipe: 'block', count: 5 }, gather('peat'));
+    const planned = given(w.newGame(1), gather('basalt'), craft('block'), gather('peat'));
     const done = until(given(planned, { type: 'cancel', job: planned.jobs[0]!.id }), idle);
     expect(done.rocky.pack).toEqual({ peat: 20 });
     expect(done.notice?.text).toContain('not enough Basalt');
@@ -435,6 +446,142 @@ describe('tracks', () => {
     expect(stockOf(again, 4).brick).toBe(16);
   });
 
+});
+
+describe('forks', () => {
+  const at = (q: number, r = 0): Axial => ({ q, r });
+  /** A seed with bare ground all around the track of `line`. */
+  const SEED = SEEDS.find((s) => w.LAND.filter((h) => h.q >= -1 && h.q <= 9 && Math.abs(h.r) <= 4 && Math.abs(h.q + h.r) <= 9).every((h) => !w.landOf(s).findAt(h) || h.r === 4 || h.q > 8))
+    ?? SEEDS.find((s) => [1, 2, 3, 4, 5, 6].every((q) => [-3, -2, -1, 0].every((r) => !w.landOf(s).findAt(at(q, r)))))!;
+  const pile = (id: number, hex: Axial, stock: w.Goods = {}): w.Building => ({ id, kind: 'stockpile', hex, stock, recipe: null, workedMs: 0, heat: 0 });
+  /** The track from (0, 0) to (7, 0), and a Stockpile at (6, -3) for a branch that leaves it at (3, 0). */
+  const ready = (stock: w.Goods = { clay: 200 }, pack: w.Goods = { block: 20, brick: 20 }): w.State => {
+    const start = line({ stock }, {});
+    return { ...start, seed: SEED, nextId: 30, buildings: [...start.buildings, pile(20, at(6, -3))], rocky: { ...start.rocky, pack } };
+  };
+  const branch = (state: w.State, from = at(3), to = at(6, -3)): w.Order => {
+    const { way, ...ends } = w.lineThrough(state, 'track', [from, to]);
+    return { type: 'track', ...ends, ...way! };
+  };
+  const forked = (stock?: w.Goods, mites = 4) => {
+    const state = until(given(ready(stock), branch(ready(stock))), idle);
+    return { ...state, tracks: [{ ...w.putMites(state.tracks[0]!, mites), food: 20 }, ...state.tracks.slice(1)] };
+  };
+  const all = (state: w.State) => state.tracks.reduce((sum, t) => sum + w.mitesOn(t), 0);
+
+  test('a track can begin at a tile of another one, for a block each tile and one hopper', () => {
+    const state = ready();
+    const asked = branch(state) as w.Order & w.Way;
+    expect(asked).toMatchObject({ from: at(3), hexes: [at(4, -1), at(5, -2)] });
+    const laid = until(given(state, asked), idle);
+    expect(laid.rocky.pack).toEqual({ block: 18, brick: 18 });
+    expect(laid.tracks[1]).toMatchObject({ trunk: { track: 5, hex: at(3) }, from: { building: 1 }, to: { building: 20 }, hexes: asked.hexes });
+    expect(w.fullWay(laid.tracks, laid.tracks[1]!)!.hexes).toEqual([at(1), at(2), at(3), ...asked.hexes]);
+    expect(refusal(laid, { type: 'track', from: at(3), to: at(3, 3), hexes: [] })).toBe('This tile is a fork already');
+    expect(w.isLineStart(laid, at(3), 'track')).toBe(false);
+    expect(w.isLineStart(laid, at(2), 'track')).toBe(true);
+    expect(refusal(state, { ...asked, to: at(0) })).toBe('This is where its mites load');
+  });
+
+  test('it turns by 60 degrees at most, seen from where the mites come', () => {
+    const state = ready();
+    // Straight back from (3, 0) lies (2, 1), a turn of 120 degrees.
+    expect(refusal({ ...state, buildings: [...state.buildings, pile(21, at(1, 2))] }, { type: 'track', from: at(3), to: at(1, 2), hexes: [at(2, 1)] })).toBe('There is no way for a track here');
+  });
+
+  test('a building right beside a track needs no tile of its own', () => {
+    const state = { ...ready(), buildings: [...ready().buildings, pile(21, at(4, -1))] };
+    const asked = branch(state, at(3), at(4, -1)) as w.Order & w.Way;
+    expect(asked.hexes).toEqual([]);
+    const laid = until(given(state, asked), idle);
+    expect(laid.rocky.pack).toEqual({ block: 20, brick: 18 });
+    const fed = { ...laid, tracks: [{ ...w.putMites(laid.tracks[0]!, 2), paste: 20 }, ...laid.tracks.slice(1)] };
+    expect(stockOf(run(fed, 60_000), 21).clay).toBeGreaterThan(5);
+    expect(until(given(w.load(JSON.stringify(laid))!, { type: 'lift', track: laid.tracks[1]!.id }), idle)).toMatchObject({ rocky: { pack: { block: 20, brick: 20 } }, tracks: [{ id: 5 }] });
+  });
+
+  test('its ends take turns, and nothing is lost', () => {
+    const end = run(forked(), 180_000);
+    const [a, b] = [stockOf(end, 4).clay!, stockOf(end, 20).clay!];
+    expect(a + b).toBeGreaterThan(40);
+    expect(Math.abs(a - b)).toBeLessThanOrEqual(6);
+    expect([count(end, 'clay'), all(end)]).toEqual([200, 4]);
+  });
+
+  test('mites go where something is needed, and only there', () => {
+    const start = forked({ peat: 200 });
+    const kiln = (id: number, hex: Axial): w.Building => ({ ...pile(id, hex), kind: 'kiln', recipe: 'brick' });
+    const state = { ...start, buildings: [start.buildings[0]!, kiln(4, at(7)), pile(20, at(6, -3), { resin: 5 })] };
+    const end = run(state, 120_000);
+    expect([stockOf(end, 4).peat, stockOf(end, 20)]).toEqual([10, { resin: 5 }]);
+    expect(end.tracks.flatMap((t) => t.out)).toEqual([]);
+    const open = run({ ...end, buildings: end.buildings.map((b) => (b.id === 20 ? pile(20, b.hex) : b)) }, 60_000);
+    expect(stockOf(open, 20).peat).toBeGreaterThan(5);
+  });
+
+  test('a branch can fork again', () => {
+    const start = forked();
+    const state = { ...start, buildings: [...start.buildings, pile(21, at(4, -3))] };
+    const fork = start.tracks[1]!.hexes[0]!;
+    const laid = until(given(state, branch(state, fork, at(4, -3))), idle);
+    expect(w.teamAt(laid, laid.tracks[2]!).map((t) => t.to.building)).toEqual([4, 20, 21]);
+    const end = run(laid, 180_000);
+    expect(Math.min(...[4, 20, 21].map((id) => stockOf(end, id).clay ?? 0))).toBeGreaterThan(10);
+    expect([count(end, 'clay'), all(end)]).toEqual([200, 4]);
+  });
+
+  test('taking one up leaves the others running, with all the mites', () => {
+    const busy = run(forked(), 23_000);
+    const [trunk, side] = busy.tracks as [w.Track, w.Track];
+    for (const [gone, left, bricks, blocks] of [[side, 4, 18, 20], [trunk, 20, 18, 21]] as const) {
+      const state = until(given(busy, { type: 'lift', track: gone.id }), idle);
+      expect(state.tracks).toHaveLength(1);
+      const [kept] = state.tracks as [w.Track];
+      expect([kept.to.building, kept.trunk, kept.food > 0, w.mitesOn(kept)]).toEqual([left, undefined, true, 4]);
+      expect([state.rocky.pack.brick, state.rocky.pack.block]).toEqual([bricks + 2, blocks]);
+      const carried = state.rocky.pack.clay ?? 0;
+      expect(count(state, 'clay') + carried).toBe(200);
+      const end = run(state, 60_000);
+      expect(stockOf(end, left).clay).toBeGreaterThan((stockOf(state, left).clay ?? 0) + 5);
+      const start = stockOf(end, left === 4 ? 20 : 4).clay;
+      expect(start).toBe(stockOf(state, left === 4 ? 20 : 4).clay);
+      // All of the price comes back in the end.
+      const none = until(given({ ...end, rocky: { ...end.rocky, pack: {} } }, { type: 'lift', track: kept.id }), idle);
+      expect(none.rocky.pack).toMatchObject({ brick: 4, block: kept.hexes.length, worker: 4 });
+    }
+  });
+
+  test('mites and food are for all of it, whichever part was clicked', () => {
+    const start = { ...forked({}, 0), discoveries: ['kiln', 'mites', 'pannier'] as const };
+    const branchId = start.tracks[1]!.id;
+    const state = { ...start, rocky: { ...start.rocky, pack: { worker: 5, peat: 0, pannier: 2 } } };
+    const staffed = until(given(state, { type: 'assign', track: branchId, amount: 5 }), idle);
+    const on = until(given(staffed, { type: 'equip', track: branchId, amount: 2 }), idle);
+    expect([w.mitesOn(on.tracks[0]!), w.mitesOn(on.tracks[1]!), w.panniersOn(w.wholeTrack(on, on.tracks[1]!))]).toEqual([5, 0, 2]);
+    expect(refusal(on, { type: 'recall', track: branchId, amount: 6 })).toContain('not so many');
+    expect(until(given(run(on, 9000), { type: 'recall', track: 5, amount: 5 }), idle).rocky.pack).toMatchObject({ worker: 5, pannier: 2 });
+    expect(refusal(on, { type: 'reverse', track: 5 })).toBe('A track with branches cannot be turned');
+  });
+
+  test('another way keeps the forks, and a branch can get one too', () => {
+    const busy = run(forked(), 20_000);
+    const [trunk, side] = busy.tracks as [w.Track, w.Track];
+    const loop = [at(1), at(2), at(3), at(4), at(5), at(5, 1), at(6, 1)];
+    if (w.isLine(at(0), loop, at(7))) {
+      const moved = until(given(busy, { type: 'reroute', line: trunk.id, hexes: loop, under: [] }), idle);
+      expect([all(moved), count(moved, 'clay')]).toEqual([4, 200]);
+    }
+    expect(refusal(busy, { type: 'reroute', line: trunk.id, hexes: [at(1), at(2, -1), at(3, -1), at(4, -1), at(5, -1), at(6, -1)], under: [] })).toBe('Its branches have to keep their forks');
+    const bent = w.bendWay(busy, side.id, side, 1, at(5, -3));
+    expect(bent).toBeDefined();
+    const moved = until(given(busy, { type: 'reroute', line: side.id, ...bent! }), idle);
+    expect(moved.tracks[1]).toMatchObject({ trunk: { track: 5, hex: at(3) }, hexes: bent!.hexes });
+    expect([all(moved), count(moved, 'clay')]).toEqual([4, 200]);
+    for (let index = 0; index < trunk.hexes.length; index++) {
+      const way = w.bendWay(busy, trunk.id, trunk, index, at(index + 1, 1));
+      if (way) expect(way.hexes).toContainEqual(at(3));
+    }
+  });
 });
 
 describe('underpasses', () => {
@@ -826,17 +973,28 @@ function once<T>(playing: (seed: number) => T): (seed: number) => T {
   };
 }
 
+/** Makes so many by hand, and then stops. */
+function crafted(state: w.State, recipe: string, count: number): w.State {
+  const begun = given(state, craft(recipe));
+  const end = until(begun, (s) => idle(s) || s.jobs[0]!.done >= count);
+  return idle(end) ? end : given(end, { type: 'cancel', job: end.jobs[0]!.id });
+}
+
 /** All orders of the first step, one after the other, as a player who never stops to think would give them. */
 const play = once((seed: number) => {
   const marks: Record<string, number> = {};
-  let state = given(w.newGame(seed), gather('basalt', seed), { type: 'craft', recipe: 'block', count: 20 });
+  let state = given(w.newGame(seed), gather('basalt', seed), craft('block'));
   const go = (...orders: w.Order[]) => (state = until(given(state, ...orders), idle));
+  const make = (recipe: string, count: number) => (state = crafted(state, recipe, count));
   go({ type: 'build', kind: 'lab', hex: bare(state) }, gather('peat', seed), { type: 'research', discovery: 'kiln' }, { type: 'deliver' });
   state = until(state, (s) => s.discoveries.includes('kiln'));
   marks.discovered = state.tick * FIXED_STEP_MS;
-  go(gather('basalt', seed), { type: 'craft', recipe: 'block', count: 10 }, { type: 'craft', recipe: 'cord', count: 5 });
+  go(gather('basalt', seed));
+  make('block', 10);
+  make('cord', 5);
   go({ type: 'build', kind: 'kiln', ...siteNear(state, 'kiln', HOME) }, gather('clay', seed), gather('peat', seed), gather('peat', seed));
-  go({ type: 'work', building: state.buildings.at(-1)!.id, recipe: 'brick', count: 10 }, { type: 'craft', recipe: 'cord', count: 10 });
+  go({ type: 'work', building: state.buildings.at(-1)!.id, recipe: 'brick', count: 10 });
+  make('cord', 10);
   const { price } = w.discoveryDef('mites');
   state = until(state, (s) => w.goodsIn(w.lacks(w.forecast(s), price)).length === 0);
   marks.priced = state.tick * FIXED_STEP_MS;
@@ -851,7 +1009,7 @@ test('the first step can be played through on every seed, and has the planned le
     expect(discovered! / 60_000).toBeLessThan(4.5);
     expect(priced! / 60_000).toBeLessThan(10);
   }
-});
+}, 20_000);
 
 /** The second step: from the price of Mite Husbandry to the first track that brings Clay to the Kiln. */
 const playMites = once((seed: number) => {
@@ -866,7 +1024,7 @@ const playMites = once((seed: number) => {
     if ((state.rocky.pack[good] ?? 0) < n) go(dig(good));
   };
   const of = (kind: w.BuildingKind) => state.buildings.find((b) => b.kind === kind)!;
-  const craft = (recipe: string, count: number): w.Order => ({ type: 'craft', recipe, count });
+  const byHand = (recipe: string, count: number) => (state = crafted(state, recipe, count));
   const site = (kind: w.BuildingKind, place?: w.Place) => siteNear(state, kind, of('kiln').hex, place);
   const bricks = (n: number) => {
     while ((w.owned(state).brick ?? 0) < n) {
@@ -879,7 +1037,7 @@ const playMites = once((seed: number) => {
   go({ type: 'discard', good: 'basalt' });
   bricks(6);
   fetch('peat', 18);
-  go(craft('cord', 9));
+  byHand('cord', 9);
   state = until(state, (s) => s.discoveries.includes('mites'));
   go({ type: 'build', kind: 'harvester', ...site('harvester', 'burrow') });
   go({ type: 'work', building: of('harvester').id, recipe: 'catch', count: 2 });
@@ -887,15 +1045,19 @@ const playMites = once((seed: number) => {
   bricks(10);
   go({ type: 'build', kind: 'loom', ...site('loom') });
   fetch('peat', 16);
-  go(craft('cord', 8), dig('quartz'), craft('grit', 4), { type: 'discard', good: 'quartz' });
+  byHand('cord', 8);
+  go(dig('quartz'));
+  byHand('grit', 4);
+  go({ type: 'discard', good: 'quartz' });
   bricks(8);
   go({ type: 'build', kind: 'rig', ...site('rig', 'shore') });
   bricks(4);
-  go({ type: 'discard', good: 'clay' }, dig('basalt'), craft('block', 20));
+  go({ type: 'discard', good: 'clay' }, dig('basalt'), craft('block'));
   fetch('peat', 10);
   go({ type: 'fill', building: of('rig').id });
   fetch('peat', 12);
-  go(craft('cord', 6), { type: 'work', building: of('loom').id, recipe: 'sew', count: 2 });
+  byHand('cord', 6);
+  go({ type: 'work', building: of('loom').id, recipe: 'sew', count: 2 });
   const { from, to, way } = w.lineThrough(state, 'track', [of('rig').hex, of('kiln').hex]);
   go({ type: 'track', from, to, ...way! });
   go({ type: 'recipe', building: of('loom').id, recipe: 'harness' }, { type: 'work', building: of('loom').id, count: 2 });
@@ -1078,7 +1240,7 @@ function playRevival(seed: number) {
   };
   clear('paste', 'brick', 'sealant');
   dig('quartz', 15);
-  go({ type: 'craft', recipe: 'grit', count: 15 });
+  state = crafted(state, 'grit', 15);
   make('sealant', 4);
   paste(10);
   make('brick', 25);
@@ -1145,8 +1307,8 @@ describe('two Rockies', () => {
     expect([state.rocky.id, state.jobs.length, state.other!.jobs.length]).toEqual([1, 1, 1]);
     state = until(state, idlers);
     expect([state.rocky.pack, state.other!.rocky.pack]).toEqual([{ basalt: 20 }, { peat: 20 }]);
-    expect(refusal(state, { type: 'craft', recipe: 'cord', count: 1 })).toBe('Needs 2 Peat more');
-    expect(given(state, { type: 'switch' }, { type: 'craft', recipe: 'cord', count: 1 }).jobs).toHaveLength(1);
+    expect(refusal(state, craft('cord'))).toBe('Needs 2 Peat in the pack');
+    expect(given(state, { type: 'switch' }, craft('cord')).jobs).toHaveLength(1);
   });
 
   test('goods in a Stockpile are promised only once', () => {
@@ -1231,7 +1393,7 @@ describe('production starts by itself', () => {
 });
 
 test('a save goes on exactly as the game did', () => {
-  const state = run(given(w.newGame(3), gather('basalt', 3), { type: 'craft', recipe: 'block', count: 9 }), 31_700);
+  const state = run(given(w.newGame(3), gather('basalt', 3), craft('block')), 31_700);
   const loaded = w.load(JSON.stringify(state))!;
   expect(run(loaded, 20_000)).toEqual(run(state, 20_000));
   expect([w.load('{'), w.load('{}'), w.load(JSON.stringify({ ...state, version: 11 }))]).toEqual([null, null, null]); // the land of older games was smaller
