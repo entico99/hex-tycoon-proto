@@ -1323,3 +1323,128 @@ describe('research', () => {
     expect(w.isResearching(until(ordered, idle))).toBe(true);
   });
 });
+
+describe('steam, glass and the two optional discoveries', () => {
+  const heat = ['kiln', 'mites', 'capping', 'glass'] as const;
+  const rifts = (seed: number) => w.LAND.filter((h) => w.landOf(seed).findAt.get(hexKey(h)) === 'rift');
+  const make = (id: number, kind: w.BuildingKind, hex: Axial, recipe: string | null, stock: w.Goods = {}, more: Partial<w.Building> = {}): w.Building =>
+    ({ id, kind, hex, stock, recipe, workedMs: 0, heat: 0, ...(w.buildingDef(kind).isLong ? { facing: 0 } : {}), ...(w.buildingDef(kind).places ? { crew: { mites: w.buildingDef(kind).places!, food: 0, paste: 20, fedMs: 0, isOnPaste: false } } : {}), ...more });
+  const base = (pack: w.Goods, buildings: w.Building[], more: Partial<w.State> = {}) => holding(pack, { nextId: 50, discoveries: heat, buildings, ...more });
+  const only = (state: w.State, id: number) => state.buildings.find((b) => b.id === id)!;
+
+  test('a cap stands on the rift only, and Rocky builds it from beside, on every seed', () => {
+    for (const seed of SEEDS.slice(0, 60)) {
+      const state: w.State = { ...base({ brick: 12, sealant: 6 }, []), ...{ seed, shell: null } };
+      const built = rifts(seed).map((hex) => w.order(state, { type: 'build', kind: 'cap', hex }));
+      expect(built.length, `seed ${seed}`).toBeGreaterThan(0);
+      expect(built.every((o) => o.ok), `seed ${seed}`).toBe(true);
+      const done = until(given(state, { type: 'build', kind: 'cap', hex: rifts(seed)[0]! }), idle);
+      expect(done.buildings, `seed ${seed}`).toMatchObject([{ kind: 'cap', recipe: 'vent' }]);
+      expect(w.canWalk(w.landOf(seed), done.rocky.hex)).toBe(true);
+    }
+    const bareGround = bare(w.newGame(1));
+    expect(w.siteProblem(w.newGame(1), bareGround, 'cap')).toContain('on the geo-rift');
+    expect(w.siteProblem(w.newGame(1), rifts(1)[0]!, 'lab')).toBe('Nothing can be built here');
+  });
+
+  const cap = make(1, 'cap', rifts(1)[0]!, 'vent');
+  /** A cap, a machine, and the conduit between them. */
+  const joined = (kind: w.BuildingKind, recipe: string, stock: w.Goods, more: Partial<w.Building> = {}, pack: w.Goods = { brick: 20 }) => {
+    const empty = base(pack, [cap]);
+    for (const hex of [...w.LAND].sort((a, b) => distance(a, cap.hex) - distance(b, cap.hex))) {
+      if (distance(hex, cap.hex) < 3 || w.siteProblem(empty, hex, kind)) continue;
+      const state = base(pack, [cap, make(2, kind, hex, recipe, stock, more)]);
+      const { from, to, way } = w.lineThrough(state, 'conduit', [cap.hex, hex]);
+      if (way && way.under.length === 0) return until(given(state, { type: 'conduit', from, to, ...way }), (s) => s.aqueducts.length > 0);
+    }
+    throw new Error('No place');
+  };
+
+  test('steam heats a Kiln instead of Peat', () => {
+    const state = joined('kiln', 'brick', { clay: 20 });
+    expect(state.aqueducts).toMatchObject([{ kind: 'conduit' }]);
+    expect([w.isSteamed(state, only(state, 2)), w.lineFor('steam'), w.cargoBetween(state, cap.hex, only(state, 2).hex, 'aqueduct')]).toEqual([true, 'conduit', []]);
+    const end = run(state, 70_000);
+    expect(only(end, 2).stock).toMatchObject({ brick: 20 });
+    expect(only(end, 2).stock.clay).toBeUndefined();
+    expect(end.badges).toContain('steam');
+    // It burns Peat until the conduit lies there, and what is left stays in it.
+    const warm = joined('kiln', 'brick', { clay: 20, peat: 3 });
+    expect(only(warm, 2).stock.peat).toBe(2);
+    expect(only(run(warm, 70_000), 2).stock).toMatchObject({ peat: 2, brick: 20 });
+    const sealing = run(joined('kiln', 'sealant', { resin: 20 }), 50_000);
+    expect(only(sealing, 2).stock.sealant).toBe(10);
+  });
+
+  test('Rocky brings no Peat to a machine on steam, and waits for more steam', () => {
+    const state = joined('kiln', 'brick', {}, { crew: { mites: 0, ...w.EMPTY_LARDER } }, { brick: 20, clay: 20 });
+    const asked = given(state, { type: 'work', building: 2, count: 10 });
+    expect(asked.jobs.at(-1)).toMatchObject({ goods: { clay: 20 } });
+    const end = until(asked, idle);
+    expect(only(end, 2).stock.brick).toBe(20);
+    const filled = given(state, { type: 'fill', building: 2 });
+    expect(filled.jobs.at(-1)).toMatchObject({ goods: { clay: 20 } });
+    expect(only(until(filled, idle), 2).stock.brick).toBe(20);
+  });
+
+  test('a round on steam gives no Peat back when the recipe changes', () => {
+    const state = until(joined('kiln', 'brick', { clay: 20 }), (s) => only(s, 2).workedMs > 0 && !!only(s, 2).isOnSteam);
+    const changed = only(given(state, { type: 'recipe', building: 2, recipe: 'sealant' }), 2);
+    expect(changed.stock.peat).toBeUndefined();
+  });
+
+  test('a game from before steam goes on', () => {
+    const state = base({ brick: 3 }, [make(2, 'kiln', bare(w.newGame(1)), 'brick', { clay: 4 })]);
+    expect(w.load(JSON.stringify({ ...state, version: 10 }))).toEqual(state);
+  });
+
+  test('one cap is enough for four Kilns', () => {
+    const { ms } = w.recipeDef('vent')!;
+    expect(w.recipeDef('brick')!.ms / ms).toBe(4);
+  });
+
+  test('the furnace blows ampoules with Peat or steam, and only while somebody works it', () => {
+    const hex = bare(w.newGame(1));
+    const end = run(base({}, [make(2, 'furnace', hex, 'blow', { grit: 20, peat: 1 })]), 62_000);
+    expect([only(end, 2).stock, end.badges]).toEqual([{ ampoule: 10 }, ['glass']]);
+    expect(only(run(joined('furnace', 'blow', { grit: 20 }), 62_000), 2).stock.ampoule).toBe(10);
+    expect(only(run(base({}, [make(2, 'furnace', hex, 'blow', { grit: 20, peat: 1 }, { crew: { mites: 0, ...w.EMPTY_LARDER } })]), 10_000), 2).stock.ampoule).toBeUndefined();
+  });
+
+  test('a Cistern fills ampoules with brine, and another one empties them for a Vat', () => {
+    const shore = w.LAND.find((h) => w.recipesAt(1, 'wheel', h).length > 0 && neighbors(h).some((n) => !w.siteProblem(w.newGame(1), n, 'cistern')))!;
+    const beside = neighbors(shore).find((n) => !w.siteProblem(w.newGame(1), n, 'cistern'))!;
+    const full = run(base({}, [make(1, 'wheel', shore, 'scoop'), make(2, 'cistern', beside, 'fill-ampoule', { ampoule: 3 })]), 60_000);
+    expect(only(full, 2).stock).toMatchObject({ flask: 3 });
+    const [a, b] = w.LAND.flatMap((h) => neighbors(h).map((n) => [h, n] as const)).find((pair) => pair.every((h) => !w.siteProblem(w.newGame(1), h, 'vat')))!;
+    const grown = run(base({}, [make(1, 'cistern', a, 'empty-ampoule', { flask: 1 }), make(2, 'vat', b, 'paste', { peat: 4 })]), 30_000);
+    expect([only(grown, 1).stock, only(grown, 2).stock]).toEqual([{ ampoule: 1 }, { paste: 8 }]);
+  });
+
+  test('a Stockpile gets deeper, keeps its goods, and gives the bricks back', () => {
+    const pile = make(1, 'stockpile', bare(w.newGame(1)), null, { clay: 200 });
+    const state = base({ brick: 5 }, [pile], { discoveries: ['kiln', 'deep'] });
+    expect(refusal({ ...state, discoveries: ['kiln'] }, { type: 'deepen', building: 1 })).toBe('Needs the discovery Deep Stockpile');
+    const deep = until(given(state, { type: 'deepen', building: 1 }), idle);
+    expect([deep.rocky.pack, only(deep, 1).stock, w.stockpileRoom(only(deep, 1), 'clay')]).toEqual([{}, { clay: 200 }, 200]);
+    expect(refusal(deep, { type: 'deepen', building: 1 })).toBe('This cannot be made deeper');
+    const empty = { ...deep, buildings: [{ ...only(deep, 1), stock: {} }] };
+    expect(until(given(empty, { type: 'remove', building: 1 }), idle).rocky.pack).toEqual({ block: 5, brick: 5 });
+  });
+
+  test('a mite with a pannier carries 5, and the pannier comes back with it', () => {
+    const spots = w.LAND.filter((h) => !w.siteProblem(w.newGame(1), h, 'lab'));
+    const ends = spots.flatMap((x) => spots.filter((p) => distance(p, x) === 4).map((y) => ({ x, y, way: w.trackWay(w.newGame(1), [y, x]) }))).find(({ way }) => way && way.under.length === 0)!;
+    const track: w.Track = { id: 3, ...ends.way!, from: { building: 2, waitMs: 0, served: 0 }, to: { building: 1, waitMs: 0, served: 0 }, out: [], back: [], food: 0, paste: 20, fedMs: 0, isOnPaste: false };
+    const state = base({ pannier: 2 }, [make(1, 'stockpile', ends.x, null), make(2, 'stockpile', ends.y, null, { brick: 200 })], { tracks: [w.putMites(track, 2)] });
+    const before = w.flowOf(state.tracks[0]!);
+    const dressed = until(given(state, { type: 'equip', track: 3, amount: 1 }), idle);
+    expect([dressed.rocky.pack, w.panniersOn(dressed.tracks[0]!), w.flowOf(dressed.tracks[0]!) / before]).toEqual([{ pannier: 1 }, 1, 7 / 4]);
+    expect(refusal(dressed, { type: 'equip', track: 3, amount: 2 })).toBe('All of its mites have one');
+    const later = run(dressed, 60_000);
+    expect(w.panniersOn(later.tracks[0]!)).toBe(1);
+    expect([...later.tracks[0]!.out, ...until(later, (s) => s.tracks[0]!.out.some((m) => m.load === 5)).tracks[0]!.out].some((m) => m.load === 5)).toBe(true);
+    const back = until(given({ ...dressed, tracks: [{ ...dressed.tracks[0]!, out: [], back: dressed.tracks[0]!.back.concat(dressed.tracks[0]!.out).map((m) => ({ ...m, good: null, load: 0 })) }] }, { type: 'recall', track: 3, amount: 2 }), idle);
+    expect(back.rocky.pack).toMatchObject({ worker: 2, pannier: 2 });
+  });
+});

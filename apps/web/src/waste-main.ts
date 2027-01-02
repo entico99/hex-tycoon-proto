@@ -214,7 +214,7 @@ function placeLine(line: w.LineKind, hex: Axial) {
   const isEnd = w.isLineEnd(state, hex, line);
   if (points.length === 0) {
     if (isEnd) view = { ...view, points: [hex] };
-    else say(line === 'track' ? 'A track begins at a building. Click the one where mites load' : 'An aqueduct begins at a Brine Scoop-Wheel');
+    else say(line === 'track' ? 'A track begins at a building. Click the one where mites load' : `A ${w.LINES[line].label} begins at ${w.LINES[line].from}`);
     return refresh();
   }
   if (points.length > 1 && equals(points.at(-1)!, hex)) return;
@@ -364,7 +364,7 @@ function routeMark({ line, ways, bent }: NonNullable<View['route']>) {
   const aqueduct = state.aqueducts.find((a) => a.id === line);
   if (!track && !aqueduct) return null;
   const [from, to] = track ? w.endsOf(state, track.from.building, track.to.building) : w.endsOf(state, aqueduct!.from, aqueduct!.to);
-  return { line: track ? 'track' as const : 'aqueduct' as const, pins: [], from, to, ...way, isGood: (ways.length === 1 && !bent) || w.order(state, { type: 'reroute', line, ...way }).ok };
+  return { line: track ? 'track' as const : aqueduct!.kind ?? 'aqueduct' as const, pins: [], from, to, ...way, isGood: (ways.length === 1 && !bent) || w.order(state, { type: 'reroute', line, ...way }).ok };
 }
 
 function show(id: string, html: string) {

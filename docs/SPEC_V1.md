@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 to D86 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 to D88 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -972,7 +972,31 @@ Marcin, 2027-01-02 (00:18), agreed to branches instead of a straight line. After
 - Nothing ever needs an optional discovery.
 - The goal follows the chosen discovery. With none chosen after 2 it asks the player to choose, with one line on what each branch gives.
 - Small goals belong to their discovery. What to try next of it stands at the side, under the research (Claude).
-- 5, 6, 7 and the optional ones show in the tree, but cannot be researched yet.
+- 7 shows in the tree, but cannot be researched yet.
+
+### D87. The wasteland: steam and glass
+
+Discoveries 5 and 6, the Heat branch of D86. What they are is in the locked plan for the first hour; all numbers and the points marked (Claude) are Claude's.
+
+| Building | Price | Time | Does |
+|---|---|---|---|
+| Geo-Rift Cap | 12 bricks, 6 sealant | 60 s | 1 Steam in 1.5 s, without fuel or crew |
+| Steam Conduit | 1 brick a tile | 2 s a tile | brings steam to machines |
+| Glass Furnace | 15 bricks, 5 sealant | 40 s | 2 Quartz Grit give 1 Glass Ampoule in 6 s, one place |
+| Fluid Cistern | 8 bricks, 4 sealant | 20 s | 1 ampoule and 4 Brine give 1 Brine Ampoule in 2 s, or the other way round, without crew |
+
+- **The cap stands on the rift**, one of its tiles. Nobody can walk there, so Rocky builds it from beside.
+- **Steam takes the place of Peat as heat** in the Kiln, Rig, Bio-Harvester and Furnace, one for each round, so a cap is enough for four Kilns. Peat that mites eat or that a recipe is made of stays needed.
+- A machine joined to a cap burns no Peat and waits for steam instead (Claude). Peat that is in it stays there.
+- Steam only flows, like brine: through a conduit or side by side with the cap. Conduits follow the rules of aqueducts, underpasses and new routes too (D75, D77, D80).
+- **Ampoules let mites carry brine**: a Cistern at the pool fills them, one at the Vat empties them, and the empty ones can go back on a track of their own.
+- The branch needs nothing of the Life branch. Only filling ampoules does, because brine comes with discovery 3.
+
+### D88. The wasteland: the two optional discoveries
+
+- **Deep Stockpile** (15 bricks): Rocky makes a finished Stockpile deeper for 5 bricks in 10 s, and it holds 400 instead of 200. Its goods stay in it, and the bricks come back when it is taken down.
+- **Ceramic Pannier** (25 bricks, 10 cord): the Loom sews one from 2 bricks and 2 cord in 6 s. Rocky brings them to a track, one for each mite, and such a mite carries 5 instead of 2. Mites without one go on as before, on the same track.
+- Panniers come back with mites that are called back, and when the track is taken up. They do nothing for a crew (Claude).
 - Deep Stockpile, planned: 15 Ceramic Bricks. Rocky deepens a Stockpile for 5 bricks, and it holds 400. Ceramic Pannier, planned: 25 Ceramic Bricks and 10 Fiber Cord. The Loom makes one from 2 of each in 6 seconds, and a mite with it carries 5 (Claude).
 
 ## Rules and numbers

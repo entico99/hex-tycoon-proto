@@ -9,6 +9,8 @@ export interface TrackMite {
   readonly at: number;
   readonly good: GoodId | null;
   readonly load: number;
+  /** It wears a Ceramic Pannier and carries more (D88). */
+  readonly pannier?: true;
 }
 
 export interface TrackEnd {
@@ -45,8 +47,10 @@ export interface Track extends Larder, Way {
   readonly back: readonly TrackMite[];
 }
 
-/** Brine runs through an aqueduct from one building to another (D75). It holds none itself. */
+/** Brine runs through an aqueduct from one building to another (D75), and steam through a conduit (D87). Neither holds any itself. */
 export interface Aqueduct extends Way {
+  /** Left out for an aqueduct. */
+  readonly kind?: 'conduit';
   readonly id: number;
   readonly from: number;
   readonly to: number;
@@ -60,14 +64,28 @@ export interface Docks {
   unload(good: GoodId, count: number): boolean;
 }
 
-export const MITE_LOAD = carryOf('saddlebag');
+export const loadOf = ({ pannier }: TrackMite): number => carryOf(pannier ? 'pannier' : 'saddlebag');
 export const mitesOn = ({ out, back }: Track): number => out.length + back.length;
 export const percentOf = ({ fedMs, food, paste, isOnPaste }: Larder): number =>
   paste > 0 || (fedMs > 0 && isOnPaste) ? 100 : fedMs > 0 || food > 0 ? PEAT_PERCENT : HUNGRY_PERCENT;
 
 /** Items a minute if there is always enough to carry, and room for it. */
-export const flowOf = (track: Track): number =>
-  Math.min((mitesOn(track) * MITE_LOAD * 60 * percentOf(track)) / (100 * 2 * track.hexes.length), (MITE_LOAD * 60_000) / HOPPER_MS);
+export function flowOf(track: Track): number {
+  const count = mitesOn(track);
+  if (count === 0) return 0;
+  const load = [...track.out, ...track.back].reduce((sum, m) => sum + loadOf(m), 0);
+  return Math.min((load * 60 * percentOf(track)) / (100 * 2 * track.hexes.length), ((load / count) * 60_000) / HOPPER_MS);
+}
+
+/** How many mites on a track wear a pannier. */
+export const panniersOn = ({ out, back }: Track): number => [...out, ...back].filter((m) => m.pannier).length;
+/** So many more of them get one. */
+export function putPanniers(track: Track, count: number): Track {
+  let left = count;
+  const dress = (mites: readonly TrackMite[]) => mites.map((m): TrackMite => (m.pannier || left-- <= 0 ? m : { ...m, pannier: true }));
+  const back = dress(track.back);
+  return { ...track, back, out: dress(track.out) };
+}
 
 const turnsGently = (a: number, b: number): boolean => [0, 1, 5].includes((b - a + 6) % 6);
 
@@ -197,14 +215,14 @@ export function runTrack(track: Track, dt: number, docks: Docks): Track {
   if (unloading && unloading.at >= end && to.waitMs === 0 && (!unloading.good || docks.unload(unloading.good, unloading.load))) {
     to = { ...to, waitMs: HOPPER_MS, served: to.served + 1 };
     out.shift();
-    back.push({ at: 0, good: null, load: 0 });
+    back.push({ ...unloading, at: 0, good: null, load: 0 });
   }
   if (loading && loading.at >= end && from.waitMs === 0) {
-    const cargo = docks.load(MITE_LOAD);
+    const cargo = docks.load(loadOf(loading));
     if (cargo) {
       from = { ...from, waitMs: HOPPER_MS, served: from.served + 1 };
       back.shift();
-      out.push({ at: 0, good: cargo.good, load: cargo.count });
+      out.push({ ...loading, at: 0, good: cargo.good, load: cargo.count });
     }
   }
   return { ...track, from, to, out, back, ...larder };
