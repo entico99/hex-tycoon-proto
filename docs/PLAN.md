@@ -134,7 +134,7 @@ Marcin locked the design on 2027-01-01. It replaces the economy of the slice abo
 - [x] Stockpiles that trade with machines they touch, machines that wait for a recipe, and copied settings (D79), and Marcin has played it
 - [x] The price of each part of a track, and routes by hand (D80), and Marcin has played it
 - [ ] Discovery 4: the second Rocky (D81), and Marcin has played it
-- [ ] New places for the panels, machines in two parts, and a popup for the chosen tile (D82, D83), and Marcin has played it
+- [ ] New places for the panels, machines in two parts, and a popup for the chosen tile (D82, D83), and production that starts by itself (D84), and Marcin has played it
 - [ ] Discoveries 5 and 6: steam and glass
 - [ ] Discovery 7 and Spire Stage 1, on the map of 20 tiles a side
 - [ ] The wasteland replaces the old game

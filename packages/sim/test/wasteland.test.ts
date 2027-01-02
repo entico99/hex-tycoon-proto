@@ -1191,6 +1191,40 @@ describe('two Rockies', () => {
   });
 });
 
+describe('production starts by itself', () => {
+  const machine = (kind: w.BuildingKind, recipe: string, more: Partial<w.Building> = {}): w.State => {
+    const state = holding({ clay: 20, peat: 20 }, { discoveries: ['kiln', 'mites'], nextId: 30 });
+    const site = siteNear(state, kind, HOME, kind === 'rig' ? 'shore' : undefined);
+    const { isLong } = w.buildingDef(kind);
+    return { ...state, buildings: [{ id: 1, kind, hex: site.hex, ...(isLong ? { facing: site.facing } : {}), crew: { mites: 0, ...w.EMPTY_LARDER }, stock: {}, recipe, workedMs: 0, heat: 0, ...more }] };
+  };
+  const filled = (state: w.State) => until(given(state, { type: 'fill', building: 1 }), (s) => (s.buildings[0]!.stock.peat ?? 0) > 0);
+
+  test('Rocky works what it brought, and then does the next order', () => {
+    const state = until(given(machine('kiln', 'brick'), { type: 'fill', building: 1 }, gather('basalt')), (s) => s.jobs[0]?.type === 'work');
+    expect(state.jobs).toMatchObject([{ type: 'work', count: 10, goods: {} }, { type: 'gather' }]);
+    const end = until(state, idle);
+    expect([end.buildings[0]!.stock, end.rocky.pack.basalt]).toEqual([{ brick: 20 }, 20]);
+  });
+
+  test('it works only whole rounds, at most ten, and as many as there is room for', () => {
+    const few = machine('kiln', 'brick');
+    expect(filled({ ...few, rocky: { ...few.rocky, pack: { clay: 7, peat: 20 } } }).jobs).toMatchObject([{ type: 'work', count: 3 }]);
+    expect(filled(machine('rig', 'dig-clay')).jobs).toMatchObject([{ type: 'work', count: 10 }]);
+    expect(filled(machine('kiln', 'brick', { stock: { brick: 36 } })).jobs).toMatchObject([{ type: 'work', count: 2 }]);
+    expect(filled(machine('kiln', 'brick', { stock: { brick: 40 } })).jobs).toEqual([]);
+  });
+
+  test('a crew does it alone, and an order to work is not doubled', () => {
+    const crewed = filled(machine('kiln', 'brick', { crew: { mites: 1, ...w.EMPTY_LARDER, food: 5 } }));
+    expect(crewed.jobs).toEqual([]);
+    expect(until(crewed, (s) => !!s.buildings[0]!.stock.brick).buildings[0]!.stock.brick).toBe(2);
+    const both = given(machine('kiln', 'brick'), { type: 'fill', building: 1 }, { type: 'work', building: 1, count: 2 });
+    expect(until(both, (s) => s.jobs.length < 2).jobs).toMatchObject([{ type: 'work', count: 2 }]);
+    expect(given(filled(machine('kiln', 'brick')), { type: 'cancel', job: filled(machine('kiln', 'brick')).jobs[0]!.id }).jobs).toEqual([]);
+  });
+});
+
 test('a save goes on exactly as the game did', () => {
   const state = run(given(w.newGame(3), gather('basalt', 3), { type: 'craft', recipe: 'block', count: 9 }), 31_700);
   const loaded = w.load(JSON.stringify(state))!;

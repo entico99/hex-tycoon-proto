@@ -316,6 +316,9 @@ function beside(state: w.State, building: w.Building, good: w.GoodId, isOn = tru
   return join ? `, <b class="join">${join.way === 'in' ? 'from' : 'to'} the Stockpile beside it</b>` : '';
 }
 
+/** Without a crew Rocky stays and works what it brings. */
+const fillText = ({ crew }: w.Building): string => (crew?.mites === 0 ? 'Fill and work' : 'Fill up');
+
 /** What a machine has to work with, what it can make of it, and what it has made, always in this order. */
 function productionSection(state: w.State, building: w.Building): string {
   const { id, stock } = building;
@@ -334,7 +337,7 @@ function productionSection(state: w.State, building: w.Building): string {
   const outputs = [...made, ...w.goodsIn(ready).map(([good]) => good).filter((good) => !made.includes(good))].map((good) =>
     `<div class="row">${icon(good)}<span class="grow">${w.goodDef(good).label}<small>${stock[good] ?? 0}${made.includes(good) ? ` / ${recipe!.isOnce ? 1 : w.MACHINE_ROOM}` : ' left over'}${beside(state, building, good)}</small></span>${w.isFluid(good) ? '' : ask(state, { type: 'take', building: id, good }, 'Take')}</div>`);
   const none = (text: string) => `<p class="quiet">${text}</p>`;
-  return section('Production', `<h3><span class="grow">Materials</span>${isFillable ? ask(state, { type: 'fill', building: id }, 'Fill up') : ''}</h3>${materials.join('') || none(recipe ? 'It needs none.' : 'Choose a recipe first.')}
+  return section('Production', `<h3><span class="grow">Materials</span>${isFillable ? ask(state, { type: 'fill', building: id }, fillText(building)) : ''}</h3>${materials.join('') || none(recipe ? 'It needs none.' : 'Choose a recipe first.')}
 <h3>${recipes.length === 1 ? 'Recipe' : 'Recipes'}</h3>${recipes.join('')}
 <h3>Output</h3>${outputs.join('') || none('Nothing yet.')}`);
 }
@@ -464,7 +467,7 @@ export function menuPanel(state: w.State, { menu: hex, copied }: View): string {
       if (hasMites) items.push(item({ type: 'staff', building: id, amount: 1 }, good('worker', 'Add'), `${building.crew?.mites ?? 0} / ${def.places}`));
       if (building.crew?.mites) items.push(...(hasPaste ? ['paste', 'peat'] as const : ['peat'] as const).map((food) => item({ type: 'serve', building: id, good: food, amount: 5 }, good(food, 'Feed 5'))));
     } else if (recipes.length > 1) items.push(...recipes.map((r) => button({ type: 'recipe', building: id, recipe: r.id }, `${icon(makes(r))}<span>Make ${recipeName(r)}</span>`, { css: 'item', isOn: r.id === building.recipe })));
-    if (building.recipe && w.usesOf(w.recipeDef(building.recipe)!).some((g) => !w.isFluid(g))) items.push(item({ type: 'fill', building: id }, plain('Fill up')));
+    if (building.recipe && w.usesOf(w.recipeDef(building.recipe)!).some((g) => !w.isFluid(g))) items.push(item({ type: 'fill', building: id }, plain(fillText(building))));
     items.push(...w.goodsIn(w.readyIn(building)).filter(([g]) => !w.isFluid(g)).map(([g, n]) => item({ type: 'take', building: id, good: g }, good(g, 'Take'), String(n))));
     if (kind === 'stockpile') items.push(...w.goodsIn(state.rocky.pack).filter(([g]) => w.stockpileRoom(building, g) > 0).map(([g, n]) => item({ type: 'stow', building: id, good: g }, good(g, 'Store'), String(n))));
     if (recipes.length > 1) {

@@ -771,6 +771,26 @@ export function jobMs(job: Job): number {
 
 const served = <T extends Larder>(larder: T, good: FoodId, n: number): T => (good === 'paste' ? { ...larder, paste: larder.paste + n } : { ...larder, food: larder.food + n });
 
+/** How many rounds a machine can make of what is in it now, and has room for. */
+function roundsIn(state: State, machine: Building): number {
+  const { needs, gives, isFuelled, isOnce } = recipeDef(machine.recipe!)!;
+  const { stock, heat } = machine;
+  const fuel = isFuelled ? heat + (stock.peat ?? 0) * FUEL_ROUNDS : Infinity;
+  const isEmptied = joinsOf(state, machine).some(({ pile, way, good }) => way === 'out' && good && stockpileRoom(pile, good) > 0);
+  const room = isEmptied ? Infinity : Math.min(...goodsIn(gives).map(([id, n]) => Math.floor(((isOnce ? n : MACHINE_ROOM) - (stock[id] ?? 0)) / n)));
+  return Math.max(0, Math.min(MACHINE_ROUNDS, fuel, room, ...goodsIn(needs).map(([id, n]) => Math.floor((stock[id] ?? 0) / n))));
+}
+
+/** Rocky has filled a machine. If no mite works there, Rocky stays and does it at once (Marcin, D84), unless that is ordered anyway. */
+function startWork(state: State, id: number): State {
+  const machine = buildingOf(state, id)!;
+  if (!machine.crew || machine.crew.mites > 0 || !machine.recipe || allJobs(state).some((j) => j.type === 'work' && j.building === id)) return state;
+  const count = roundsIn(state, machine);
+  if (count === 0) return state;
+  const job: Job = { id: state.nextId, done: 0, type: 'work', building: id, recipe: machine.recipe, count, goods: {} };
+  return withJobs({ ...state, nextId: state.nextId + 1 }, [job, ...state.jobs]);
+}
+
 /** One piece of the work is done. */
 function complete(state: State, job: Job): State {
   const { pack } = state.rocky;
@@ -799,7 +819,7 @@ function complete(state: State, job: Job): State {
     }
     case 'fill': {
       const machine = buildingOf(state, job.building)!;
-      return finish(withPack(withBuilding(state, { ...machine, stock: plus(machine.stock, job.goods) }), plus(pack, job.goods, -1)));
+      return startWork(finish(withPack(withBuilding(state, { ...machine, stock: plus(machine.stock, job.goods) }), plus(pack, job.goods, -1))), machine.id);
     }
     case 'work': {
       const machine = buildingOf(state, job.building)!;

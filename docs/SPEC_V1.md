@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -931,6 +931,15 @@ Marcin, 2027-01-01 (23:52), after D82: the panel has to leave the corner, into R
 - It stays with its tile while the map moves or zooms. When the tile leaves the screen it waits at the edge (Claude).
 - Esc, its × and a click on open ground close it. It is closed while the menu of a right click is open, and hidden while something is placed or drawn (Claude).
 - A machine with a crew shows Crew and Production side by side where there is room, and one above the other where there is not (Claude).
+
+### D84. The wasteland: production starts by itself
+
+Marcin, 2027-01-02 (00:10): as soon as the recipe is chosen and the materials are there, production starts. A machine still needs a worker (D76), so points marked (Claude) say who that is.
+
+- With a crew it starts at once, as before. In a half-filled crew the mites do it too.
+- **Without a crew, Rocky stays after filling a machine and works it**, without another order (Claude): whole rounds of what is in it, as many as there is room for, and 10 at most, like a batch that is ordered. Then the next order goes on.
+- It shows in Orders and can be cancelled, and walking away interrupts it. If a work order for that machine waits already, only that one counts (Claude).
+- The button says Fill and work where that happens (Claude).
 
 ## Rules and numbers
 
