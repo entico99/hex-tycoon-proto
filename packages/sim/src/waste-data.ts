@@ -183,10 +183,10 @@ export const FINDS: Readonly<Record<FindKind, FindDef>> = {
   brine: { label: 'Brine pool', about: 'Too deep to walk through. Clay lies along its shore.', gives: [], blocks: true, shoreGives: 'clay' },
 };
 
-/** The first land is a hexagon with this many tiles along each side: 127 in all (D76). The Spire stands right outside. */
-export const LAND_SIDE = 7;
+/** The first land is a hexagon with this many tiles along each side: 271 in all (D89). The Spire stands right outside. */
+export const LAND_SIDE = 10;
 /** The Resonance Spire covers this tile and the six around it. */
-export const SPIRE: Axial = { q: 8, r: -4 };
+export const SPIRE: Axial = { q: 11, r: -5 };
 
 export const PACK_SLOTS = 6;
 /** Rocky takes so much from a find in one job. */

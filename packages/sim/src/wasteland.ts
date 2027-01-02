@@ -16,7 +16,7 @@ export * from './waste-tracks.ts';
  * plain JSON and whole numbers, and `tick` and `order` are pure, like the rest of the sim.
  */
 
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 /** Worker Mites that stay in a machine and run it (D76). */
 export interface Crew extends Larder {
@@ -1400,42 +1400,13 @@ function runLabs(before: State, dt: number): State {
   return tell({ ...state, research: state.research.slice(1), studies, discoveries: [...state.discoveries, id] }, `Discovered: ${label}. New: ${unlocks}`);
 }
 
-/** Before version 10 a Lab worked on one discovery, which was paid at once, and Rocky brought all of its price in a job `research`. */
-function withStudies(read: State): State {
-  // What version 11 added, steam, panniers and deeper Stockpiles, is not there before.
-  if (read.version === 10) return { ...read, version: SAVE_VERSION };
-  if (!(read.version >= 5 && read.version <= 9)) return read;
-  const old = read.research as unknown as { readonly id: DiscoveryId; readonly leftMs: number } | null;
-  let chosen = old?.id;
-  const jobsNow = (jobs: readonly Job[]) => jobs.map((j): Job => {
-    if ((j.type as string) !== 'research') return j;
-    const { id, done, discovery } = j as Job & { readonly discovery: DiscoveryId };
-    chosen ??= discovery;
-    return { id, done, type: 'deliver', discovery, goods: discoveryDef(discovery).price };
-  });
-  const jobs = jobsNow(read.jobs);
-  const other = read.other && { ...read.other, jobs: jobsNow(read.other.jobs) };
-  const studies = old ? { [old.id]: { paid: discoveryDef(old.id).price, ms: discoveryDef(old.id).ms - old.leftMs } } : {};
-  return { ...read, version: read.version === 9 ? SAVE_VERSION : read.version, jobs, other, research: chosen ? [chosen] : [], studies };
-}
-
-/** Reads a save, or gives null for one that is broken or from a version before 5: the land and the machines have changed too much (D76). */
+/** Reads a save, or gives null for one that is broken or older than the land of 271 tiles (D89): nothing would stand where it was. */
 export function load(json: string): State | null {
   try {
-    const read = withStudies(JSON.parse(json) as State);
-    // Nothing went underground before version 6, work had no recipe of its own before version 7, and Rigs and Harvesters needed
-    // nobody before version 8. Those that stand already get a mite, so that they go on.
-    // There was no second Rocky before version 9. Its shell lies where nothing stands yet.
-    const above = <T extends object>(line: T) => ({ under: [], ...line });
-    const state: State = ![5, 6, 7, 8].includes(read.version) ? read : {
-      ...read, version: SAVE_VERSION, rocky: { ...read.rocky, id: 1 }, other: null, shell: null, tracks: read.tracks.map(above), aqueducts: read.aqueducts.map(above),
-      buildings: read.buildings.map((b) => (buildingDef(b.kind).places && !b.crew ? { ...b, crew: { mites: 1, ...EMPTY_LARDER } } : b)),
-      jobs: read.jobs.map((j) => (j.type === 'track' || j.type === 'aqueduct' ? above(j) : j.type === 'work' && !j.recipe ? { ...j, recipe: buildingOf(read, j.building)!.recipe! } : j)),
-    };
-    const whole: State = state === read ? read : { ...state, shell: shellPlace(state.seed, (hex) => !isTaken(state, hex)) };
+    const state = JSON.parse(json) as State;
     const isGood = state.version === SAVE_VERSION && Number.isSafeInteger(state.seed) && Array.isArray(state.jobs) && Array.isArray(state.buildings)
       && [state.rocky, ...(state.other ? [state.other.rocky] : [])].every(({ hex, pack }) => canWalk(landOf(state.seed), hex) && Object.keys(pack).every((id) => GOODS.some((g) => g.id === id)));
-    return isGood ? whole : null;
+    return isGood ? state : null;
   } catch {
     return null;
   }

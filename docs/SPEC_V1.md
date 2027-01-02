@@ -12,7 +12,7 @@ Working codename only. Anything marked **TBD** waits for Marcin.
 
 ## Decided
 
-Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 to D88 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
+Marcin decided D1 to D25 on 2026-12-29, the scope of D27, and D28 to D34. The present D33 and D35 to D52 followed on 2026-12-30, and D53 to D57 and D61 to D67 on 2026-12-31, and D68 to D83 on 2027-01-01, and D84 to D89 on 2027-01-02. D58 is a trial of the direction that Marcin gave on 2026-12-31, and D59 follows from playing it. D26 and the use of water in D27 follow Claude's Phase 2 plan and can still change. All are built except D19, which is configuration only, and the storage tiers above the Supply Depot (D32), which come later. D12 was replaced the same day: beacons are retired. D15 was replaced by Exploration Units.
 
 ### D1. Routing: nodes linked by corridors
 
@@ -997,6 +997,16 @@ Discoveries 5 and 6, the Heat branch of D86. What they are is in the locked plan
 - **Deep Stockpile** (15 bricks): Rocky makes a finished Stockpile deeper for 5 bricks in 10 s, and it holds 400 instead of 200. Its goods stay in it, and the bricks come back when it is taken down.
 - **Ceramic Pannier** (25 bricks, 10 cord): the Loom sews one from 2 bricks and 2 cord in 6 s. Rocky brings them to a track, one for each mite, and such a mite carries 5 instead of 2. Mites without one go on as before, on the same track.
 - Panniers come back with mites that are called back, and when the track is taken up. They do nothing for a crew (Claude).
+
+### D89. The wasteland: more space at the start
+
+Marcin, 2027-01-02 (08:54): the finds lie so close together that there is hardly room for tracks. Replaces the size in D76.
+
+- **The first land has 10 tiles a side**, 271 in all.
+- **At least 4 bare tiles lie between two groups of finds**, so two or three tracks fit side by side. Three tiles around the start stay bare.
+- Basalt, the grove and quartz begin about 4 tiles from the start, as they are needed first. The rift begins at 5, the burrow at 7 and the pool at 8 (Claude). Near and far ones take turns around the start, which keeps them apart.
+- The Spire moves out with the border and still stands right outside.
+- Games from before end, because nothing in them would stand where it was. The page keeps a copy of the last one (Claude).
 - Deep Stockpile, planned: 15 Ceramic Bricks. Rocky deepens a Stockpile for 5 bricks, and it holds 400. Ceramic Pannier, planned: 25 Ceramic Bricks and 10 Fiber Cord. The Loom makes one from 2 of each in 6 seconds, and a mite with it carries 5 (Claude).
 
 ## Rules and numbers

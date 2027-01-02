@@ -25,7 +25,11 @@ const toast = part('toast');
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 function restore(): w.State {
   try {
-    return w.load(localStorage.getItem(SAVE_KEY) ?? '') ?? w.newGame(newSeed());
+    const saved = localStorage.getItem(SAVE_KEY);
+    const read = w.load(saved ?? '');
+    // A game that this version cannot go on with is kept, in case somebody still wants it.
+    if (saved && !read) localStorage.setItem(`${SAVE_KEY}.old`, saved);
+    return read ?? w.newGame(newSeed());
   } catch {
     return w.newGame(newSeed()); // storage is blocked
   }
