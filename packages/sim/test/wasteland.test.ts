@@ -180,11 +180,10 @@ describe('buildings', () => {
     expect(until(given(done, { type: 'take', building: 1, good: 'clay' }), idle).rocky.pack).toEqual({ clay: 100, peat: 20 });
   });
 
-  test('taking one down gives everything back, or leaves it if the pack is too full', () => {
+  test('taking one down gives nothing back', () => {
     const state = built('kiln', {}, { clay: 4, brick: 3 });
-    expect(until(given(state, { type: 'remove', building: 1 }), (s) => s.buildings.length === 0).rocky.pack).toMatchObject({ block: 10, cord: 5 });
-    const full = until(given(built('stockpile', {}, { clay: 200 }), { type: 'remove', building: 1 }), idle);
-    expect(full.buildings).toHaveLength(1);
+    const gone = until(given(state, { type: 'remove', building: 1 }), idle);
+    expect([gone.buildings, gone.rocky.pack, gone.heaps.map((h) => h.goods)]).toEqual([[], {}, [{ clay: 4, brick: 3 }]]);
   });
 });
 
@@ -326,9 +325,8 @@ describe('tracks', () => {
     expect(done.rocky.pack).toEqual({ block: 20 - hexes.length });
     expect(done.tracks).toMatchObject([{ hexes, from: { building: 1 }, to: { building: 2 } }]);
     expect(refusal(done, { type: 'track', from: a, to: b, hexes })).toContain('no way');
-    expect(refusal(done, { type: 'remove', building: 1 })).toContain('track');
     const lifted = until(given(done, { type: 'lift', track: done.tracks[0]!.id }), idle);
-    expect([lifted.tracks, lifted.rocky.pack]).toEqual([[], { block: 20, brick: 4 }]);
+    expect([lifted.tracks, lifted.rocky.pack, lifted.heaps]).toEqual([[], done.rocky.pack, []]); // its price is lost
   });
 
   test('a track can be ordered before its buildings stand, and a building can have several', () => {
@@ -382,7 +380,7 @@ describe('tracks', () => {
     expect([w.mitesOn(busy.tracks[0]!), busy.rocky.pack.worker]).toEqual([3, undefined]);
     expect(refusal(busy, { type: 'recall', track, amount: 4 })).toContain('not so many');
     expect(until(given(busy, { type: 'recall', track, amount: 2 }), idle).rocky.pack.worker).toBe(2);
-    expect(until(given(busy, { type: 'lift', track }), idle).rocky.pack).toMatchObject({ worker: 3, block: 10 });
+    expect(until(given(busy, { type: 'lift', track }), idle).heaps).toEqual([{ hex: hexes[0], goods: { worker: 3, peat: 10 } }]);
   });
 
   test('mites move goods at the planned rate, and nothing is lost', () => {
@@ -448,6 +446,157 @@ describe('tracks', () => {
 
 });
 
+describe('heaps', () => {
+  test('a building gives nothing back, and what is inside drops on the ground, whatever the pack holds', () => {
+    const full = { basalt: 100, quartz: 15 };
+    const state = until(given(built('stockpile', full, { clay: 150 }), { type: 'remove', building: 1 }), idle);
+    const { hex } = built('stockpile').buildings[0]!;
+    expect([state.buildings, state.rocky.pack, state.heaps]).toEqual([[], full, [{ hex, goods: { clay: 150 } }]]);
+    expect(w.siteProblem(state, hex, 'lab')).toBe('Pick up what lies here first');
+    expect(w.owned(state).clay).toBeUndefined();
+    const stuck = until(given(state, { type: 'collect', hex }), idle);
+    expect([stuck.heaps, stuck.notice?.text]).toEqual([state.heaps, 'Rocky’s pack is full']);
+    const some = until(given({ ...state, rocky: { ...state.rocky, pack: { basalt: 20 } } }, { type: 'collect', hex }), idle);
+    expect([some.rocky.pack, some.heaps[0]!.goods]).toEqual([{ basalt: 20, clay: 100 }, { clay: 50 }]);
+    const all = until(given({ ...some, rocky: { ...some.rocky, pack: {} } }, { type: 'collect', hex }), idle);
+    expect([all.rocky.pack, all.heaps, w.siteProblem(all, hex, 'lab')]).toEqual([{ clay: 50 }, [], undefined]);
+    expect(refusal(all, { type: 'collect', hex })).toBe('Nothing lies here');
+  });
+
+  test('a save from before them goes on', () => {
+    const { heaps: _, ...old } = { ...w.newGame(3), version: 12 };
+    expect(w.load(JSON.stringify(old))).toEqual(w.newGame(3));
+  });
+});
+
+describe('loose ends', () => {
+  /** Bare ground around a row, and where it begins. */
+  const { s: SEED, o } = SEEDS.flatMap((s) => [-6, -5, -4, -3, -2].flatMap((q) => [-2, -1, 0, 1, 2, 3, 4].map((r) => ({ s, o: { q, r } }))))
+    .find(({ s, o }) => [-1, 0, 1].every((r) => Array.from({ length: 11 }, (_, q) => ({ q: q - 1 + o.q, r: r + o.r })).every((h) => !w.landOf(s).findAt(h))) && !w.landOf(s).findAt({ q: o.q + 5, r: o.r - 2 }))!;
+  const at = (q: number, r = 0): Axial => ({ q: q + o.q, r: r + o.r });
+  const pile = (id: number, hex: Axial, stock: w.Goods = {}): w.Building => ({ id, kind: 'stockpile', hex, stock, recipe: null, workedMs: 0, heat: 0 });
+  const row = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => at(from + i));
+  const land = (buildings: w.Building[], pack: w.Goods = { block: 40, brick: 20 }): w.State =>
+    ({ ...holding(pack, { nextId: 30, discoveries: ['kiln', 'mites', 'fluids', 'capping'], buildings }), seed: SEED, shell: null });
+  const draw = (state: w.State, points: readonly Axial[], grip?: w.Grip, line: w.LineKind = 'track'): w.Order => {
+    const { way, ...ends } = w.lineThrough(state, line, points, grip);
+    return grip ? { type: 'reroute', line: grip.line, ...way!, ...ends } : { type: line, ...way!, ...ends };
+  };
+  const laid = (state: w.State, ...args: Parameters<typeof draw> extends [unknown, ...infer R] ? R : never) => until(given(state, draw(state, ...args)), idle);
+  const busy = (state: w.State, mites = 3): w.State => ({ ...state, tracks: [{ ...w.putMites(state.tracks[0]!, mites), food: 20 }, ...state.tracks.slice(1)] });
+
+  test('a track can lie with no building at all, and is paid like any other', () => {
+    const state = laid(land([]), [at(1), at(5)]);
+    expect(state.tracks).toMatchObject([{ hexes: row(1, 5), from: { building: w.NOWHERE }, to: { building: w.NOWHERE } }]);
+    expect(state.rocky.pack).toEqual({ block: 35, brick: 16 });
+    expect(w.looseEndsOf(state.tracks[0]!)).toEqual([{ hex: at(1), atStart: true }, { hex: at(5), atStart: false }]);
+    expect(w.endsOf(state, state.tracks[0]!)).toEqual([at(0), at(6)]);
+    const waiting = busy(state);
+    expect(run(waiting, 30_000).tracks).toEqual(waiting.tracks);
+    expect(until(given(waiting, { type: 'lift', track: state.tracks[0]!.id }), idle).heaps).toEqual([{ hex: at(1), goods: { worker: 3, peat: 20 } }]);
+    expect(refusal(land([]), { type: 'track', from: at(0), to: at(2), hexes: [at(1)], loose: 'both' })).toContain('two tiles');
+  });
+
+  test('buildings that are put at its ends are joined by themselves, and goods run', () => {
+    let state = busy(laid(land([], { block: 60, brick: 30, cord: 10 }), [at(1), at(5)]));
+    expect(w.wouldJoin(state, 'stockpile', at(6))).toEqual([at(5)]);
+    expect(w.wouldJoin(state, 'stockpile', at(8))).toEqual([]);
+    state = until(given(state, { type: 'build', kind: 'stockpile', hex: at(0) }, { type: 'build', kind: 'stockpile', hex: at(6) }), idle);
+    const [a, b] = state.buildings as [w.Building, w.Building];
+    expect(state.tracks[0]).toMatchObject({ from: { building: a.id }, to: { building: b.id } });
+    const end = run({ ...state, buildings: [{ ...a, stock: { clay: 50 } }, b] }, 60_000);
+    expect(stockOf(end, b.id).clay).toBeGreaterThan(10);
+    expect(count(end, 'clay')).toBe(50);
+  });
+
+  test('it takes the direction in which goods can go', () => {
+    const state = busy(laid(land([pile(1, at(0))]), [at(0), at(5)]));
+    expect(state.tracks[0]).toMatchObject({ from: { building: 1 }, to: { building: w.NOWHERE } });
+    // A Lab only takes, so a track that was drawn away from it runs the other way.
+    const lab: w.Building = { ...pile(2, at(0)), kind: 'lab' };
+    expect(laid(land([lab]), [at(0), at(4)]).tracks[0]).toMatchObject({ hexes: [...row(1, 4)].reverse(), from: { building: w.NOWHERE }, to: { building: 2 } });
+    const open = busy(laid(land([]), [at(1), at(5)]));
+    const ready = { ...open, buildings: [lab] };
+    const order = draw(ready, [...[...row(1, 5)].reverse(), at(0)], { line: open.tracks[0]!.id, atStart: true });
+    expect(order).toMatchObject({ isTurned: true, to: at(0) });
+    expect(until(given(ready, order), idle).tracks[0]).toMatchObject({ hexes: [...row(1, 5)].reverse(), from: { building: w.NOWHERE }, to: { building: 2 } });
+    expect(given(open, { type: 'reverse', track: open.tracks[0]!.id }).tracks[0]!.hexes).toEqual([...row(1, 5)].reverse());
+  });
+
+  test('a loose end goes on to a building or to bare ground, for the price of the new tiles', () => {
+    const start = busy(run(laid(land([pile(1, at(0), { clay: 60 })]), [at(0), at(3)]), 100));
+    const id = start.tracks[0]!.id;
+    const further = laid(start, [...row(1, 3), at(5)], { line: id, atStart: false });
+    expect([further.tracks[0]!.hexes, further.rocky.pack]).toEqual([row(1, 5), { block: 35, brick: 16 }]);
+    const ready = { ...further, buildings: [...further.buildings, pile(2, at(7))] };
+    const done = laid(ready, [...row(1, 5), at(7)], { line: id, atStart: false });
+    expect(done.tracks[0]).toMatchObject({ hexes: row(1, 6), to: { building: 2 } });
+    const end = run(done, 60_000);
+    expect(stockOf(end, 2).clay).toBeGreaterThan(5);
+    expect(count(end, 'clay')).toBe(60);
+    // Back along its own tiles it gets shorter.
+    const shorter = laid(further, row(1, 2), { line: id, atStart: false });
+    expect([shorter.tracks[0]!.hexes, shorter.rocky.pack]).toEqual([row(1, 2), { block: 35, brick: 16 }]);
+  });
+
+  test('it can be begun towards a building, and goes on from its start too', () => {
+    const state = laid(land([pile(2, at(7))]), [at(4), at(7)]);
+    expect(state.tracks[0]).toMatchObject({ hexes: row(4, 6), from: { building: w.NOWHERE }, to: { building: 2 } });
+    const ready = { ...state, buildings: [...state.buildings, pile(1, at(0), { clay: 60 })] };
+    const done = laid(ready, [...row(4, 6)].reverse().concat(at(0)), { line: state.tracks[0]!.id, atStart: true });
+    expect(done.tracks[0]).toMatchObject({ hexes: row(1, 6), from: { building: 1 }, to: { building: 2 } });
+  });
+
+  test('a building can be taken down while lines end at it, and built again', () => {
+    const line = run(busy(laid(land([pile(1, at(0), { clay: 120 }), pile(2, at(6))], { block: 10, brick: 10 }), [at(0), at(6)])), 21_000);
+    const gone = until(given(line, { type: 'remove', building: 2 }), idle);
+    expect(gone.tracks[0]).toMatchObject({ hexes: row(1, 5), to: { building: w.NOWHERE } });
+    const still = run(gone, 120_000);
+    expect(still.tracks[0]!.out.every((m) => m.good === 'clay')).toBe(true);
+    const clear = until(given(still, { type: 'collect', hex: at(6) }), idle);
+    const again = until(given(clear, { type: 'build', kind: 'stockpile', hex: at(6) }), idle);
+    expect(again.tracks[0]!.to.building).toBe(again.buildings.at(-1)!.id);
+    const end = run(again, 30_000);
+    expect(stockOf(end, again.buildings.at(-1)!.id).clay).toBeGreaterThan(3);
+    expect(count(end, 'clay') + (end.rocky.pack.clay ?? 0)).toBe(120);
+  });
+
+  test('what the new building does not take goes back to the start', () => {
+    const line = run(busy(laid(land([pile(1, at(0), { clay: 120 }), pile(2, at(6))]), [at(0), at(6)])), 21_000);
+    const gone = { ...line, buildings: [line.buildings[0]!, { ...pile(3, at(7, 1)), kind: 'vat' as const, recipe: 'paste' }], tracks: line.tracks.map((t) => ({ ...t, to: { ...t.to, building: w.NOWHERE } })) };
+    expect(gone.tracks[0]!.out.length).toBeGreaterThan(0);
+    const order = draw({ ...gone, buildings: [pile(1, at(0), { peat: 5 }), gone.buildings[1]!] }, [...row(1, 5), at(7, 1)], { line: line.tracks[0]!.id, atStart: false });
+    const done = until(given(gone, order), idle);
+    expect(done.tracks[0]!.out).toEqual([]);
+    expect([w.mitesOn(done.tracks[0]!), stockOf(done, 1).clay! + (stockOf(line, 2).clay ?? 0)]).toEqual([3, 120]);
+  });
+
+  test('turning a building lets go of a track, and turning it back joins it again', () => {
+    const kiln: w.Building = { ...pile(2, at(6)), kind: 'kiln', facing: 0, recipe: 'brick', crew: { mites: 0, ...w.EMPTY_LARDER } };
+    const state = laid(land([pile(1, at(0)), kiln]), [at(0), at(6)]);
+    const swapped = given(state, { type: 'turn', building: 2 });
+    expect(swapped.tracks[0]!.to.building).toBe(w.NOWHERE);
+    expect(given(swapped, { type: 'turn', building: 2 }).tracks).toEqual(state.tracks);
+    // Only the other end moves, so the track stays.
+    expect(given(state, { type: 'turn', building: 2, facing: 1 }).tracks).toEqual(state.tracks);
+  });
+
+  test('a conduit can have a loose end, and a branch too', () => {
+    const pipe = laid(land([]), [at(1), at(4)], undefined, 'conduit');
+    expect(pipe.aqueducts).toMatchObject([{ kind: 'conduit', hexes: row(1, 4), from: w.NOWHERE, to: w.NOWHERE }]);
+    expect(run(pipe, 10_000).aqueducts).toEqual(pipe.aqueducts);
+    const main = busy(laid(land([pile(1, at(0), { clay: 90 }), pile(2, at(7))]), [at(0), at(7)]));
+    const forked = laid(main, [at(3), at(4, -1)]);
+    expect(forked.tracks[1]).toMatchObject({ trunk: { hex: at(3) }, hexes: [at(4, -1)], from: { building: 1 }, to: { building: w.NOWHERE } });
+    expect(stockOf(run(forked, 60_000), 2).clay).toBeGreaterThan(5);
+    const joined = until(given({ ...forked, rocky: { ...forked.rocky, pack: { ...forked.rocky.pack, block: 30 } } }, { type: 'build', kind: 'stockpile', hex: at(5, -2) }), idle);
+    expect(joined.tracks[1]!.to.building).toBe(joined.buildings.at(-1)!.id);
+    const gone = until(given(forked, { type: 'remove', building: 1 }), idle);
+    expect(gone.tracks.map((t) => t.from.building)).toEqual([w.NOWHERE, w.NOWHERE]);
+    expect(run(gone, 30_000).tracks).toHaveLength(2);
+  });
+});
+
 describe('forks', () => {
   const at = (q: number, r = 0): Axial => ({ q, r });
   /** A seed with bare ground all around the track of `line`. */
@@ -480,7 +629,7 @@ describe('forks', () => {
     expect(refusal(laid, { type: 'track', from: at(3), to: at(3, 3), hexes: [] })).toBe('This tile is a fork already');
     expect(w.isLineStart(laid, at(3), 'track')).toBe(false);
     expect(w.isLineStart(laid, at(2), 'track')).toBe(true);
-    expect(refusal(state, { ...asked, to: at(0) })).toBe('This is where its mites load');
+    expect(refusal(state, { type: 'track', from: at(3), to: at(0), hexes: asked.hexes })).toBe('It cannot end where it begins');
   });
 
   test('it turns by 60 degrees at most, seen from where the mites come', () => {
@@ -497,7 +646,7 @@ describe('forks', () => {
     expect(laid.rocky.pack).toEqual({ block: 20, brick: 18 });
     const fed = { ...laid, tracks: [{ ...w.putMites(laid.tracks[0]!, 2), paste: 20 }, ...laid.tracks.slice(1)] };
     expect(stockOf(run(fed, 60_000), 21).clay).toBeGreaterThan(5);
-    expect(until(given(w.load(JSON.stringify(laid))!, { type: 'lift', track: laid.tracks[1]!.id }), idle)).toMatchObject({ rocky: { pack: { block: 20, brick: 20 } }, tracks: [{ id: 5 }] });
+    expect(until(given(w.load(JSON.stringify(laid))!, { type: 'lift', track: laid.tracks[1]!.id }), idle)).toMatchObject({ rocky: { pack: { block: 20, brick: 18 } }, tracks: [{ id: 5 }] });
   });
 
   test('its ends take turns, and nothing is lost', () => {
@@ -533,21 +682,20 @@ describe('forks', () => {
   test('taking one up leaves the others running, with all the mites', () => {
     const busy = run(forked(), 23_000);
     const [trunk, side] = busy.tracks as [w.Track, w.Track];
-    for (const [gone, left, bricks, blocks] of [[side, 4, 18, 20], [trunk, 20, 18, 21]] as const) {
+    for (const [gone, left] of [[side, 4], [trunk, 20]] as const) {
       const state = until(given(busy, { type: 'lift', track: gone.id }), idle);
       expect(state.tracks).toHaveLength(1);
       const [kept] = state.tracks as [w.Track];
       expect([kept.to.building, kept.trunk, kept.food > 0, w.mitesOn(kept)]).toEqual([left, undefined, true, 4]);
-      expect([state.rocky.pack.brick, state.rocky.pack.block]).toEqual([bricks + 2, blocks]);
-      const carried = state.rocky.pack.clay ?? 0;
-      expect(count(state, 'clay') + carried).toBe(200);
+      expect(state.rocky.pack).toEqual(busy.rocky.pack);
+      // What its mites carried lies where it began.
+      expect(count(state, 'clay') + (state.heaps[0]?.goods.clay ?? 0)).toBe(200);
       const end = run(state, 60_000);
       expect(stockOf(end, left).clay).toBeGreaterThan((stockOf(state, left).clay ?? 0) + 5);
-      const start = stockOf(end, left === 4 ? 20 : 4).clay;
-      expect(start).toBe(stockOf(state, left === 4 ? 20 : 4).clay);
-      // All of the price comes back in the end.
-      const none = until(given({ ...end, rocky: { ...end.rocky, pack: {} } }, { type: 'lift', track: kept.id }), idle);
-      expect(none.rocky.pack).toMatchObject({ brick: 4, block: kept.hexes.length, worker: 4 });
+      const other = left === 4 ? 20 : 4;
+      expect(stockOf(end, other).clay).toBe(stockOf(state, other).clay);
+      const none = until(given(end, { type: 'lift', track: kept.id }), idle);
+      expect([none.tracks, none.heaps.some((h) => h.goods.worker === 4)]).toEqual([[], true]);
     }
   });
 
@@ -645,7 +793,6 @@ describe('underpasses', () => {
     // Turned round it lies where it did, and all of it comes back.
     const turned = given(laid, { type: 'reverse', track: laid.tracks[1]!.id });
     expect(turned.tracks[1]!.under).toEqual([at(3)]);
-    expect(until(given(turned, { type: 'lift', track: laid.tracks[1]!.id }), idle).rocky.pack).toEqual({ block: 20, brick: 20 });
   });
 
   test('a tile holds one tunnel, and buildings can stand on it', () => {
@@ -735,7 +882,8 @@ describe('machines that need a worker', () => {
     expect(busy.badges).toContain('crew');
     expect(refusal(busy, { type: 'dismiss', building: 1, amount: 3 })).toContain('not so many');
     expect(until(given(busy, { type: 'dismiss', building: 1, amount: 1 }), idle).rocky.pack.worker).toBe(2);
-    expect(until(given(busy, { type: 'remove', building: 1 }), idle).rocky.pack).toMatchObject({ worker: 3, peat: 10, block: 10 });
+    expect(until(given(busy, { type: 'remove', building: 1 }), idle).rocky.pack).toEqual(busy.rocky.pack);
+    expect(until(given(busy, { type: 'remove', building: 1 }), idle).heaps).toMatchObject([{ goods: { worker: 2, peat: 5 } }]);
   });
 
   test('a track brings food for the crew once the machine has all it needs', () => {
@@ -836,7 +984,7 @@ describe('machines that need a worker', () => {
     expect([into.to, out.from]).toEqual([HOME, { q: 1, r: 0 }]);
     const laid = until(given(both, { type: 'track', from: into.from, to: into.to, ...into.way! }), idle);
     expect(refusal(laid, { type: 'reverse', track: laid.tracks[0]!.id })).toContain('only go in');
-    expect(refusal(laid, { type: 'turn', building: 1 })).toBe('Take up its tracks first');
+    expect(given(laid, { type: 'turn', building: 1 }).tracks[0]!.to.building).toBe(w.NOWHERE);
   });
 
   test('it turns round the end where goods go in, and keeps the tracks there', () => {
@@ -848,7 +996,8 @@ describe('machines that need a worker', () => {
     const track = (from: number, to: number): w.Track => ({ id: 8, hexes: [{ q: -1, r: 0 }], under: [], from: end(from), to: end(to), out: [], back: [], ...w.EMPTY_LARDER });
     expect(refusal({ ...state, tracks: [track(7, 1)] }, { type: 'turn', building: 1, facing: 3 })).toBe('This tile is taken');
     expect(refusal({ ...state, tracks: [track(7, 1)] }, { type: 'turn', building: 1, facing: 2 })).toBeUndefined();
-    expect(refusal({ ...state, tracks: [track(1, 7)] }, { type: 'turn', building: 1, facing: 2 })).toContain('begins here');
+    const out = { ...track(1, w.NOWHERE), hexes: [{ q: 2, r: 0 }] };
+    expect(given({ ...state, tracks: [out] }, { type: 'turn', building: 1, facing: 2 }).tracks[0]!.from.building).toBe(w.NOWHERE);
     expect(refusal(built('lab'), { type: 'turn', building: 1, facing: 2 })).toBe('It has no direction');
   });
 
@@ -895,7 +1044,7 @@ describe('a route by hand', () => {
     const before = laid({ block: 10 });
     const mites = { ...before, tracks: [w.putMites({ ...line(before), food: 20 }, 2)] };
     const bent = w.bendWay(mites, 9, line(mites), 2, at(0, -2))!;
-    const more = bent.hexes.length - 5;
+    const more = w.newTiles(line(mites), bent).length;
     expect(more).toBeGreaterThan(0);
     const ordered = given(mites, { type: 'reroute', line: 9, ...bent });
     expect(w.forecast(ordered).block).toBe(10 - more);
@@ -906,9 +1055,9 @@ describe('a route by hand', () => {
     const end = until(ordered, idle);
     expect([line(end).hexes, w.mitesOn(line(end)), end.rocky.pack]).toEqual([bent.hexes, 2, { block: 10 - more }]);
     expect(run(end, 60_000).buildings[1]!.stock.clay).toBeGreaterThan(0);
-    // Back again, the blocks come back.
+    // Tiles that were given up are lost, so the old way is paid again.
     const straight = until(given(end, { type: 'reroute', line: 9, hexes: line(mites).hexes, under: [] }), idle);
-    expect(straight.rocky.pack).toEqual({ block: 10 });
+    expect(straight.rocky.pack.block ?? 0).toBe(10 - more - w.newTiles(bent, line(mites)).length);
   });
 
   test('another way is refused without the goods, or if it is the same', () => {
@@ -1098,12 +1247,11 @@ describe('brine, paste and breeding', () => {
     expect(laid.rocky.pack.brick).toBe(20 - wrong.hexes.length);
     const wet = run(laid, 60_000);
     expect(stockOf(wet, 2).paste).toBeGreaterThanOrEqual(16);
-    expect(refusal(wet, { type: 'remove', building: 2 })).toBe('Take up its aqueducts first');
     expect(w.siteProblem(wet, wrong.hexes[0]!, 'lab')).toBe('This tile is taken');
     const back = until(given(wet, { type: 'drain', aqueduct: wet.aqueducts[0]!.id }), idle);
-    expect([back.aqueducts, back.rocky.pack.brick]).toEqual([[], 20]);
+    expect([back.aqueducts, back.rocky.pack.brick]).toEqual([[], wet.rocky.pack.brick]);
     // The brine in the Vat does not come back.
-    expect(until(given(back, { type: 'remove', building: 2 }), idle).rocky.pack.brine).toBeUndefined();
+    expect(until(given(back, { type: 'remove', building: 2 }), idle).heaps[0]?.goods.brine).toBeUndefined();
     expect(refusal(start, { type: 'aqueduct', from: HOME, to: far, hexes: [] })).toContain('from a Brine Scoop-Wheel');
   });
 
@@ -1582,7 +1730,7 @@ describe('steam, glass and the two optional discoveries', () => {
     expect([deep.rocky.pack, only(deep, 1).stock, w.stockpileRoom(only(deep, 1), 'clay')]).toEqual([{}, { clay: 200 }, 200]);
     expect(refusal(deep, { type: 'deepen', building: 1 })).toBe('This cannot be made deeper');
     const empty = { ...deep, buildings: [{ ...only(deep, 1), stock: {} }] };
-    expect(until(given(empty, { type: 'remove', building: 1 }), idle).rocky.pack).toEqual({ block: 5, brick: 5 });
+    expect(until(given(empty, { type: 'remove', building: 1 }), idle).rocky.pack).toEqual(empty.rocky.pack);
   });
 
   test('a mite with a pannier carries 5, and the pannier comes back with it', () => {
@@ -1696,7 +1844,7 @@ describe('the signal and the land without an edge', () => {
   });
 
   test('nobody gets away by taking the last Stockpile along', () => {
-    let state: w.State = { ...base([]), rocky: { ...w.newGame(seed).rocky, pack: { block: 10 } } };
+    let state: w.State = { ...base([]), rocky: { ...w.newGame(seed).rocky, pack: { block: 20 } } };
     state = until(given(state, { type: 'build', kind: 'stockpile', hex: at(-10) }, { type: 'build', kind: 'stockpile', hex: at(-9) }), idle);
     state = until(given(state, { type: 'remove', building: state.buildings[1]!.id }, { type: 'walk', hex: at(-19) }), idle);
     state = until(given(state, { type: 'build', kind: 'stockpile', hex: at(-20) }), idle);

@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { LINE_ICONS, WASTE_ART } from '../src/waste-art.ts';
 import { buildPanel, costPanel, dragTo, goalOf, goalPanel, isOpenGround, jobText, menuPanel, pasteOrder, pinsOf, placeInTree, researchPanel, rockyPanel, slotsOf, stepOf, stepPanel, tilePanel, toolsOf, treePanel, turnOf, waitText, type View } from '../src/waste-panel.ts';
 
-const view: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, route: null, copied: null, isRestarting: false, isTree: false };
+const view: View = { chosen: null, picked: null, placing: null, points: [], grip: null, facing: 0, menu: null, route: null, copied: null, isRestarting: false, isTree: false };
 const start = w.newGame(1);
 const find = (kind: w.FindKind) => w.landOf(1).finds.find((f) => f.kind === kind && w.isOnLand(f.hex))!.hex;
 const kiln: w.Building = { id: 1, kind: 'kiln', hex: { q: 0, r: 1 }, stock: {}, recipe: 'brick', workedMs: 0, heat: 0 };
@@ -71,7 +71,9 @@ describe('panels', () => {
     const end = (building: number) => ({ building, waitMs: 0, served: 0 });
     const track: w.Track = { id: 3, under: [], hexes: [{ q: 0, r: -1 }, { q: 0, r: 0 }], from: end(2), to: end(1), out: [], back: [], food: 0, paste: 0, fedMs: 0, isOnPaste: false };
     const panel = (first: w.Building, chosen: w.Building['hex']) => tilePanel({ ...start, buildings: [kiln, first], tracks: [track] }, { ...view, chosen });
-    expect(panel(pile, track.hexes[0]!)).toMatch(/load at the <b>Stockpile<\/b> and unload at the <b>Kiln<\/b>[^]*Reverse/);
+    expect(panel(pile, track.hexes[0]!)).toMatch(/load at the <b>Stockpile<\/b> and unload at the <b>Kiln<\/b>/);
+    const other: w.Building = { ...pile, id: 1, hex: { q: 0, r: 1 } };
+    expect(tilePanel({ ...start, buildings: [other, pile], tracks: [track] }, { ...view, chosen: track.hexes[0]! })).toContain('Reverse');
     expect(panel(grinder, track.hexes[0]!)).not.toContain('Reverse');
     expect(panel(pile, kiln.hex)).toContain('From the Stockpile');
   });
@@ -209,7 +211,7 @@ test('a line dragged by hand has no sharp corners, and going back takes tiles aw
 test('the price of a track is shown for each part', () => {
   const state = { ...start, discoveries: ['kiln', 'mites'] as const, rocky: { ...start.rocky, pack: { brick: 4, block: 2 } } };
   expect(buildPanel(state, view)).toMatch(/a tile.*both ends/s);
-  const way = { from: { q: 0, r: 0 }, to: { q: 5, r: 0 }, hexes: [1, 2, 3, 4].map((q) => ({ q, r: 0 })), under: [] };
+  const way = { from: { q: 0, r: 0 }, to: { q: 5, r: 0 }, hexes: [1, 2, 3, 4, 5].map((q) => ({ q, r: 0 })), under: [], isWhole: true };
   const html = costPanel(state, { ...view, placing: 'track', points: [way.from] }, way.to, way);
   expect(html).toMatch(/5 tiles.*Both ends.*3 Basalt Block missing/s);
 });

@@ -6,7 +6,7 @@ import { startLoop } from './loop.ts';
 import { setHtml } from './morph.ts';
 import { placePopup, roomAt, type Box, type Side } from './popup.ts';
 import { WASTE_ART } from './waste-art.ts';
-import { buildPanel, buildProblem, costPanel, dragTo, gamePanel, goalPanel, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, researchPanel, rockyPanel, stepPanel, tilePanel, TOOL_KEYS, toolsOf, treePanel, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
+import { buildPanel, BELOW, buildProblem, costPanel, dragTo, gamePanel, goalPanel, gripOf, isLine, isOpenGround, menuPanel, pasteOrder, pinsOf, recipeName, researchPanel, rockyPanel, stepPanel, tilePanel, TOOL_KEYS, toolsOf, treePanel, turnOf, wayTo, type Act, type View } from './waste-panel.ts';
 
 /** The new game in the wasteland (D72), at /wasteland.html, beside the old one until it can replace it. */
 
@@ -40,12 +40,14 @@ function save() {
   } catch { /* The game goes on without saves. */ }
 }
 
-const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], facing: 0, menu: null, route: null, copied: null, isRestarting: false, isTree: false };
+const NO_VIEW: View = { chosen: null, picked: null, placing: null, points: [], grip: null, facing: 0, menu: null, route: null, copied: null, isRestarting: false, isTree: false };
 let state = restore();
 let view = NO_VIEW;
 let hover: Axial | null = null;
 /** What each panel shows. */
 const shown = new Map<string, string>();
+/** Nothing is placed or drawn any more. */
+const DONE = { placing: null, points: [], grip: null } as const;
 
 const map = createWasteMap(part('field'), WASTE_ART, {
   onTap(hex) {
@@ -67,7 +69,7 @@ const map = createWasteMap(part('field'), WASTE_ART, {
   },
   onRightClick(hex, at) {
     if (view.route) view = { ...view, route: null };
-    else if (view.placing) view = { ...view, placing: null, points: [] };
+    else if (view.placing) view = { ...view, ...DONE };
     else {
       view = { ...view, menu: hex, chosen: null };
       menuAt = at;
@@ -76,11 +78,18 @@ const map = createWasteMap(part('field'), WASTE_ART, {
   },
   onGrab(hex) {
     if (isClosing) return false;
-    if (view.route) {
+    const grip = w.looseEndAt(state, hex);
+    if (view.route && !(grip?.line === view.route.line && view.route.ways.length === 1)) {
       pulled = view.route.ways.at(-1)!.hexes.findIndex((h) => equals(h, hex));
       return pulled >= 0;
     }
     const { placing, points } = view;
+    // A loose end is dragged on, with or without a tool (D93).
+    if (grip && points.length === 0 && (!placing || placing === gripOf(state, grip).placing)) {
+      view = { ...view, ...gripOf(state, grip), route: null, chosen: null };
+      dragged = view.points;
+      return true;
+    }
     if (!placing || !isLine(placing)) return false;
     // A new line is dragged out of a building, and one that was begun goes on at its last point.
     if (points.length === 0 ? !w.isLineStart(state, hex, placing) : !isSame(points.at(-1)!, hex)) return false;
@@ -208,29 +217,42 @@ const buildOrder = (kind: w.BuildingKind, hex: Axial): w.Order => ({ type: 'buil
 
 function place(hex: Axial) {
   if (view.placing && isLine(view.placing)) return placeLine(view.placing, hex);
-  if (view.placing && run(buildOrder(view.placing, hex))) view = { ...view, chosen: null, placing: null };
+  if (view.placing && run(buildOrder(view.placing, hex))) view = { ...view, chosen: null, ...DONE };
   refresh();
 }
 
-/** A track or an aqueduct goes from one building to another. Clicks between them are points that it passes. */
+/** A track or an aqueduct goes from one building to another, or begins or ends on bare ground (D93). Clicks between them are points that it passes. */
 function placeLine(line: w.LineKind, hex: Axial) {
-  const { points } = view;
-  const isEnd = w.isLineEnd(state, hex, line);
+  const { points, grip } = view;
   if (points.length === 0) {
-    if (w.isLineStart(state, hex, line)) view = { ...view, points: [hex] };
+    const end = w.looseEndAt(state, hex);
+    if (end && gripOf(state, end).placing === line) view = { ...view, ...gripOf(state, end) };
+    else if (w.isLineStart(state, hex, line)) view = { ...view, points: [hex] };
     else if (line === 'track' && w.trackAt(state, hex)) say(w.forkProblem(state, hex)!);
-    else say(line === 'track' ? 'A track begins at a building, or at a tile of another track' : `A ${w.LINES[line].label} begins at ${w.LINES[line].from}`);
+    else say(w.hasSignal(state, hex) ? 'Something is in the way here. Begin at a building or on open ground' : 'There is no signal here. Build closer to it first');
     return refresh();
   }
-  if (points.length > 1 && equals(points.at(-1)!, hex)) return;
-  if (equals(points[0]!, hex)) {
+  // A second click on the last tile ends it there.
+  if ((points.length > 1 || grip) && equals(points.at(-1)!, hex)) return finishLine();
+  if (equals(points[0]!, hex) && !grip) {
     view = { ...view, points: [] };
     return refresh();
   }
-  const { from, to, hexes, under, problem } = wayTo(state, line, points, hex);
-  if (problem) say(problem);
-  else if (!isEnd) view = { ...view, points: [...points, hex] };
-  else if (run({ type: line, from, to, hexes, under })) view = { ...view, chosen: null, placing: null, points: [] };
+  const { problem, order } = wayTo(state, line, points, hex, grip);
+  const again = points.findIndex((h) => equals(h, hex));
+  if (again >= 0) view = { ...view, points: points.slice(0, again + 1) };
+  else if (problem) say(problem);
+  else if (!w.isLineEnd(state, hex, line)) view = { ...view, points: [...points, hex] };
+  else if (order && run(order)) view = { ...view, chosen: null, ...DONE };
+  refresh();
+}
+/** Ends a line at its last point, on bare ground. */
+function finishLine() {
+  const { placing, points, grip } = view;
+  if (!placing || !isLine(placing) || points.length < (grip ? 1 : 2)) return;
+  const { order, problem } = wayTo(state, placing, points.slice(0, -1), points.at(-1)!, grip);
+  if (!order) say(problem ?? BELOW);
+  else if (run(order)) view = { ...view, chosen: null, ...DONE };
   refresh();
 }
 
@@ -242,7 +264,7 @@ function act(asked: Act) {
     case 'place': {
       const problem = buildProblem(state, asked.kind);
       if (problem) say(problem);
-      view = { ...view, placing: problem || view.placing === asked.kind ? null : asked.kind, points: [] };
+      view = { ...view, ...DONE, placing: problem || view.placing === asked.kind ? null : asked.kind };
       if (view.placing && !isLine(view.placing) && w.buildingDef(view.placing).isLong) say('Goods go in at the tile you click and come out at the other. R turns it, Shift and R the other way');
       break;
     }
@@ -255,16 +277,22 @@ function act(asked: Act) {
     }
     case 'route': {
       const line = [...state.tracks, ...state.aqueducts].find((l) => l.id === asked.line);
-      if (line) view = { ...view, placing: null, points: [], chosen: null, route: { line: line.id, ways: [{ hexes: line.hexes, under: line.under }], bent: null } };
+      if (line) view = { ...view, ...DONE, chosen: null, route: { line: line.id, ways: [{ hexes: line.hexes, under: line.under }], bent: null } };
       break;
     }
     case 'take-back':
       if (view.route) view = { ...view, route: { ...view.route, ways: view.route.ways.slice(0, Math.max(1, view.route.ways.length - 1)), bent: null } };
-      else view = { ...view, points: view.points.slice(0, -1) };
+      else if (!view.grip || view.points.length > 1) view = { ...view, points: view.points.slice(0, -1) };
       break;
     case 'agree':
       if (view.route && run({ type: 'reroute', line: view.route.line, ...view.route.ways.at(-1)! })) view = { ...view, route: null };
       break;
+    case 'continue': {
+      const grip = w.looseEndAt(state, asked.hex);
+      if (grip) view = { ...view, ...gripOf(state, grip), chosen: null };
+      break;
+    }
+    case 'finish': return finishLine();
     case 'leave': break;
     case 'tree': view = { ...view, isTree: !view.isTree }; break;
     case 'close': view = { ...view, chosen: null }; break;
@@ -335,12 +363,12 @@ addEventListener('keydown', (e) => {
     if (view.placing) act({ type: 'turn-ghost', by: e.shiftKey ? -1 : 1 });
     else turnBuilding(e.shiftKey);
   } else if (e.code === 'Backspace' && (view.route || view.points.length > 0)) act({ type: 'take-back' });
-  else if (e.code === 'Enter' && view.route) {
+  else if (e.code === 'Enter' && (view.route || view.points.length > 0)) {
     // Not the button that has the focus as well.
     e.preventDefault();
-    act({ type: 'agree' });
+    act({ type: view.route ? 'agree' : 'finish' });
   } else if (e.code === 'Escape') {
-    view = view.isTree ? { ...view, isTree: false } : view.route ? { ...view, route: null } : view.placing ? { ...view, placing: null, points: [] } : { ...NO_VIEW, copied: view.copied };
+    view = view.isTree ? { ...view, isTree: false } : view.route ? { ...view, route: null } : view.placing ? { ...view, ...DONE } : { ...NO_VIEW, copied: view.copied };
     refresh();
   }
 });
@@ -351,14 +379,15 @@ function mark() {
   const now = [state, view, hover];
   if (now.every((part, i) => part === marked[i])) return;
   marked = now;
-  const { placing, chosen, points, route } = view;
+  const { placing, chosen, points, route, grip } = view;
   const line = placing && isLine(placing) ? placing : null;
-  const way = line && hover && points.length > 0 ? wayTo(state, line, points, hover) : undefined;
+  const way = line && hover && points.length > 0 ? wayTo(state, line, points, hover, grip) : undefined;
   show('cost', costPanel(state, view, hover, way));
+  const ghost = placing && !isLine(placing) && hover ? { kind: placing, hex: hover, facing: view.facing, isGood: w.order(state, buildOrder(placing, hover)).ok } : null;
   map.mark({
-    chosen: view.menu ?? chosen, hover,
-    ghost: placing && !isLine(placing) && hover ? { kind: placing, hex: hover, facing: view.facing, isGood: w.order(state, buildOrder(placing, hover)).ok } : null,
-    way: route ? routeMark(route) : !line ? null : way ? { line, pins: pinsOf(points), from: way.from, hexes: way.hexes, under: way.under, to: way.to, isGood: !way.problem }
+    chosen: view.menu ?? chosen, hover, ghost,
+    joins: ghost?.isGood && placing && !isLine(placing) && hover ? w.wouldJoin(state, placing, hover, view.facing) : [],
+    way: route ? routeMark(route) : !line ? null : way ? { line, pins: pinsOf(points), from: way.from, hexes: way.hexes, under: way.under, to: way.to, ...(way.loose ? { loose: way.loose } : {}), isGood: !way.problem }
       : points.length > 0 ? { line, pins: [], from: points[0]!, hexes: [], under: [], to: points[0]!, isGood: true } : null,
   });
 }
@@ -367,9 +396,11 @@ function routeMark({ line, ways, bent }: NonNullable<View['route']>) {
   const way = bent ?? ways.at(-1)!;
   const track = state.tracks.find((t) => t.id === line);
   const aqueduct = state.aqueducts.find((a) => a.id === line);
-  if (!track && !aqueduct) return null;
+  const own = track ?? aqueduct;
+  if (!own) return null;
   const [from, to] = w.endsOfLine(state, line);
-  return { line: track ? 'track' as const : aqueduct!.kind ?? 'aqueduct' as const, pins: [], from, to, ...way, isGood: (ways.length === 1 && !bent) || w.order(state, { type: 'reroute', line, ...way }).ok };
+  const [first, last] = w.buildingsOf(own);
+  return { line: track ? 'track' as const : aqueduct!.kind ?? 'aqueduct' as const, pins: [], from, to, ...w.looseOf(first === w.NOWHERE && !track?.trunk, last === w.NOWHERE), ...way, isGood: (ways.length === 1 && !bent) || w.order(state, { type: 'reroute', line, ...way }).ok };
 }
 
 function show(id: string, html: string) {
@@ -389,6 +420,7 @@ function showMenu() {
 function refresh() {
   // The line may be gone by now.
   if (view.route && ![...state.tracks, ...state.aqueducts].some((l) => l.id === view.route!.line)) view = { ...view, route: null };
+  if (view.grip && ![...state.tracks, ...state.aqueducts].some((l) => l.id === view.grip!.line)) view = { ...view, ...DONE };
   map.show(state);
   mark();
   show('goal', goalPanel(state));

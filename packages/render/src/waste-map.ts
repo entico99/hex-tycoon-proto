@@ -24,6 +24,8 @@ const FOG = { from: 0.4, to: 0.94 };
 const STONE_WIDTH = 27;
 const SLAB = 9;
 const UNDER = 9;
+/** A loose end stops this far before the edge of its tile, with a small ring in front of it (D93). */
+const LOOSE_GAP = 9;
 /** The hopper in the wall of a building where a track ends: how wide and deep it is. */
 const DOCK = { width: 36, depth: 13 };
 /** The chute between a machine and a Stockpile that touches it. */
@@ -86,8 +88,9 @@ export interface WasteMarks {
   readonly hover: Axial | null;
   readonly ghost: { readonly kind: wasteland.BuildingKind; readonly hex: Axial; readonly facing: number; readonly isGood: boolean } | null;
   /** A track or an aqueduct that is being drawn, from where mites load or brine comes from. */
-  /** `pins` are points that the player gave it. */
-  readonly way: ({ readonly pins: readonly Axial[]; readonly line: wasteland.LineKind; readonly from: Axial; readonly to: Axial; readonly isGood: boolean } & wasteland.Way) | null;
+  /** `pins` are points that the player gave it, `joins` loose ends that a building would be joined to (D93). */
+  readonly way: ({ readonly pins: readonly Axial[]; readonly line: wasteland.LineKind; readonly isGood: boolean } & wasteland.Ends & wasteland.Way) | null;
+  readonly joins: readonly Axial[];
 }
 
 interface Hooks {
@@ -154,6 +157,8 @@ function onRound(way: number): Point & { readonly angle: number } {
 
 /** How a track or an aqueduct lies: all of it, its stretches above the ground, and its underpasses. */
 interface Laid {
+  readonly ends: readonly [Axial, Axial];
+  readonly loose: wasteland.Ends['loose'];
   readonly whole: Drawn;
   readonly above: readonly { readonly from: number; readonly to: number; readonly drawn: Drawn }[];
   readonly tunnels: readonly { readonly from: number; readonly to: number; readonly mouths: readonly [Mouth, Mouth] }[];
@@ -190,7 +195,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
   let view = { width: 1, height: 1 };
   let ratio = 1;
   let state: wasteland.State | undefined;
-  let marks: WasteMarks = { chosen: null, hover: null, ghost: null, way: null };
+  let marks: WasteMarks = { chosen: null, hover: null, ghost: null, way: null, joins: [] };
   /** Of each Rocky, by its id. */
   const walkers = new Map<number, Walker>();
   let isStillStale = true;
@@ -260,9 +265,10 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
   };
 
   /** How a line lies between the tiles of two buildings. It is worked out once. */
-  const lay = (way: wasteland.Way, ends: readonly [Axial, Axial]): Laid => {
+  const lay = (way: wasteland.Way, ends: readonly [Axial, Axial], loose?: wasteland.Ends['loose']): Laid => {
     const known = laid.get(way.hexes);
-    if (known) return known;
+    // A building that comes to a loose end changes only the end.
+    if (known && known.loose === loose && known.ends.every((hex, i) => equals(hex, ends[i]!))) return known;
     const all = [ends[0], ...way.hexes, ends[1]];
     const stretches = wasteland.stretchesOf(way);
     const above = stretches.filter((s) => !s.isUnder).map(({ from, to }) => ({ from, to, drawn: layOut(way.hexes.slice(from, to), [all[from]!, all[to + 1]!]) }));
@@ -271,15 +277,15 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       const [down, up] = [before.at(before.length), after.at(0)];
       return { from, to, mouths: [down, { ...up, angle: up.angle + Math.PI }] as const };
     });
-    const drawn = { whole: layOut(way.hexes, ends), above, tunnels };
+    const drawn: Laid = { ends, loose, whole: layOut(way.hexes, ends), above, tunnels };
     laid.set(way.hexes, drawn);
     return drawn;
   };
   /** A branch is laid out from the start of the track that it leaves, because its mites walk all of that way (D92). */
-  const laidOf = (state: wasteland.State, track: wasteland.Track): Laid => lay(wasteland.fullWay(state.tracks, track)!, wasteland.endsOf(state, track.from.building, track.to.building));
+  const laidOf = (state: wasteland.State, track: wasteland.Track): Laid => lay(wasteland.fullWay(state.tracks, track)!, wasteland.endsOf(state, track), wasteland.looseOf(wasteland.teamAt(state, track)[0]!.from.building === wasteland.NOWHERE, track.to.building === wasteland.NOWHERE).loose);
   /** Where the own part of a track begins: for a branch on the tile where it forks. */
   const ownFrom = (state: wasteland.State, track: wasteland.Track): number => (track.trunk ? wasteland.fullWay(state.tracks, track)!.hexes.length - track.hexes.length - 1 : 0);
-  const troughOf = (state: wasteland.State, aqueduct: wasteland.Aqueduct): Laid => lay(aqueduct, wasteland.endsOf(state, aqueduct.from, aqueduct.to));
+  const troughOf = (state: wasteland.State, aqueduct: wasteland.Aqueduct): Laid => lay(aqueduct, wasteland.endsOf(state, aqueduct), wasteland.looseOf(aqueduct.from === wasteland.NOWHERE, aqueduct.to === wasteland.NOWHERE).loose);
 
   const strokeAlong = (ctx: CanvasRenderingContext2D, { path }: Drawn, from: number, to: number, strokes: readonly (readonly [number, string])[]) => {
     ctx.beginPath();
@@ -311,13 +317,14 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     for (let at = (now / 40) % RIPPLE; at < length; at += RIPPLE) strokeAlong(ctx, drawn, at, Math.min(length, at + 5), [[2.5, color]]);
   };
   /** What lies above the ground of a line, from one of its tiles up to another, and the ramps of its underpasses. */
-  const drawLine = (ctx: CanvasRenderingContext2D, line: wasteland.LineKind, { above, tunnels }: Laid, first = 0, last = Infinity) => {
+  const drawLine = (ctx: CanvasRenderingContext2D, line: wasteland.LineKind, { above, tunnels, ...ends }: Laid, first = 0, last = Infinity) => {
+    const [before, after] = (['from', 'to'] as const).map((end) => (wasteland.isLooseAt(ends, end) ? -LOOSE_GAP : UNDER)) as [number, number];
     above.forEach(({ from, to, drawn }, i) => {
       const { length } = drawn.path;
       const [start, end] = [first, last].map((tile) => Math.max(0, Math.min(1, (tile - from) / (to - from)))) as [number, number];
       if (end <= start) return;
       // At the buildings it reaches under the hoppers in the walls.
-      (line === 'track' ? drawStone : line === 'conduit' ? drawPipe : drawTrough)(ctx, drawn, start === 0 && i === 0 ? -UNDER : start * length, end === 1 && i === above.length - 1 ? length + UNDER : end * length);
+      (line === 'track' ? drawStone : line === 'conduit' ? drawPipe : drawTrough)(ctx, drawn, start === 0 && i === 0 ? -before : start * length, end === 1 && i === above.length - 1 ? length + after : end * length);
     });
     for (const { from, to, mouths } of tunnels) {
       mouths.forEach((mouth, i) => {
@@ -428,9 +435,37 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     }, 0);
   };
 
+  /** A quiet mark at each loose end: one can go on there. */
+  const drawLoose = (ctx: CanvasRenderingContext2D, { whole: { path }, ...ends }: Laid) => {
+    for (const [end, at] of [['from', 3], ['to', path.length - 3]] as const) {
+      if (!wasteland.isLooseAt(ends, end)) continue;
+      const { x, y } = path.at(at);
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, 2 * Math.PI);
+      ctx.strokeStyle = COLORS.place;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+  };
+  /** What lies on the ground (D94): up to three of its goods. */
+  const drawHeap = (ctx: CanvasRenderingContext2D, { hex, goods }: wasteland.Heap) => {
+    const { x, y } = hexToWorld(hex);
+    ctx.beginPath();
+    ctx.ellipse(x, y + 4, HEX_SIZE * 0.52, HEX_SIZE * 0.4, 0, 0, 2 * Math.PI);
+    ctx.fillStyle = 'rgb(0 0 0 / 0.35)';
+    ctx.fill();
+    const all = wasteland.goodsIn(goods).slice(0, 3);
+    all.forEach(([good], i) => {
+      const turn = (i / all.length) * 2 * Math.PI - DOWN;
+      const far = all.length === 1 ? 0 : HEX_SIZE * 0.27;
+      picture(ctx, art.goods[good], { x: x + Math.cos(turn) * far, y: y + Math.sin(turn) * far }, all.length === 1 ? 0.8 : 0.62);
+    });
+  };
+
   /** The hoppers in the walls at both ends of a track. They stand on the tiles of the buildings. */
-  const drawDocks = (ctx: CanvasRenderingContext2D, { whole: { path } }: Laid) => {
-    for (const [at, way] of [[0, -1], [path.length, 1]] as const) {
+  const drawDocks = (ctx: CanvasRenderingContext2D, { whole: { path }, ...ends }: Laid) => {
+    for (const [end, at, way] of [['from', 0, -1], ['to', path.length, 1]] as const) {
+      if (wasteland.isLooseAt(ends, end)) continue;
       const { x, y, angle } = path.at(at);
       ctx.save();
       ctx.translate(x, y);
@@ -607,9 +642,14 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
     for (const building of state.buildings) for (const join of wasteland.joinsOf(state, building)) drawJoin(ctx, join);
     for (const track of state.tracks) {
       drawDocks(ctx, laidOf(state, track));
+      drawLoose(ctx, laidOf(state, track));
       drawTunnels(ctx, laidOf(state, track), COLORS.below);
     }
-    for (const aqueduct of state.aqueducts) drawTunnels(ctx, troughOf(state, aqueduct), COLORS.ripple);
+    for (const aqueduct of state.aqueducts) {
+      drawLoose(ctx, troughOf(state, aqueduct));
+      drawTunnels(ctx, troughOf(state, aqueduct), COLORS.ripple);
+    }
+    for (const heap of state.heaps) drawHeap(ctx, heap);
     isStillStale = false;
   }
 
@@ -691,7 +731,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         // Laid tiles are whole, the others still to come.
         // A branch may reach its building without a tile of its own.
         if (job.hexes.length === 0) return;
-        const drawn = lay(job, [job.from, job.to]);
+        const drawn = lay(job, [job.from, job.to], job.loose);
         drawLine(ctx, job.type, drawn, 0, job.done);
         drawTunnels(ctx, drawn, COLORS.below);
         ctx.globalAlpha = 0.35;
@@ -704,7 +744,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         const track = state.tracks.find((t) => t.id === job.line);
         const aqueduct = state.aqueducts.find((a) => a.id === job.line);
         const line = track ? 'track' : aqueduct!.kind ?? 'aqueduct';
-        const drawn = lay(job, wasteland.endsOfLine(state, job.line));
+        const drawn = lay(job, [job.from, job.to], job.loose);
         ctx.globalAlpha = 0.45;
         drawLine(ctx, line, drawn);
         ctx.globalAlpha = 1;
@@ -736,14 +776,17 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       for (const hex of building ? wasteland.tilesOf(building) : [marks.chosen]) mark(hex, COLORS.chosen, 2);
     }
     if (marks.way) {
-      const { line, from, hexes, to, isGood } = marks.way;
+      const { line, hexes, loose, isGood } = marks.way;
+      // At a loose end the tile after the last one means nothing.
+      const [from, to] = [wasteland.isLooseAt(marks.way, 'from') && hexes[0] || marks.way.from, wasteland.isLooseAt(marks.way, 'to') && hexes.at(-1) || marks.way.to];
       const color = isGood ? COLORS.good : COLORS.bad;
       mark(from, COLORS.good, 2.5);
       if (hexes.length > 0) {
-        const drawn = lay(marks.way, [from, to]);
+        const drawn = lay(marks.way, [marks.way.from, marks.way.to], loose);
         ctx.globalAlpha = 0.65;
         drawLine(ctx, line, drawn);
         if (isGood && line === 'track') drawDocks(ctx, drawn);
+        drawLoose(ctx, drawn);
         ctx.globalAlpha = 1;
         drawMouths(ctx, drawn);
         drawWay(ctx, drawn, color);
@@ -767,6 +810,7 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
       picture(ctx, art.buildings[marks.ghost.kind].src, at, size, angle);
       ctx.globalAlpha = 1;
       for (const hex of wasteland.tilesOf(marks.ghost)) mark(hex, marks.ghost.isGood ? COLORS.good : COLORS.bad, 2.5);
+      for (const hex of marks.joins) mark(hex, COLORS.good, 2, 0.8);
     }
     if (state.other) drawRocky(ctx, wasteland.switched(state), false);
     drawRocky(ctx, state, state.other !== null);
@@ -898,8 +942,8 @@ export function createWasteMap(root: HTMLElement, art: WasteArt, hooks: Hooks, s
         if (!walker) walkers.set(id, newWalker(hexToWorld(hex)));
         else if (was && !equals(was.hex, hex)) walkers.set(id, passes(walker, hexToWorld(hex)));
       }
-      if (old && !old.shell !== !next.shell) isStillStale = true;
-      const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}:${hexKey(b.hex)}:${b.facing ?? ''}:${b.crew?.mites ?? ''}${b.kind === 'stockpile' ? `${b.isDeep}${wasteland.goodsIn(b.stock)[0]?.[0]}` : wasteland.joinsOf(s, b).map((j) => `${j.way}${j.good}`)}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}`).join()} ${s.aqueducts.map((a) => a.id).join()}`;
+      if (old && (!old.shell !== !next.shell || old.heaps !== next.heaps)) isStillStale = true;
+      const looks = (s: wasteland.State) => `${s.buildings.map((b) => `${b.id}:${hexKey(b.hex)}:${b.facing ?? ''}:${b.crew?.mites ?? ''}${b.kind === 'stockpile' ? `${b.isDeep}${wasteland.goodsIn(b.stock)[0]?.[0]}` : wasteland.joinsOf(s, b).map((j) => `${j.way}${j.good}`)}`).join()} ${s.tracks.map((t) => `${t.id}-${t.from.building}-${t.to.building}`).join()} ${s.aqueducts.map((a) => `${a.id}-${a.from}-${a.to}`).join()}`;
       if (old && looks(old) !== looks(next)) isStillStale = true;
       // Another way for a line.
       const ways = (s: wasteland.State) => [...s.tracks, ...s.aqueducts].map((l) => l.hexes);

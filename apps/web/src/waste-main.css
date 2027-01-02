@@ -593,3 +593,10 @@ body {
   border-style: dashed;
   opacity: 0.7;
 }
+
+/* Why the buttons above are grey (Marcin). */
+.card p.reason {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #e0a08f;
+}

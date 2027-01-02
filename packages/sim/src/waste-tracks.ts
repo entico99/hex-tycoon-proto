@@ -14,7 +14,7 @@ export interface TrackMite {
 }
 
 export interface TrackEnd {
-  /** Id of the building that the track ends at. The hopper is in its wall, and every track has its own. */
+  /** Id of the building that the track ends at, or NOWHERE. The hopper is in its wall, and every track has its own. */
   readonly building: number;
   readonly waitMs: number;
   readonly served: number;
@@ -29,6 +29,12 @@ export interface Larder {
   readonly isOnPaste: boolean;
 }
 export const EMPTY_LARDER: Larder = { food: 0, paste: 0, fedMs: 0, isOnPaste: false };
+
+/** The end of a line that no building stands at (D93). */
+export const NOWHERE = 0;
+/** The tile after the last one of a line, straight on. `inner` is the one before it. */
+export const beyond = (tile: Axial, inner: Axial | undefined, way = 0): Axial =>
+  add(tile, DIRECTIONS.find((d) => inner && equals(add(inner, d), tile)) ?? DIRECTIONS[way]!);
 
 /** Where a track or an aqueduct lies. */
 export interface Way {
@@ -134,8 +140,9 @@ export function isLine(from: Axial, hexes: readonly Axial[], to: Axial, under: r
  * The best line through these points that turns by 60 degrees at most, without the first and the last point.
  * It goes underground where `canDig` lets it, if the way around is much longer, or if a point lies under something.
  * A line that leaves a track has a `heading`, the direction in which mites come to its first point. It may have no tile of its own.
+ * With `isOpen` the last point is a tile of the line too, and not the building where it ends.
  */
-export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boolean, canDig: (hex: Axial) => boolean = () => false, heading: number | null = null): Way | undefined {
+export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boolean, canDig: (hex: Axial) => boolean = () => false, heading: number | null = null, isOpen = false): Way | undefined {
   /** `depth` counts the tiles since it went underground, and is ABOVE or OUT, on the tile where it just came out. `goal` is the next point. */
   interface Step { readonly spent: number; readonly hex: Axial; readonly way: number | null; readonly depth: number; readonly goal: number; readonly before: Step | null }
   const [ABOVE, OUT] = [0, -1];
@@ -160,7 +167,7 @@ export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boole
       if (step.goal > last) {
         const hexes: Axial[] = [];
         const under: Axial[] = [];
-        for (let s = step.before; s?.before; s = s.before) {
+        for (let s = isOpen ? step : step.before; s?.before; s = s.before) {
           hexes.unshift(s.hex);
           if (s.depth > 0) under.unshift(s.hex);
         }
@@ -180,14 +187,15 @@ export function findLine(points: readonly Axial[], isFree: (hex: Axial) => boole
           const spent = step.spent + price;
           (open[spent + left(hex, goal)] ??= []).push({ spent, hex, way, depth, goal, before: step });
         };
-        if (isGoal && step.goal === last) {
+        const isLast = isGoal && step.goal === last;
+        if (isLast && !isOpen) {
           // Two buildings side by side need a way around, because a line has a tile at least.
           if ((step.before || heading !== null) && step.depth <= 0) go(ABOVE, 1);
           return;
         }
         if (free(hex, key)) go(step.depth > 0 ? OUT : ABOVE, 1);
         if (step.depth > 0 ? step.depth < TUNNEL_TILES : step.depth === ABOVE && step.before) {
-          if (dug(hex, key)) go(step.depth + 1, step.depth > 0 ? 1 : 1 + TUNNEL_DETOUR);
+          if (!isLast && dug(hex, key)) go(step.depth + 1, step.depth > 0 ? 1 : 1 + TUNNEL_DETOUR);
         }
       });
     }
